@@ -123,7 +123,11 @@ export default function Setup({ token, onComplete, onSignOut }: {
       </>}
       {(step === 4 || step === 5) && <FavoritesPicker key={step} scope={step === 4 ? "titles" : "people"}
         selected={favorites.filter(item => Boolean(item.media_type) === (step === 4))} disabled={busy}
-        onAdd={item => setFavorites(previous => previous.some(pick => favoriteKey(pick) === favoriteKey(item)) ? previous : [...previous, item])}
+        onAdd={item => {
+          if (favorites.length >= 20) { setError("Choose at most 20 favorites during setup."); return; }
+          setError("");
+          setFavorites(previous => previous.some(pick => favoriteKey(pick) === favoriteKey(item)) ? previous : [...previous, item]);
+        }}
         onRemove={item => setFavorites(previous => previous.filter(pick => favoriteKey(pick) !== favoriteKey(item)))} />}
       {step === 2 && <fieldset aria-label="Streaming services" disabled={busy}>
         <StreamingServicePicker setup selected={streamingServices}

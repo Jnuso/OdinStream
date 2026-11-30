@@ -218,7 +218,9 @@ class PostgresSocialStore:
             select {PROFILE_COLUMNS}
             from public.profiles profile
             where profile.user_id <> %s
-            order by follower_count desc, profile.created_at asc
+            order by case when profile.visibility = 'public' then
+              (select count(*) from public.follows f where f.followee_id = profile.user_id and f.status = 'following')
+              else 0 end desc, profile.created_at asc, profile.user_id
             limit %s""", (viewer_id, viewer_id, limit), many=True)
         return [shape_profile(row) for row in rows]
 

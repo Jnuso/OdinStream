@@ -75,6 +75,20 @@ class PostgresLibraryStore:
                      created_at desc, id desc limit %s offset %s""",
             (user_id, media_type, media_type, status, status, statuses, statuses, group, limit, offset), many=True)
 
+    def excluded_candidates(self, user_id: str, keys: set[tuple[str, int]]) -> set[tuple[str, int]]:
+        if not keys:
+            return set()
+        kinds, ids = zip(*keys)
+        rows = self.run(user_id, """
+            select k.media_type, k.tmdb_id
+            from unnest(%s::text[], %s::bigint[]) as k(media_type, tmdb_id)
+            where exists (select 1 from public.saved_titles s where s.user_id = %s
+                          and (s.media_type, s.tmdb_id) = (k.media_type, k.tmdb_id))
+               or exists (select 1 from public.favorite_titles f where f.user_id = %s
+                          and (f.media_type, f.tmdb_id) = (k.media_type, k.tmdb_id))
+            """, (list(kinds), list(ids), user_id, user_id), many=True)
+        return {(row["media_type"], row["tmdb_id"]) for row in rows}
+
     def create(self, user_id: str, media_type: str, tmdb_id: int, status: str):
         return self.run(user_id, f"""insert into public.saved_titles (user_id, media_type, tmdb_id, status)
             values (%s, %s, %s, %s) returning {COLUMNS}""", (user_id, media_type, tmdb_id, status))

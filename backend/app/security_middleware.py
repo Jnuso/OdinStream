@@ -75,6 +75,7 @@ class SlidingWindowRateLimiter:
         self._clock = clock
         self._max_keys = max_keys
         self._lock = threading.Lock()
+        self._expiry: dict[str, float] = {}
         self._buckets: dict[str, deque[float]] = {}
 
     def check(self, key: str, rule: RateLimitRule) -> tuple[bool, int, int]:
@@ -86,7 +87,9 @@ class SlidingWindowRateLimiter:
         cutoff = now - rule.window_seconds
         with self._lock:
             if key not in self._buckets and len(self._buckets) >= self._max_keys:
-                self._evict_stale(now, rule.window_seconds)
+                self._evict_stale(now)
+                if len(self._buckets) >= self._max_keys:
+                    return False, 0, 1
             bucket = self._buckets.setdefault(key, deque())
             while bucket and bucket[0] <= cutoff:
                 bucket.popleft()
@@ -94,29 +97,28 @@ class SlidingWindowRateLimiter:
                 retry_after = max(1, math.ceil(rule.window_seconds - (now - bucket[0])))
                 return False, 0, retry_after
             bucket.append(now)
+            self._expiry[key] = now + rule.window_seconds
             remaining = max(0, rule.limit - len(bucket))
             return True, remaining, 0
 
-    def _evict_stale(self, now: float, window_seconds: int) -> None:
-        cutoff = now - window_seconds
-        stale = [k for k, q in self._buckets.items() if not q or q[-1] <= cutoff]
-        for k in stale:
-            del self._buckets[k]
-        if len(self._buckets) >= self._max_keys:
-            drop_count = max(1, len(self._buckets) // 4)
-            for k in list(self._buckets.keys())[:drop_count]:
-                del self._buckets[k]
+    def _evict_stale(self, now: float) -> None:
+        for key in [key for key, expiry in self._expiry.items() if expiry <= now]:
+            del self._expiry[key]
+            del self._buckets[key]
 
     def reset(self) -> None:
         with self._lock:
             self._buckets.clear()
+            self._expiry.clear()
 
 
 def select_rate_limit_rule(method: str, path: str) -> RateLimitRule | None:
     """Map an HTTP method + ASGI scope path to a rate-limit bucket, or None if exempt."""
     m = method.upper()
-    if m == "OPTIONS" or path in ("/health", "/ready"):
+    if m == "OPTIONS" or path == "/health":
         return None
+    if path == "/ready":
+        return RateLimitRule("readiness", limit=12, window_seconds=60)
     if path == "/api/me" and m == "DELETE":
         return RateLimitRule("account_delete", limit=5, window_seconds=300)
     if path == "/api/me/setup" and m in ("POST", "PUT", "PATCH"):
@@ -288,10 +290,10 @@ class RequestLoggingMiddleware:
         finally:
             duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
             logger.info(
-                "http_request request_id=%s method=%s path=%s status=%d duration_ms=%.2f",
+                "http_request request_id=%s method=%r path=%s status=%d duration_ms=%.2f",
                 request_id,
                 scope.get("method", "GET"),
-                scope.get("path", ""),
+                getattr(scope.get("route"), "path", "<unmatched>"),
                 status_code,
                 duration_ms,
             )

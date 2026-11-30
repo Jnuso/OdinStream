@@ -36,6 +36,11 @@ class HttpResult:
         return json.loads(self.body_text)
 
 
+class NoRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _request(
     url: str,
     *,
@@ -43,9 +48,13 @@ def _request(
     headers: dict[str, str] | None = None,
     timeout: float = 15.0,
 ) -> HttpResult:
+    signed = any(k.lower() == "authorization" for k in (headers or {}))
+    if signed and urllib.parse.urlsplit(url).scheme != "https":
+        raise ValueError("Authenticated checks require HTTPS.")
+    opener = urllib.request.build_opener(NoRedirects()) if signed else urllib.request.build_opener()
     req = urllib.request.Request(url, method=method, headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with opener.open(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             hdrs = {k.lower(): v for k, v in resp.headers.items()}
             return HttpResult(status=resp.status, headers=hdrs, body_text=raw)
@@ -261,11 +270,6 @@ def main(argv: list[str] | None = None) -> int:
         help="Expected live frontend HTTPS origin for CORS preflight check",
     )
     parser.add_argument(
-        "--bearer-token",
-        default=os.environ.get("SMOKE_TEST_BEARER_TOKEN", ""),
-        help="Optional valid Supabase JWT for authenticated /api/me check",
-    )
-    parser.add_argument(
         "--require-ready",
         action="store_true",
         default=os.environ.get("CHECK_READY", "0") == "1",
@@ -287,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     _, _, failed = run_smoke_tests(
         args.base_url,
         expected_origin=args.expected_origin or None,
-        bearer_token=args.bearer_token or None,
+        bearer_token=os.environ.get("SMOKE_TEST_BEARER_TOKEN") or None,
         require_ready=args.require_ready,
         require_security_headers=args.require_security_headers,
         timeout=args.timeout,

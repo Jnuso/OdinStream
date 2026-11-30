@@ -132,7 +132,7 @@ class SetupRoutesTest(unittest.TestCase):
         conn = MagicMock()
         conn.__enter__.return_value = conn
         conn.execute.return_value.fetchone.return_value = (self.user_a,)
-        with patch("app.accounts.user_connection", return_value=conn):
+        with patch("app.accounts.setup_complete", return_value=False), patch("app.accounts.user_connection", return_value=conn):
             res = self.client.put(
                 "/api/me/setup",
                 headers=self.headers,
@@ -165,6 +165,17 @@ class SetupRoutesTest(unittest.TestCase):
         self.assertEqual(down.status_code, 503)
         self.assertEqual(down.json()["error"], "account_unavailable")
 
+    def test_setup_rejects_expensive_requests_before_verification(self) -> None:
+        body = {"username": "Viewer", "visibility": "private", "favorite_people": [1]}
+        with (patch("app.accounts.setup_complete", return_value=True),
+              patch("app.accounts.verify_setup_favorites") as verify):
+            completed = self.client.put("/api/me/setup", headers=self.headers, json=body)
+            oversized = self.client.put("/api/me/setup", headers=self.headers,
+                                        json={**body, "favorite_people": list(range(1, 22))})
+        self.assertEqual(completed.status_code, 409)
+        self.assertEqual(oversized.status_code, 422)
+        verify.assert_not_called()
+
     def test_setup_persists_verified_titles_and_people_on_same_connection(self) -> None:
         conn = MagicMock()
         conn.__enter__.return_value = conn
@@ -175,7 +186,8 @@ class SetupRoutesTest(unittest.TestCase):
                                 {"media_type": "movie", "id": 10}],
             "favorite_people": [4, 4],
         }
-        with (patch("app.accounts.user_connection", return_value=conn) as connection,
+        with (patch("app.accounts.setup_complete", return_value=False),
+              patch("app.accounts.user_connection", return_value=conn) as connection,
               patch("app.favorite_titles.tmdb_get", return_value={"id": 10, "title": "Film", "name": "Show",
                                                                     "genres": [{"id": 18}]}) as titles,
               patch("app.catalog.tmdb_get", return_value={"id": 4, "name": "Person"}) as people):
@@ -191,7 +203,8 @@ class SetupRoutesTest(unittest.TestCase):
                          [(4, "Person")])
 
     def test_setup_leaves_account_incomplete_if_a_favorite_cannot_be_verified(self) -> None:
-        with (patch("app.accounts.user_connection") as connection,
+        with (patch("app.accounts.setup_complete", return_value=False),
+              patch("app.accounts.user_connection") as connection,
               patch("app.favorite_titles.tmdb_get", return_value={"id": 99, "title": "Wrong title"})):
             response = self.client.put("/api/me/setup", headers=self.headers, json={
                 "username": "New_user", "visibility": "private",

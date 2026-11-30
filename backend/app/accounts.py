@@ -3,7 +3,7 @@
 import logging
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor
+from app.tmdb_resilience import get_catalog_executor
 from typing import Annotated, Any, Literal
 
 import psycopg
@@ -129,9 +129,9 @@ def verify_setup_favorites(body: SetupInput) -> tuple[list[dict], list[dict]]:
     person_ids = dict.fromkeys(body.favorite_people)
     if not title_keys and not person_ids:
         return [], []
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        titles = list(pool.map(lambda key: verify_title(*key), title_keys))
-        people = list(pool.map(person_details, person_ids))
+    pool = get_catalog_executor()
+    titles = list(pool.map(lambda key: verify_title(*key), title_keys))
+    people = list(pool.map(person_details, person_ids))
     return titles, people
 
 
@@ -151,6 +151,11 @@ def complete_setup(
     username = body.username.strip()
     if not re.fullmatch(r"[A-Za-z0-9_.]{3,30}", username):
         raise APIError(422, "invalid_username", "Usernames use 3-30 letters, numbers, dots or underscores.")
+    if len(body.favorite_titles) + len(body.favorite_people) > 20:
+        raise APIError(422, "too_many_favorites", "Choose at most 20 favorites during setup.")
+    if (body.favorite_titles or body.favorite_people or body.streaming_services) and settings.database_url:
+        if setup_complete(user.id, settings.database_url):
+            raise APIError(409, "setup_already_complete", "Account setup is already complete.")
     genres = normalize_choices(body.favorite_genres, FAVORITE_GENRES, "Favorite genres")
     services = normalize_streaming_services(body.streaming_services)
     if not settings.database_url:

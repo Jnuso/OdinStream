@@ -14,7 +14,7 @@ Create or verify the service from the repository blueprint:
 - Service name: `odin-stream-api`
 - Root directory: `backend`
 - Build command: `pip install -r requirements.txt`
-- Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers`
+- Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --no-access-log`
 - Health check: `/health`
 - Runtime: Python 3.12
 
@@ -79,3 +79,11 @@ python3 tests/test_deploy_smoke.py
 Confirm `/health`, `/ready`, CORS, security headers, public catalog access, and
 authenticated access with a disposable account. Record only URLs, timestamps,
 and pass/fail results in the handoff.
+
+## Security rollout checks
+
+Set FORWARDED_ALLOW_IPS only to verified ingress proxy addresses or networks that overwrite forwarding headers. Where the platform cannot provide that assurance, enforce client limits at the trusted edge. Confirm independent clients receive independent limits. Configure verify-full and the trusted CA for the actual database pooler hostname. Checking TLS from inside the deployment avoids assuming a workstation and the deployed service use the same trust store.
+
+Email confirmation and recovery links use PKCE. Open the email link in the browser that requested it. If another device is needed, start a fresh request there. During emergency signing-key retirement, confirm the issuer publishes the updated public key set and restart all API processes to discard cached keys.
+
+For accounts created before profile setup, ask members with email-derived public identifiers to choose replacements. Check affected counts privately and preserve deliberately chosen names.

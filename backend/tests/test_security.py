@@ -70,6 +70,9 @@ def _make_token(
 
 
 class _FakeLibraryStore:
+    def excluded_candidates(self, user_id, keys):
+        return {(r['media_type'], r['tmdb_id']) for r in self.list(user_id, None, None)} & keys
+
     def __init__(self) -> None:
         self.rows: dict = {}
         self.progress: dict = {}

@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 import os
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 
 
@@ -31,8 +32,15 @@ def get_settings() -> Settings:
         "CORS_ORIGINS",
         "http://127.0.0.1:5173,http://localhost:5173",
     )
+    issuer = os.environ.get("SUPABASE_URL", "").rstrip("/")
+    if issuer:
+        url = urlsplit(issuer)
+        loopback = url.hostname in {"localhost", "127.0.0.1", "::1"}
+        if (not url.hostname or url.username is not None or url.password is not None or url.query or url.fragment
+                or (url.scheme != "https" and not (loopback and url.scheme == "http"))):
+            raise ValueError("SUPABASE_URL must be a trusted HTTPS issuer URL.")
     return Settings(
-        supabase_url=os.environ.get("SUPABASE_URL", "").rstrip("/"),
+        supabase_url=issuer,
         jwt_secret=os.environ.get("SUPABASE_JWT_SECRET", ""),
         database_url=os.environ.get("DATABASE_URL", ""),
         cors_origins=tuple(origin.strip() for origin in origins.split(",") if origin.strip()),

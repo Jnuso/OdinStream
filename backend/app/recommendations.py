@@ -48,10 +48,6 @@ GENRE_IDS: dict[str, dict[str, int]] = {
         "Action": 10759, "Fantasy": 10765, "Science Fiction": 10765,
     },
 }
-def excluded_titles(rows: Iterable[dict]) -> set[tuple[str, int]]:
-    return {(row["media_type"], row["tmdb_id"]) for row in rows}
-
-
 def audience(media_type: str, genre_ids: Iterable[int], metadata: dict) -> int | None:
     if CHILDREN_GENRE in genre_ids:
         return 0
@@ -139,8 +135,8 @@ def favorite_signals(user: AuthenticatedUser, settings: Settings) -> tuple[list[
         with favorite_connection(settings, user) as conn:
             titles = conn.execute("""
                 select media_type, tmdb_id, name, genre_ids from public.favorite_titles
-                where user_id = %s order by created_at desc, media_type, tmdb_id
-            """, (user.id,)).fetchall()
+                where user_id = %s order by created_at desc, media_type, tmdb_id limit %s
+            """, (user.id, MAX_TITLE_SEEDS)).fetchall()
             people = conn.execute("""
                 select tmdb_person_id as id, name from public.favorite_people
                 where user_id = %s order by created_at desc, tmdb_person_id desc limit %s
@@ -189,7 +185,7 @@ def read_recommendations(settings: Config, limit: int = Query(default=12, ge=1, 
         if not provider_ids:
             raise APIError(422, "no_streaming_services", "Choose streaming services in Account before filtering.")
         providers = "|".join(map(str, sorted(provider_ids)))
-    excluded = excluded_titles(library.list(user.id, None, None))
+    excluded: set[tuple[str, int]] = set()
     favorite_titles, favorite_people = favorite_signals(user, settings)
     excluded.update((title["media_type"], title["tmdb_id"]) for title in favorite_titles)
     seeds = favorite_titles[:MAX_TITLE_SEEDS]
@@ -269,6 +265,12 @@ def read_recommendations(settings: Config, limit: int = Query(default=12, ge=1, 
                     candidate_genres.setdefault(key, set()).update(item.get("genre_ids") or [])
                     favorite_reasons.setdefault(key, name)
 
+    excluded.update(library.excluded_candidates(user.id, set(candidates)))
+    for key in excluded:
+        candidates.pop(key, None)
+        candidate_genres.pop(key, None)
+        direct_matches.pop(key, None)
+        favorite_reasons.pop(key, None)
     if seeds:
         seed_keys = [(seed["media_type"], seed["tmdb_id"]) for seed in seeds]
         seed_genres = [set(seed["genre_ids"]) for seed in seeds]
@@ -317,6 +319,9 @@ def read_recommendations(settings: Config, limit: int = Query(default=12, ge=1, 
         reasons.update(favorite_reasons)
     if not candidates and not providers and not genres:
         data = tmdb_get("/trending/all/week")
+        trending_keys = {(item["media_type"], item["id"]) for item in data.get("results", [])
+                         if isinstance(item, dict) and item.get("media_type") in ("movie", "tv") and item.get("id")}
+        excluded.update(library.excluded_candidates(user.id, trending_keys))
         for item in data.get("results", []):
             if not isinstance(item, dict) or item.get("media_type") not in ("movie", "tv"):
                 continue

@@ -1,6 +1,8 @@
 """API entry point for the Odin Stream backend."""
 
 from contextlib import asynccontextmanager
+from threading import Lock
+from time import monotonic
 import logging
 import os
 
@@ -142,13 +144,23 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+_ready_lock = Lock()
+_ready_until = 0.0
+_ready_result = (False, "starting")
+
+
 @app.get("/ready")
 def ready() -> JSONResponse:
     """Verify PostgreSQL pool connectivity for post-deploy readiness checks."""
     current = get_settings()
     if not current.database_url:
         return JSONResponse(status_code=503, content={"status": "not_configured"})
-    ok, status = check_database_ready(lambda: get_pool(current.database_url))
+    global _ready_until, _ready_result
+    with _ready_lock:
+        if monotonic() >= _ready_until:
+            _ready_result = check_database_ready(lambda: get_pool(current.database_url))
+            _ready_until = monotonic() + 3
+        ok, status = _ready_result
     if not ok:
         return JSONResponse(status_code=503, content={"status": status})
     return JSONResponse(status_code=200, content={"status": "ok"})

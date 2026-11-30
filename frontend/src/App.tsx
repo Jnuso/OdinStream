@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { authCallbackError, supabase } from "./data/auth";
 import { useNavigation, type Page } from "./data/navigation";
@@ -63,6 +63,7 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(authCallbackError);
   const [me, setMe] = useState<Profile | null>(null);
   const [suggested, setSuggested] = useState<Profile[]>([]);
+  const lastViewer = useRef<string | undefined>(undefined);
   const [composer, setComposer] = useState<Post | "new" | null>(null);
   const [reviewTitle, setReviewTitle] = useState<TitleSummary | null>(null);
   const [notice, setNotice] = useState("");
@@ -114,6 +115,12 @@ export default function App() {
     }
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
+      if (!nextSession || lastViewer.current !== nextSession.user.id) {
+        setComposer(null);
+        setReviewTitle(null);
+        setRecovery(false);
+      }
+      lastViewer.current = nextSession?.user.id;
       setAuthReady(true);
       if (event === "PASSWORD_RECOVERY") {
         setRecovery(true);
@@ -205,12 +212,12 @@ export default function App() {
     if (setup?.id !== viewerId || setup.status === "checking") return <AccountStatus />;
     if (setup.status === "error") return <AccountStatus error
       onRetry={() => setSetupRetry(value => value + 1)}
-      onSignOut={() => { void supabase?.auth.signOut(); }} />;
+      onSignOut={() => { void supabase?.auth.signOut({ scope: "local" }); }} />;
     if (setup.status === "needed") return <Setup key={viewerId} token={token} onComplete={() => {
       setPage("discover");
       setSetup({ id: viewerId, status: "ready" });
     }}
-      onSignOut={() => { void supabase?.auth.signOut(); }} />;
+      onSignOut={() => { void supabase?.auth.signOut({ scope: "local" }); }} />;
   }
 
   return (
@@ -324,6 +331,7 @@ export default function App() {
               onClearCallbackError={() => setAuthError(null)}
               onRecoveryComplete={() => setRecovery(false)}
               onDeleted={() => {
+                void supabase?.auth.signOut({ scope: "local" });
                 setSession(null);
                 setMe(null);
                 setSuggested([]);

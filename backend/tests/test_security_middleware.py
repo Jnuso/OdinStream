@@ -134,7 +134,7 @@ class TestMaxBodySizeMiddleware(unittest.TestCase):
 class TestRateLimiting(unittest.TestCase):
     def test_rule_selection(self) -> None:
         self.assertIsNone(select_rate_limit_rule("GET", "/health"))
-        self.assertIsNone(select_rate_limit_rule("GET", "/ready"))
+        self.assertEqual(select_rate_limit_rule("GET", "/ready").name, "readiness")
         self.assertIsNone(select_rate_limit_rule("OPTIONS", "/api/me"))
         self.assertEqual(select_rate_limit_rule("DELETE", "/api/me").name, "account_delete")
         self.assertEqual(select_rate_limit_rule("POST", "/api/me/setup").name, "account_setup")
@@ -154,6 +154,18 @@ class TestRateLimiting(unittest.TestCase):
 
         now[0] += 11.0
         self.assertEqual(limiter.check("k1", rule), (True, 1, 0))
+
+    def test_capacity_preserves_long_window(self) -> None:
+        now = [0.0]
+        limiter = SlidingWindowRateLimiter(clock=lambda: now[0], max_keys=1)
+        long = RateLimitRule("account", 1, 300)
+        short = RateLimitRule("catalog", 1, 60)
+        self.assertTrue(limiter.check("account", long)[0])
+        now[0] = 61
+        self.assertFalse(limiter.check("catalog", short)[0])
+        self.assertFalse(limiter.check("account", long)[0])
+        now[0] = 301
+        self.assertTrue(limiter.check("catalog", short)[0])
 
     def test_middleware_returns_429_with_retry_after(self) -> None:
         limiter = SlidingWindowRateLimiter()
