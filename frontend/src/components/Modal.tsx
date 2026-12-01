@@ -6,11 +6,13 @@ export default function Modal({
   onClose,
   children,
   className,
+  closeDisabled = false,
 }: {
   label: string;
   onClose: () => void;
   children: ReactNode;
   className?: string;
+  closeDisabled?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -29,13 +31,13 @@ export default function Modal({
       aria-label={label}
       onCancel={event => {
         event.preventDefault();
-        onClose();
+        if (!closeDisabled) onClose();
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (!closeDisabled && event.target === event.currentTarget) onClose();
       }}
     >
-      <button className="close" aria-label={`Close ${label}`} onClick={onClose}>
+      <button className="close" aria-label={`Close ${label}`} disabled={closeDisabled} onClick={onClose}>
         <img src={closeIcon} width="16" height="16" alt="" />
       </button>
       {children}

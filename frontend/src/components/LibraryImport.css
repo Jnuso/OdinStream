@@ -1,0 +1,96 @@
+.library-import {
+  width: min(700px, calc(100% - 32px));
+}
+
+.library-import-settings p {
+  margin: 0 0 var(--space-3);
+}
+
+.library-import-link {
+  display: block;
+  margin: var(--space-3) auto 0;
+}
+
+.import-files {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+.import-files p {
+  margin: 0;
+}
+
+.import-files input,
+.import-review select,
+.import-movie-search input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.import-files input::file-selector-button {
+  margin-inline-end: 8px;
+}
+
+.import-counts,
+.import-review,
+.import-movie-search ul {
+  list-style: none;
+  padding: 0;
+}
+
+.import-counts,
+.import-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.import-counts li {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.import-review > li {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.import-review small {
+  display: block;
+  color: var(--muted);
+}
+
+.import-review select {
+  margin-bottom: var(--space-2);
+}
+
+.import-movie-search {
+  padding: var(--space-3);
+  margin-top: var(--space-2);
+  background: var(--canvas);
+  border-radius: 8px;
+}
+
+.import-movie-search form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.import-movie-search label {
+  flex: 1 1 180px;
+}
+
+.import-movie-search li + li {
+  margin-top: var(--space-2);
+}
+
+.library-import .confirmation-actions {
+  flex-wrap: wrap;
+}

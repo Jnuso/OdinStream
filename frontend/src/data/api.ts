@@ -2,10 +2,14 @@ const base = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "http:
 
 export class ApiError extends Error {
   readonly code?: string;
+  readonly status?: number;
+  readonly retryAfter?: number;
 
-  constructor(message: string, code?: string) {
+  constructor(message: string, code?: string, status?: number, retryAfter?: number) {
     super(message);
     this.code = code;
+    this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -21,7 +25,9 @@ export async function api<T>(path: string, token?: string, options: RequestInit 
   }
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    throw new ApiError(data?.message || "The request failed. Please try again.", data?.error);
+    const retryAfter = response.headers.get("Retry-After");
+    throw new ApiError(data?.message || "The request failed. Please try again.", data?.error,
+      response.status, retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : undefined);
   }
   return response.status === 204 ? (undefined as T) : response.json() as Promise<T>;
 }

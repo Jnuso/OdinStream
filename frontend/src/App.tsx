@@ -15,6 +15,7 @@ import ActorCredits, { type Actor, type CreditRole } from "./components/ActorCre
 import Feed from "./components/Feed";
 import FindPeople from "./components/FindPeople";
 import Library from "./components/Library";
+import LibraryImport from "./components/LibraryImport";
 import FavoritePeople from "./components/FavoritePeople";
 import PostComposer from "./components/PostComposer";
 import ProfileScreen from "./components/Profile";
@@ -33,6 +34,7 @@ export default function App() {
   const [person, setPerson] = useState<{ actor: Actor; role: CreditRole } | null>(null);
   const [composer, setComposer] = useState<{ post: Post } | { title: TitleSummary } | null>(null);
   const [notice, setNotice] = useState("");
+  const [importOwner, setImportOwner] = useState<string | null>(null);
   const signedIn = !!token && setupStatus === "ready";
   const requests = useFollowRequests(token, viewerId, signedIn && !recovery, caches.socialVersion, caches.refreshSocial);
   const me = profileSummary?.viewerId === viewerId ? profileSummary.profile : null;
@@ -57,6 +59,7 @@ export default function App() {
     setComposer(null);
     setSelection(null);
     setPerson(null);
+    setImportOwner(null);
   }, [viewerId]);
 
   useEffect(() => {
@@ -101,6 +104,7 @@ export default function App() {
   const signIn = () => setPage("account");
   const openTastes = () => openProfile("me", "tastes");
   const openSettings = () => openProfile("me", "settings");
+  const openLibraryImport = () => setImportOwner(viewerId);
 
   if (!auth.authReady) return <AccountStatus />;
   if (token && !recovery) {
@@ -134,7 +138,8 @@ export default function App() {
     case "library":
       content = <Library key={viewerId || "guest"} token={token} cache={caches.library} version={caches.libraryVersion}
         progressVersion={caches.progressVersion}
-        onOpenTitle={openTitle} onActivityChange={caches.refreshPicks} onSignIn={signIn} onBrowse={() => setPage("home")} />;
+        onOpenTitle={openTitle} onActivityChange={caches.refreshPicks} onSignIn={signIn} onBrowse={() => setPage("home")}
+        onImport={signedIn ? openLibraryImport : undefined} />;
       break;
     case "search":
       content = <CatalogSearch token={token} externalQuery={searchQuery ?? ""} onClearQuery={() => {
@@ -170,6 +175,11 @@ export default function App() {
         </div>}
         settings={<div className="profile-settings-content">
           <FollowRequests model={requests} onOpenProfile={openProfile} />
+          <section className="account-preferences library-import-settings">
+            <h2>Import your library</h2>
+            <p className="muted">Bring over your watched films and watchlist from Letterboxd.</p>
+            <button className="secondary" onClick={openLibraryImport}>Import from Letterboxd</button>
+          </section>
           {account(true)}
         </div>} /> : <section>
           <div className="page-heading"><h1>Profile</h1></div>
@@ -185,6 +195,9 @@ export default function App() {
       onSettings={openSettings} onSignOut={() => void signOut()}>
       {content}
     </AppShell>
+    {signedIn && !recovery && token && importOwner === viewerId && <LibraryImport key={viewerId} token={token}
+      onClose={() => setImportOwner(null)} onSaved={caches.refreshLibrary}
+      onLibrary={() => { setImportOwner(null); setPage("library"); }} />}
     {page === "search" && person && <ActorCredits key={person.actor.id} actor={person.actor} role={person.role} token={token}
       onClose={() => setPerson(null)} onOpenTitle={openTitle} onFavoriteChange={caches.refreshFavorites} />}
     {selection && <TitleDetails key={`${selection.media_type}:${selection.id}`} selection={selection} token={token}

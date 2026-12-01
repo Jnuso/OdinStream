@@ -148,6 +148,17 @@ class PostgresLibraryStore:
         return self.run(user_id, f"""insert into public.saved_titles (user_id, media_type, tmdb_id, status)
             values (%s, %s, %s, %s) returning {COLUMNS}""", (user_id, media_type, tmdb_id, status))
 
+    def import_movies(self, user_id: str, titles: list[tuple[int, str]]) -> int:
+        ids, statuses = zip(*titles)
+        rows = self.run(user_id, """
+            insert into public.saved_titles (user_id, media_type, tmdb_id, status)
+            select %s::uuid, 'movie', t.tmdb_id, t.status
+            from unnest(%s::bigint[], %s::text[]) as t(tmdb_id, status)
+            order by t.tmdb_id
+            on conflict (user_id, media_type, tmdb_id) do nothing returning tmdb_id
+            """, (user_id, list(ids), list(statuses)), many=True)
+        return len(rows)
+
     def get(self, user_id: str, entry_id: UUID):
         return self.run(user_id, f"select {COLUMNS} from public.saved_titles where user_id = %s and id = %s",
                         (user_id, entry_id))

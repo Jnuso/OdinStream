@@ -17,7 +17,7 @@ function catalogPath(entry: Entry) {
 }
 
 
-export default function Library({ token, cache, version = 0, progressVersion, onOpenTitle, onActivityChange, onBrowse, onSignIn }: {
+export default function Library({ token, cache, version = 0, progressVersion, onOpenTitle, onActivityChange, onBrowse, onSignIn, onImport }: {
   token: string | null;
   cache?: ReturnType<typeof createLibraryCache>;
   version?: number;
@@ -26,6 +26,7 @@ export default function Library({ token, cache, version = 0, progressVersion, on
   onActivityChange?: () => void;
   onBrowse?: () => void;
   onSignIn?: () => void;
+  onImport?: () => void;
 }) {
   const libraryCache = useMemo(() => cache ?? createLibraryCache(token), [cache, token]);
   const [filter, setFilter] = useState<LibraryFilter>("all");
@@ -136,6 +137,7 @@ export default function Library({ token, cache, version = 0, progressVersion, on
         {filter === "all" && <>
           <p>Save a movie or show from Home or Search.</p>
           {onBrowse && <button className="primary" onClick={onBrowse}>Browse Home</button>}
+          {onImport && <button className="secondary library-import-link" onClick={onImport}>Coming from Letterboxd?</button>}
         </>}
       </div>}
       <div className="library-list">{visible.map(item => {

@@ -23,6 +23,7 @@ from app.db import close_pools, get_pool
 from app.errors import APIError
 from app.favorite_people import router as favorite_people_router
 from app.favorite_titles import router as favorite_titles_router
+from app.imports import router as imports_router
 from app.library import router as library_router
 from app.recommendations import router as recommendations_router
 from app.security_middleware import (
@@ -66,6 +67,7 @@ app.add_middleware(
     allow_origins=list(settings.cors_origins),
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Retry-After"],
 )
 
 app.include_router(accounts_router)
@@ -73,6 +75,7 @@ app.include_router(account_deletion_router)
 app.include_router(catalog_router)
 app.include_router(filtered_catalog_router)
 app.include_router(library_router)
+app.include_router(imports_router)
 app.include_router(favorite_people_router)
 app.include_router(favorite_titles_router)
 app.include_router(social_router)

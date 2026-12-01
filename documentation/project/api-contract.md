@@ -45,6 +45,17 @@ New users must explicitly choose public/private and a unique username before acc
 
 Adding watched marks verifies the episodes with TMDB; removing marks works without TMDB. Progress survives removing and re-adding a show and is removed with the account. The most recently marked episode is last watched; unmarking it falls back to the most recent remaining mark. Bulk-marking a season makes its final episode most recent. The frontend computes the following episode from metadata and reports when it cannot do so.
 
+### Letterboxd library import
+
+Both routes require a signed-in account with completed setup and accept a JSON `rows` array of 1–25 items. They share a limit of 30 requests per minute per IP. The browser reads the export ZIP or CSV files and sends only the fields below.
+
+| Route | Request row | Response |
+| --- | --- | --- |
+| `POST /api/me/import/match` | `name` (1–200 characters), `year` (1870–2100), `status` (`watched` or `watchlist`) | `results` in request order. Each result contains `state` (`matched`, `review`, or `not_found`) and `candidates` with `tmdb_id`, `name`, and nullable `year`. |
+| `POST /api/me/import/commit` | `media_type` (`movie`), positive `tmdb_id`, `status` (`watched` or `watchlist`) | `inserted`, `skipped`, and `unavailable` (TMDB IDs that no longer exist, included in `skipped`). |
+
+The commit route verifies movie IDs before writing. Temporary TMDB failures leave the batch safe to retry. Existing entries keep their original status, and duplicate rows in a batch prefer `watched` for new entries. Imports save library entries with the database's normal creation time.
+
 ## Profiles, posts, and feeds
 
 `GET /api/me/profile` and `GET /api/profiles/{id}` return a profile containing `id`, `display_name`, `handle`, `bio`, `visibility`, counts, `viewer_follows`, `viewer_requested`, and `can_view_posts`. `PATCH /api/me/profile` replaces display name, handle, and bio. `PATCH /api/me/profile/visibility` accepts `{"visibility":"public"}` or `"private"`.
