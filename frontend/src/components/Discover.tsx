@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../data/api";
 import { createRecommendationCaches, formatYear, type fetchRecommendations, type MediaType, type Recommendation } from "../data/social";
 import Poster from "./Poster";
+import ProviderBadge from "./ProviderBadge";
 import Skeleton from "./Skeleton";
 
 type RecommendationData = Awaited<ReturnType<typeof fetchRecommendations>>;
@@ -67,7 +68,7 @@ export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeat
       .catch(error => {
         if (!active) return;
         const code = error instanceof ApiError ? error.code : undefined;
-        const canKeepPicks = !code || code === "recommendations_unavailable";
+        const canKeepPicks = !code || code === "recommendations_unavailable" || code === "server_unavailable";
         setResult(previous => ({
           request,
           data: canKeepPicks && previous?.request.cache === request.cache && previous?.data?.availability_incomplete
@@ -126,7 +127,7 @@ export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeat
               {serviceFilter && showAllPicks}
             </div>
           </div>}
-          {!recommended ? !recommendedError && <Skeleton label="Loading recommendations…" variant="posters" />
+          {!recommended ? !recommendedError && <Skeleton key={`${serviceFilter}-${retry}`} label="Loading recommendations…" variant="posters" waking />
             : recommended.length === 0 ? <div className="empty">
               <h3>{serviceFilter ? "No picks on your saved services" : "No recommendations yet"}</h3>
               {serviceFilter ? showAllPicks : <>
@@ -143,7 +144,10 @@ export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeat
                     className="discover-result"
                     onClick={() => onOpenTitle?.(item.media_type, item.id)}
                   >
-                    <Poster name={item.name} posterPath={item.poster_path} size="w185" />
+                    <span className="provider-poster">
+                      <Poster name={item.name} posterPath={item.poster_path} size="w185" />
+                      <ProviderBadge mediaType={item.media_type} id={item.id} providers={item.subscription_providers} />
+                    </span>
                     <span>
                       <strong>{item.name}</strong>
                       <small>

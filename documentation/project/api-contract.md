@@ -13,7 +13,7 @@ Application errors return `{"error":"code", "message":"Readable message"}`. Vali
 | Method | Route | Behavior |
 | --- | --- | --- |
 | GET | `/api/catalog/search?query=...&page=1` | Public TMDB multi-search. `items` contains movies and TV only; `page` and `total_pages` are TMDB search pages. |
-| GET | `/api/me/catalog/search?query=...&page=1` | Signed-in search filtered to titles included with the user's selected services in the US. Requires at least one saved service. |
+| GET | `/api/me/catalog/search?query=...&page=1` | Signed-in search filtered to titles included with the user's selected services in the US. Requires at least one saved service. Each match includes a `subscription_providers` list of the matching provider names when TMDB supplies them. |
 | GET | `/api/catalog/{movie_or_tv}/{tmdb_id}` | Public title metadata, seasons, and US streaming, rental, and purchase providers. |
 | GET | `/api/catalog/tv/{tmdb_id}/seasons/{season_number}` | Public episode metadata. |
 
@@ -56,18 +56,29 @@ New users must explicitly choose public/private and a unique username before acc
 | PUT / DELETE | `/seasons/{season}/episodes/{episode}` | Mark or unmark an episode, returning 204. |
 | PUT / DELETE | `/seasons/{season}/episodes` | Mark or clear an entire season, returning 204. |
 
-Adding watched marks verifies the episodes with TMDB; removing marks works without TMDB. Progress survives removing and re-adding a show and is removed with the account. The most recently marked episode is last watched; unmarking it falls back to the most recent remaining mark. Bulk-marking a season makes its final episode most recent. The frontend computes the following episode from metadata and reports when it cannot do so.
+Adding watched marks verifies the episodes with TMDB; removing marks works without TMDB. Progress survives removing and re-adding a show and is removed with the account. The episode with the latest watch date is last watched, with mark order breaking ties. Unmarking it falls back to the latest remaining episode. Bulk-marking a season gives the final episode the latest order for that date. The frontend computes the following episode from metadata and reports when it cannot do so.
 
-### Letterboxd library import
+### Library import
 
-Both routes require a signed-in account with completed setup and accept a JSON `rows` array of 1–25 items. They share a limit of 30 requests per minute per IP. The browser reads the export ZIP or CSV files and sends only the fields below.
+Both routes require a signed-in account with completed setup and accept a JSON `rows` array of 1–25 items. They share a limit of 30 requests per minute per IP. The browser reads the Letterboxd ZIP or CSV files, or Trakt History and Watchlist CSVs, and sends only the fields below. A movie row from Trakt with a valid `tmdb_id` goes directly to commit verification; rows without one use the same title and year matching as Letterboxd.
 
 | Route | Request row | Response |
 | --- | --- | --- |
 | `POST /api/me/import/match` | `name` (1–200 characters), `year` (1870–2100), `status` (`watched` or `watchlist`) | `results` in request order. Each result contains `state` (`matched`, `review`, or `not_found`) and `candidates` with `tmdb_id`, `name`, and nullable `year`. |
 | `POST /api/me/import/commit` | `media_type` (`movie`), positive `tmdb_id`, `status` (`watched` or `watchlist`) | `inserted`, `skipped`, and `unavailable` (TMDB IDs that no longer exist, included in `skipped`). |
+| `POST /api/me/import/tv` | Positive show `tmdb_id`. Episode history also supplies `season_number` and `episode_number`, with optional `episode_tmdb_id` and timezone-qualified `watched_at`. | `shows_added`, `episodes_added`, and `unavailable` (zero-based row indexes). |
 
 The commit route verifies movie IDs before writing. Temporary TMDB failures leave the batch safe to retry. Existing entries keep their original status, and duplicate rows in a batch prefer `watched` for new entries. Imports save library entries with the database's normal creation time.
+
+The TV route verifies show and episode metadata before writing. New TV titles default to Watchlist for show rows and Watching for episode history. Existing statuses and episode marks are preserved. A confirmed historical play keeps its supplied watch date, and the last-watched episode uses that date with the database’s mark order as a tie-breaker.
+
+On Home, Continue Watching skips episodes that already have watched marks when it looks for the next episode to mark.
+
+## Viewing stats
+
+`GET /api/me/stats?offset=0` returns exact `titles`, `movies`, and `shows` counts for the signed-in viewer. A title counts when a movie is marked Watched, a show is marked Completed, or a show has a watched episode. A completed show with episode history counts once. `ratings` contains `{ "stars", "count" }` across the viewer’s posts and is included on the first page.
+
+`catalog` contains estimated `minutes`, genre counts, and the number of titles with each type of catalog metadata. TV estimates use TMDB’s typical episode runtime or its latest episode runtime. For a completed show the estimate covers the reported episode total and any separately marked specials. Each catalog batch covers up to 16 titles ordered by recent activity. Follow `next_offset` to add older titles. Catalog gaps can reduce runtime and genre coverage while database counts remain available.
 
 ## Profiles, posts, and feeds
 
@@ -79,9 +90,17 @@ The commit route verifies movie IDs before writing. Temporary TMDB failures leav
 
 `GET /api/feed?scope=public|following` returns `items`, with `limit` (default 30, maximum 50) and `offset`, newest first. Private posts never appear in the public feed. `GET /api/titles/{media_type}/{tmdb_id}/posts` returns up to 30 visible posts. `POST` on that route verifies the title and creates a post from `rating` and optional `review`; `PATCH /api/posts/{id}` updates those fields and `DELETE /api/posts/{id}` removes it. Ratings are 0.5–5 in half-star increments and reviews are at most 2,000 characters. Posts contain title snapshots and an `author` object; a user can create one post per title.
 
+`PUT /api/posts/{id}/report` records one report per signed-in viewer and visible post and returns `204`, including on retry. An inaccessible, missing, or self-authored post returns `404`. Reports are stored for administrator review and are inaccessible through the viewer API.
+
+`GET /api/me/profile-safety` lists the signed-in viewer’s controls as `items` containing `target_id`, `kind`, `display_name`, and `handle`. `PUT /api/me/profile-safety/{target_id}/{block|mute}` enables the control and `DELETE` clears it, both returning `204`. Blocking removes follows and pending requests in both directions and hides the profiles, reviews, and inbox items between the two viewers. Unblocking lets the viewers follow again. Muting hides the other viewer’s feed posts and incoming shares while preserving follows and profile access.
+
 ## Recommendations and health
 
 `GET /api/me/recommendations?limit=12&streaming_only=false` returns `items` and a `basis` of `genres`, `favorites`, or `popular`. The signed-in viewer gets up to 20 movie and TV summaries. Each item includes a nullable `reason` and `reason_type`. `reason_type` can be `genre`, `favorite_title`, `favorite_person`, `high_rating`, `viewing_history`, or `watchlist`. History and watchlist matches can have a reason type with no title label. `favorites` also covers recommendations based on the viewer's ratings or library.
+
+Streaming-filtered items can include `subscription_providers`, the verified names matching the viewer’s services. Home fetches U.S. subscription names for other visible cards from `GET /api/catalog/{media_type}/{tmdb_id}/subscriptions`, which returns `{ "items": [...] }`. Availability data is provided by JustWatch via TMDB.
+
+The API process can reuse a complete recommendation result for three minutes for the same authenticated viewer, filter mode, and limit. Successful authenticated writes invalidate that viewer’s cached picks in the process handling the write. Private responses retain `Cache-Control: private, no-store` for clients and intermediaries.
 
 Viewing history can include a TV show set to Watching when the viewer marked at least two episodes watched in the past 30 days. The engine uses the latest qualifying mark to order that signal alongside watched and completed titles. A rating from the viewer takes precedence over their episode progress for the same show.
 

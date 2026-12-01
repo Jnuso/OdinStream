@@ -73,6 +73,18 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual([item["id"] for item in response.json()["items"]], list(range(10, 16)))
         self.assertEqual(response.json()["items"][0]["backdrop_path"], "/wide.jpg")
 
+    def test_card_subscriptions_return_only_unique_us_subscription_names(self):
+        providers = {"results": {
+            "US": {"flatrate": [{"provider_name": "Netflix"}, {"provider_name": "netflix"}, None],
+                   "rent": [{"provider_name": "Rental store"}]},
+            "GB": {"flatrate": [{"provider_name": "UK service"}]},
+        }}
+        with patch("app.catalog.tmdb_get", return_value=providers) as fetch:
+            response = self.client.get("/api/catalog/tv/42/subscriptions")
+        fetch.assert_called_once_with("/tv/42/watch/providers")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"items": ["Netflix"]})
+
     def test_people_search_includes_credits_to_distinguish_names(self):
         results = {"page": 2, "total_pages": 3, "results": [
             {"id": 11, "name": "Alex", "known_for_department": "Directing",
@@ -120,6 +132,7 @@ class CatalogTest(unittest.TestCase):
                 response = self.client.get("/api/me/catalog/search?query=A&page=2", headers={"Authorization": "Bearer " + token})
             self.assertEqual(response.status_code, 200)
             self.assertEqual([item["id"] for item in response.json()["items"]], [1])
+            self.assertEqual(response.json()["items"][0]["subscription_providers"], ["Netflix"])
             self.assertEqual((response.json()["page"], response.json()["total_pages"]), (2, 3))
             self.assertEqual(self.client.get("/api/me/catalog/search?query=A").status_code, 401)
             app.dependency_overrides[preference_store] = lambda: type("Store", (), {"get": lambda _, uid: {"streaming_services": []}})()

@@ -1059,6 +1059,7 @@ button.title-cast-card:hover, button.title-cast-card:focus-visible { background:
 .stars .rating-value { color: var(--muted); font-size: 11px; letter-spacing: 0; white-space: nowrap; }
 .post-footer { margin-top: 18px; padding-top: 12px; }
 .post-footer button { font-size: 12px; min-height: 28px; }
+.post-footer > .post-report { display: grid; justify-items: end; gap: var(--space-1); text-align: right; }
 .suggested-user { gap: 12px; }
 .follow-button { font-size: 11px; padding: 8px 10px; min-height: 32px; border-radius: 20px; }
 .account-page { max-width: 850px; }
@@ -1111,7 +1112,17 @@ dialog h2 { font-size: 25px; font-weight: 600; margin: 0 30px 12px 0; }
 .rating-input [role="radiogroup"] { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; margin: 8px 0 12px; }
 .rating-input button { font-size: 14px; min-height: 40px; padding: 6px 0; border: 1px solid #ffffff1c; border-radius: 7px; color: var(--muted); }
 .rating-input button.filled { color: var(--accent-text); border-color: var(--line); background: var(--accent-soft); }
-.rating-input button[aria-checked="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.rating-input button[aria-checked="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+@media (forced-colors: active) {
+  .rating-input button[aria-checked="true"] { border-color: Highlight; }
+}
 .rating-input .small { font-size: 12px; }
 .composer-footer { flex-wrap: wrap; align-items: center; }
 .composer-footer p { font-size: 12px; flex: 1 1 220px; }
@@ -1204,6 +1215,18 @@ h1, .page-heading h1, dialog h2, .account-auth h1, .actor-heading h2 {
 .discover-services, .search-filters { flex-wrap: wrap; }
 .recommendation-grid .discover-result { text-align: left; }
 .recommendation-grid .discover-result > span { display: grid; gap: var(--space-1); }
+.provider-poster { position: relative; width: 100%; }
+.provider-badge { position: absolute; inset: var(--space-2) var(--space-2) auto; min-height: 1px; justify-self: start; }
+.provider-badge.has-provider {
+  padding: var(--space-1) var(--space-2);
+  background: #171b25;
+  color: var(--ink);
+  border-radius: var(--radius-control);
+  font-size: var(--type-meta);
+  overflow-wrap: anywhere;
+}
+.provider-badge-inline { position: static; display: none; }
+.provider-badge-inline.has-provider { display: inline-block; margin-top: var(--space-1); }
 .recommendation-grid .poster-image { object-fit: cover; }
 .empty button { margin: var(--space-2) var(--space-1) 0; }
 footer a { text-decoration: underline; text-underline-offset: 2px; }
@@ -1233,6 +1256,16 @@ footer a { text-decoration: underline; text-underline-offset: 2px; }
 /* Library */
 .library-page .page-heading { align-items: end; margin-bottom: var(--section-gap); }
 .library-count { color: var(--muted); font-size: var(--type-meta); white-space: nowrap; }
+.viewing-stats { max-width: 1080px; margin: 0 auto var(--space-6); }
+.stats-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-bottom: var(--space-4); }
+.stats-panels > section { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-5); }
+.stats-value { display: block; margin-top: var(--space-3); font-size: var(--type-title); }
+.stats-counts { list-style: none; padding: 0; }
+.stats-counts li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-1); }
+.stats-counts li > span:first-child { min-width: 4rem; }
+.stats-bar { flex: 1; background: var(--surface-raised); border-radius: var(--radius-control); overflow: hidden; }
+.stats-bar span { display: block; height: .5rem; background: var(--accent-text); }
+@media (max-width: 640px) { .stats-panels { grid-template-columns: 1fr; } }
 .library-tabs, .feed-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1563,6 +1596,9 @@ html:has(dialog.title-dialog[open]) {
 .continue-card-copy { display: grid; gap: var(--space-1); min-width: 0; }
 .continue-card-copy strong { font: 400 var(--type-section)/1.2 var(--font-display); overflow-wrap: anywhere; }
 .continue-card-copy small { color: var(--muted); }
+.continue-item { min-width: 0; }
+.continue-item .continue-card { width: 100%; }
+.continue-quick-mark { margin-top: var(--space-2); }
 .library-next { display: block; }
 .continue-details { margin-top: var(--space-4); }
 .continue-empty .secondary { margin-top: var(--space-2); }

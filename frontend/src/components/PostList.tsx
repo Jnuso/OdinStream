@@ -52,6 +52,7 @@ export default function PostList({
           <PostCard
             key={post.id}
             post={post}
+            token={token}
             isOwn={post.author.id === viewerId}
             showProfileLink={showProfileLink}
             onOpenProfile={onOpenProfile}

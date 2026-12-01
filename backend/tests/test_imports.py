@@ -166,5 +166,23 @@ class ImportApiTest(unittest.TestCase):
     def test_import_has_a_dedicated_rate_limit(self):
         match = select_rate_limit_rule("POST", "/api/me/import/match")
         self.assertEqual(match, select_rate_limit_rule("POST", "/api/me/import/commit/"))
+        self.assertEqual(match, select_rate_limit_rule("POST", "/api/me/import/tv"))
         self.assertEqual((match.name, match.limit, match.window_seconds), ("library_import", 30, 60))
         self.assertNotEqual(match, select_rate_limit_rule("GET", "/api/catalog/search"))
+
+    def test_tv_import_verifies_episodes_before_writing_for_the_viewer(self):
+        url = "/api/me/import/tv"
+        rows = {"rows": [
+            {"tmdb_id": 11, "season_number": 1, "episode_number": 2, "episode_tmdb_id": 92,
+             "watched_at": "2024-01-01T00:00:00Z"},
+            {"tmdb_id": 11, "season_number": 1, "episode_number": 3, "episode_tmdb_id": 10},
+        ]}
+        details = {"season_number": 1, "episodes": [{"id": 92, "episode_number": 2}, {"id": 93, "episode_number": 3}]}
+        with (patch("app.imports.tmdb_get", return_value=details) as lookup,
+              patch.object(self.store, "import_tv", create=True, return_value={"shows_added": 1, "episodes_added": 1}) as store):
+            self.assertEqual(self.client.post(url, json=rows).status_code, 401)
+            response = self.client.post(url, headers=self.headers(self.user), json=rows)
+        self.assertEqual(response.json(), {"shows_added": 1, "episodes_added": 1, "unavailable": [1]})
+        self.assertEqual(lookup.call_count, 1)
+        store.assert_called_once_with(self.user, [{"tmdb_id": 11, "season_number": 1, "episode_number": 2,
+                                                 "watched_at": "2024-01-01T00:00:00+00:00"}])

@@ -9,15 +9,29 @@ import { createLibraryCache, fetchLibraryPage, libraryFilters, viewingStatuses, 
   type LibraryFilter, type SavedEntry as Entry } from "../data/libraryCache";
 
 type Season = { season_number: number; name: string; episode_count: number };
-type Title = { name: string; poster_path: string | null; seasons: Season[] };
+type Title = { name: string; poster_path: string | null; seasons: Season[]; next_episode_air_date?: string | null };
 type LibraryEntry = Entry & { title?: Title };
+
+function episodeAirLabel(value?: string | null) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+  const today = new Date();
+  const first = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const date = new Date(`${value}T00:00:00Z`);
+  const days = (date.getTime() - first) / 86_400_000;
+  if (!Number.isFinite(days) || days < 0 || date.toISOString().slice(0, 10) !== value) return;
+  return days === 0 ? "New episode today" : `New episode ${new Intl.DateTimeFormat(undefined, {
+    ...(days <= 6 ? { weekday: "long" } : {
+      month: "short", day: "numeric", ...(date.getUTCFullYear() !== today.getFullYear() ? { year: "numeric" } : {}),
+    }), timeZone: "UTC",
+  }).format(date)}`;
+}
 
 function catalogPath(entry: Entry) {
   return `/api/catalog/${entry.media_type}/${entry.tmdb_id}`;
 }
 
 
-export default function Library({ token, cache, version = 0, progressVersion, onOpenTitle, onActivityChange, onBrowse, onSignIn, onImport }: {
+export default function Library({ token, cache, version = 0, progressVersion, onOpenTitle, onActivityChange, onBrowse, onSignIn, onImport, onStats }: {
   token: string | null;
   cache?: ReturnType<typeof createLibraryCache>;
   version?: number;
@@ -27,6 +41,7 @@ export default function Library({ token, cache, version = 0, progressVersion, on
   onBrowse?: () => void;
   onSignIn?: () => void;
   onImport?: () => void;
+  onStats?: () => void;
 }) {
   const libraryCache = useMemo(() => cache ?? createLibraryCache(token), [cache, token]);
   const [filter, setFilter] = useState<LibraryFilter>("all");
@@ -34,22 +49,35 @@ export default function Library({ token, cache, version = 0, progressVersion, on
   const [revision, setRevision] = useState(0);
   const [loadedFilter, setLoadedFilter] = useState<LibraryFilter | null>(firstPage.peek() ? filter : null);
   const [entries, setItems] = useState<Entry[]>(() => firstPage.peek()?.items ?? []);
-  const [titles, setTitles] = useState<Record<string, Title | null>>({});
+  const [titles, setTitles] = useState<Partial<Record<string, Title | null>>>({});
   const [loading, setLoading] = useState(!!token && !firstPage.peek());
   const [nextOffset, setNextOffset] = useState<number | null>(() => firstPage.peek()?.next_offset ?? null);
   const pageRequest = useRef(0);
-  const [error, setError] = useState("");
+  const [actionError, setError] = useState("");
+  const [pageError, setPageError] = useState("");
+  const error = pageError || actionError;
   const [busy, setBusy] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [removing, setRemoving] = useState<LibraryEntry | null>(null);
+  const [removalNotice, setRemovalNotice] = useState("");
+  const cancelRemoval = useRef<HTMLButtonElement>(null);
+  const libraryHeading = useRef<HTMLHeadingElement>(null);
+  const focusAfterRemoval = useRef(false);
+
+  useEffect(() => {
+    if (!removing && focusAfterRemoval.current) {
+      focusAfterRemoval.current = false;
+      libraryHeading.current?.focus();
+    }
+  }, [removing]);
 
   useEffect(() => {
     if (!token) { setItems([]); setNextOffset(null); setLoading(false); return; }
     let active = true;
-    setLoading(true); setError("");
+    setLoading(true); setPageError(""); setError("");
     firstPage.load().then(data => {
       if (active) { setItems(data.items); setNextOffset(data.next_offset ?? null); setLoadedFilter(filter); }
-    }).catch(err => { if (active) setError(err instanceof Error ? err.message : "Could not load your library."); })
+    }).catch(err => { if (active) setPageError(err instanceof Error ? err.message : "Could not load your library."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; pageRequest.current += 1; };
   }, [firstPage, token, version, filter, revision]);
@@ -64,6 +92,14 @@ export default function Library({ token, cache, version = 0, progressVersion, on
     }
     return () => { active = false; };
   }, [entries]);
+
+  function retryTitle(entry: Entry) {
+    const path = catalogPath(entry);
+    setTitles(previous => ({ ...previous, [path]: undefined }));
+    void cachedCatalog<Title>(path).catch(() => null).then(title => {
+      setTitles(previous => ({ ...previous, [path]: title }));
+    });
+  }
 
   async function loadMore() {
     if (!token || nextOffset === null || loading || busy) return;
@@ -96,7 +132,7 @@ export default function Library({ token, cache, version = 0, progressVersion, on
     }
     finally { setBusy(null); }
   }
-  async function remove(entry: Entry) {
+  async function remove(entry: LibraryEntry) {
     if (!token || busy || loading) return;
     setBusy(entry.id); setError("");
     try {
@@ -105,6 +141,8 @@ export default function Library({ token, cache, version = 0, progressVersion, on
       libraryCache.invalidate();
       setRevision(value => value + 1);
       setItems(previous => previous.filter(item => item.id !== entry.id));
+      setRemovalNotice(entry.title?.name ? `Removed ${entry.title.name} from your library.` : "Removed the title from your library.");
+      focusAfterRemoval.current = true;
       setRemoving(null);
     } catch (err) { setError(err instanceof Error ? err.message : "Could not remove title."); }
     finally { setBusy(null); }
@@ -116,33 +154,37 @@ export default function Library({ token, cache, version = 0, progressVersion, on
   return <section className="library-page">
     <div className="page-heading">
       <div>
-        <h1>My Library</h1>
+        <h1 ref={libraryHeading} tabIndex={-1}>My Library</h1>
         <p>A home for everything you’re watching, saving, and coming back to.</p>
       </div>
       {token && loadedFilter === filter && <span className="library-count">
         {visible.length}{nextOffset !== null ? "+" : ""} {visible.length === 1 && nextOffset === null ? "title" : "titles"}
       </span>}
+      {token && onStats && <button type="button" className="secondary" onClick={onStats}>Viewing stats</button>}
     </div>
     {!token ? <div className="empty"><p>Sign in to save titles and track what you watch.</p>
       {onSignIn && <button className="primary" onClick={onSignIn}>Sign in</button>}</div> : <>
       <div className="library-tabs" role="group" aria-label="Library views">{libraryFilters.map(([value, label]) =>
         <button key={value} aria-pressed={filter === value} className={filter === value ? "active" : ""}
           disabled={busy !== null} onClick={() => { setFilter(value); setExpanded(null); }}>{label}</button>)}</div>
+      <div role="status">{removalNotice && <p>{removalNotice}</p>}</div>
       {error && <div role="alert"><p className="form-error">{error}</p>
-        {loadedFilter !== filter && <button className="secondary" onClick={() => setRevision(value => value + 1)}>Try again</button>}
+        {pageError && <button className="secondary" onClick={() => setRevision(value => value + 1)}>Try again</button>}
       </div>}
-      {(loading || loadedFilter !== filter && !error) && visible.length === 0 && <Skeleton label="Loading library…" variant="rows" />}
+      {(loading || loadedFilter !== filter && !error) && visible.length === 0 &&
+        <Skeleton key={`${filter}-${revision}`} label="Loading library…" variant="rows" waking />}
       {!loading && !error && loadedFilter === filter && visible.length === 0 && <div className="empty">
         <h2>{emptyCopy}</h2>
         {filter === "all" && <>
           <p>Save a movie or show from Home or Search.</p>
           {onBrowse && <button className="primary" onClick={onBrowse}>Browse Home</button>}
-          {onImport && <button className="secondary library-import-link" onClick={onImport}>Coming from Letterboxd?</button>}
+          {onImport && <button className="secondary library-import-link" onClick={onImport}>Import from Letterboxd or Trakt</button>}
         </>}
       </div>}
       <div className="library-list">{visible.map(item => {
         const mediaLabel = item.media_type === "tv" ? "TV show" : "Movie";
         const name = item.title?.name || `${mediaLabel} · TMDB ${item.tmdb_id}`;
+        const airLabel = item.media_type === "tv" ? episodeAirLabel(item.title?.next_episode_air_date) : undefined;
         const isExpanded = expanded === item.id;
         const renderRow = (nextEpisode?: ReactNode) => <div className="library-row">
           <div className="library-title">
@@ -150,8 +192,12 @@ export default function Library({ token, cache, version = 0, progressVersion, on
             <div>
               {onOpenTitle ? <button className="library-title-link" onClick={() => onOpenTitle(item.media_type, item.tmdb_id)}>{name}</button> : <strong>{name}</strong>}
               <small>{mediaLabel}</small>
+              {airLabel && <small><time dateTime={item.title?.next_episode_air_date ?? undefined}>{airLabel}</time></small>}
               {nextEpisode}
-              {!item.title && <small>{titles[catalogPath(item)] === null ? "Title details are unavailable; your saved entry is intact." : "Loading title details…"}</small>}
+              {!item.title && (titles[catalogPath(item)] === null ? <>
+                <small>Title details are unavailable. Your saved entry is intact.</small>
+                <button type="button" className="text-button" onClick={() => retryTitle(item)}>Retry title details</button>
+              </> : <small>Loading title details…</small>)}
             </div>
           </div>
           <div className="library-actions">
@@ -161,7 +207,10 @@ export default function Library({ token, cache, version = 0, progressVersion, on
             </select>
             {item.media_type === "tv" && <button className="secondary" aria-expanded={isExpanded}
               onClick={() => setExpanded(isExpanded ? null : item.id)}>Episode progress</button>}
-            <button className="library-remove" disabled={busy !== null || loading} onClick={() => setRemoving(item)}>Remove</button>
+            <button className="library-remove" disabled={busy !== null || loading} onClick={() => {
+              setRemovalNotice("");
+              setRemoving(item);
+            }}>Remove</button>
           </div>
         </div>;
         const showNext = item.status === "watching" || item.status === "paused";
@@ -174,7 +223,18 @@ export default function Library({ token, cache, version = 0, progressVersion, on
       })}</div>
       {loadedFilter === filter && nextOffset !== null && <button className="secondary library-load-more" disabled={loading || busy !== null}
         onClick={() => void loadMore()}>{loading ? "Loading more…" : "Load more"}</button>}
-      {removing && <Modal label="Remove saved title" onClose={() => { if (!busy) setRemoving(null); }}><h2>Remove {removing.title?.name || "this title"}?</h2><p className="muted">This removes it from your library. Your episode history, rating, and review are kept.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="confirmation-actions"><button className="secondary" disabled={busy !== null} onClick={() => setRemoving(null)}>Cancel</button><button className="primary" disabled={busy !== null} onClick={() => remove(removing)}>{busy ? "Removing…" : "Remove title"}</button></div></Modal>}
+      {removing && <Modal label="Remove saved title" initialFocus={cancelRemoval} closeDisabled={busy !== null}
+        onClose={() => setRemoving(null)}>
+        <h2>Remove {removing.title?.name || "this title"}?</h2>
+        <p className="muted">This removes it from your library. Your episode history, rating, and review are kept.</p>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <div className="confirmation-actions">
+          <button ref={cancelRemoval} type="button" className="secondary" disabled={busy !== null}
+            onClick={() => setRemoving(null)}>Cancel</button>
+          <button type="button" className="primary" aria-disabled={busy !== null}
+            onClick={() => void remove(removing)}>{busy ? "Removing…" : "Remove title"}</button>
+        </div>
+      </Modal>}
     </>}
   </section>;
 }

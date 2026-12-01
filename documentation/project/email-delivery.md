@@ -14,6 +14,8 @@ Email confirmations remain enabled in
 [supabase/config.toml](../../supabase/config.toml). Use a disposable local account
 for testing; local messages are not delivered to an external inbox.
 
+On December 1, 2026, an isolated local stack delivered both signup and password-reset emails to Mailpit. Signup rejected password sign-in before confirmation. Both links completed the PKCE exchange, and recovery accepted the new password and rejected the old one. The hosted checklist below still needs a hosted mailbox run.
+
 ## Hosted development project
 
 The hosted project currently uses Supabase's default email service. This is suitable

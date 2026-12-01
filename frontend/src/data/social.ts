@@ -43,6 +43,7 @@ export type TitleSummary = {
 };
 
 export type Recommendation = TitleSummary & {
+  subscription_providers?: string[];
   reason: string | null;
   reason_type?: "genre" | "favorite_title" | "favorite_person" | "high_rating" | "viewing_history" | "watchlist" | null;
 };

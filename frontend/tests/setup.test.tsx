@@ -10,6 +10,21 @@ function next() {
 }
 
 describe("account setup", () => {
+  it("can finish after choosing a valid username and privacy", async () => {
+    const fetchMock = vi.fn(async (_path: string, _options: RequestInit) => Response.json({ setup_complete: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const complete = vi.fn();
+    render(<Setup token="token" onComplete={complete} onSignOut={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Username (required)"), { target: { value: "Viewer" } });
+    fireEvent.click(screen.getByRole("radio", { name: /^Private/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup now" }));
+    await waitFor(() => expect(complete).toHaveBeenCalledOnce());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      username: "Viewer", visibility: "private", favorite_genres: [], streaming_services: [],
+      favorite_titles: [], favorite_people: [],
+    });
+  });
+
   it("requires a username and privacy, then saves optional choices with capitalization", async () => {
     const fetchMock = vi.fn(async (_url: string, _options: RequestInit) =>
       new Response(JSON.stringify({ setup_complete: true }), { status: 200 }));

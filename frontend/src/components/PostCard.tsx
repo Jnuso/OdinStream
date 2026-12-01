@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { avatarColor, formatYear, initials, type Post } from "../data/social";
 import { cachedCatalog } from "../data/catalogCache";
+import { api } from "../data/api";
 import Poster from "./Poster";
 import reviewAvatar from "../assets/review-avatar.svg";
 
@@ -13,6 +14,7 @@ export default function PostCard({
   onDelete,
   showProfileLink = true,
   compact = false,
+  token,
 }: {
   post: Post;
   isOwn: boolean;
@@ -22,10 +24,12 @@ export default function PostCard({
   onDelete: (post: Post) => void;
   showProfileLink?: boolean;
   compact?: boolean;
+  token?: string | null;
 }) {
   const year = formatYear(post.release_date);
   const catalogPath = `/api/catalog/${post.media_type}/${post.tmdb_id}`;
   const [catalogPoster, setCatalogPoster] = useState<{ path: string; posterPath: string } | null>(null);
+  const [reportState, setReportState] = useState<"idle" | "saving" | "sent" | "error">("idle");
   const posterPath = post.poster_path || (catalogPoster?.path === catalogPath ? catalogPoster.posterPath : null);
 
   useEffect(() => {
@@ -45,6 +49,26 @@ export default function PostCard({
     <span className="rating-value">{post.rating.toFixed(1)} / 5</span>
   </span>;
   const review = <p className={post.review ? "review-text" : "muted review-text"}>{post.review || "No written review."}</p>;
+  const canReport = Boolean(token) && !isOwn;
+  async function report() {
+    if (!token || !canReport || reportState === "saving" || reportState === "sent") return;
+    setReportState("saving");
+    try {
+      await api(`/api/posts/${post.id}/report`, token, { method: "PUT" });
+      setReportState("sent");
+    } catch {
+      setReportState("error");
+    }
+  }
+  const reportAction = canReport && <div className="post-report">
+    <button type="button" className="text-button" aria-disabled={reportState === "saving" || reportState === "sent"}
+      onClick={() => void report()}>
+      {reportState === "sent" ? "Report sent" : reportState === "saving" ? "Sending report…"
+        : reportState === "error" ? "Retry report" : "Report post"}
+    </button>
+    <span className="sr-only" role="status">{reportState === "sent" ? "Report sent" : ""}</span>
+    {reportState === "error" && <span className="form-error" role="alert">Couldn’t send the report. Please try again.</span>}
+  </div>;
 
   if (compact) return (
     <article className="compact-review" aria-label={`${post.author.display_name} on ${post.title_name}`}>
@@ -56,6 +80,7 @@ export default function PostCard({
         </div>
         {rating}
         {review}
+        {reportAction}
       </div>
     </article>
   );
@@ -94,7 +119,7 @@ export default function PostCard({
           {review}
         </div>
       </div>
-      {(isOwn || showProfileLink) && <div className="post-footer">
+      {(isOwn || showProfileLink || canReport) && <div className="post-footer">
         {isOwn ? (
           <details className="review-actions">
             <summary>Review actions</summary>
@@ -105,11 +130,12 @@ export default function PostCard({
             }}>Edit post</button>
             <button onClick={() => onDelete(post)}>Delete</button>
           </details>
-        ) : (
+        ) : showProfileLink && (
           <button onClick={() => onOpenProfile(post.author.id)}>
             View profile <span>→</span>
           </button>
         )}
+        {reportAction}
       </div>}
     </article>
   );

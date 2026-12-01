@@ -17,6 +17,7 @@ from app.catalog import clear_tmdb_cache, tmdb_get
 from app.errors import APIError
 from app.library import library_store
 from app.main import app
+from app.recommendation_cache import RecommendationCache
 from app.recommendation_signals import MAX_RECENT_RATINGS
 from app.recommendations import MAX_DISCOVER_PAGES, MAX_TMDB_CALLS, rating_signals
 from app.settings import Settings, get_settings
@@ -90,6 +91,52 @@ class RecommendationTest(unittest.TestCase):
         app.dependency_overrides[library_store] = lambda: FakeLibrary(library_rows)
         with patch("app.recommendations.tmdb_get", side_effect=lambda path, params=None, **_: results(path)):
             return self.client.get("/api/me/recommendations", params={"limit": limit}, headers=self.headers())
+
+    def test_result_cache_is_private_and_invalidated_after_preferences_change(self):
+        self.settings = replace(self.settings, database_url="fixture")
+        preferences = Mock()
+        preferences.save.return_value = {"favorite_genres": ["Drama"], "streaming_services": []}
+        app.dependency_overrides[preference_store] = lambda: preferences
+        app.dependency_overrides[library_store] = lambda: FakeLibrary([])
+        path = "/api/me/recommendations"
+        headers = self.headers()
+        other = self.headers(str(uuid4()))
+        with (patch("app.accounts.setup_complete", return_value=True),
+              patch("app.recommendations.build_recommendations", return_value={"items": [], "basis": "popular"}) as build):
+            self.assertEqual(self.client.get(path, headers=headers).status_code, 200)
+            response = self.client.get(path, headers=headers)
+            self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+            self.assertEqual(build.call_count, 1)
+            self.assertEqual(self.client.get(path, params={"streaming_only": True}, headers=headers).status_code, 200)
+            self.assertEqual(self.client.get(path, params={"limit": 1}, headers=headers).status_code, 200)
+            self.assertEqual(self.client.get(path, headers=other).status_code, 200)
+            self.assertEqual(build.call_count, 4)
+            self.assertEqual(self.client.put("/api/me/preferences", headers=headers, json=preferences.save.return_value).status_code, 200)
+            self.assertEqual(self.client.get(path, headers=other).status_code, 200)
+            self.assertEqual(self.client.get(path, headers=headers).status_code, 200)
+            self.assertEqual(build.call_count, 5)
+
+    def test_invalidation_prevents_an_inflight_result_becoming_cached(self):
+        cache = RecommendationCache()
+        key = (False, 12)
+        pending, _ = cache.read(self.user, key)
+        cache.invalidate(self.user)
+        current, _ = cache.read(self.user, key)
+        cache.store(self.user, key, pending, {"items": []})
+        self.assertIsNone(cache.read(self.user, key)[1])
+        cache.store(self.user, key, current, {"items": [1]})
+        self.assertEqual(cache.read(self.user, key)[1], {"items": [1]})
+
+    def test_result_cache_expires_after_three_minutes(self):
+        cache = RecommendationCache()
+        key = (False, 12)
+        with patch("app.recommendation_cache.monotonic", return_value=100) as clock:
+            viewer, _ = cache.read(self.user, key)
+            cache.store(self.user, key, viewer, {"items": [1]})
+            clock.return_value = 279
+            self.assertEqual(cache.read(self.user, key)[1], {"items": [1]})
+            clock.return_value = 280
+            self.assertIsNone(cache.read(self.user, key)[1])
 
     def test_genre_matches_are_ranked_and_labelled(self):
         results = lambda path: discover_result([1, 2] if path.endswith("movie") else [3], path.split("/")[-1])

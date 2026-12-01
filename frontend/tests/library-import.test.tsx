@@ -67,13 +67,16 @@ it("imports a ZIP from the empty Library, confirms a remake, fixes a missing fil
 
   render(<App />);
   act(() => auth.changed!("SIGNED_IN", session));
-  fireEvent.click(await screen.findByRole("button", { name: "Coming from Letterboxd?" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Import from Letterboxd or Trakt" }, { timeout: 5_000 }));
   const dialog = screen.getByRole("dialog", { name: "Import your library" });
   const zip = new NodeFile([readFileSync(new NodeURL("./fixtures/letterboxd.zip", import.meta.url))], "letterboxd.zip");
   fireEvent.change(within(dialog).getByLabelText("Letterboxd export"), { target: { files: [zip] } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Find matches" }));
 
   await within(dialog).findByText("1 matched", {}, { timeout: 5000 });
+  const matchResults = within(dialog).getByRole("list", { name: "Match results" });
+  expect(matchResults.getAttribute("aria-live")).toBe("polite");
+  expect(matchResults.getAttribute("aria-atomic")).toBe("true");
   expect(within(dialog).getByText("1 need review")).toBeTruthy();
   expect(within(dialog).getByText("1 not found")).toBeTruthy();
   expect(calls.map(call => call.path)).toEqual(["/api/me/import/match"]);
@@ -84,17 +87,26 @@ it("imports a ZIP from the empty Library, confirms a remake, fixes a missing fil
   ], token: "Bearer session-token" });
 
   fireEvent.change(within(dialog).getByRole("combobox", { name: "Match for The Gift" }), { target: { value: "91" } });
+  expect(within(dialog).getByText("2 matched")).toBeTruthy();
+  expect(within(dialog).getByText("0 need review")).toBeTruthy();
   const missingRow = within(dialog).getByRole("combobox", { name: "Match for Unknown Film" }).closest("li")!;
-  fireEvent.click(within(missingRow).getByRole("button", { name: "Search for a movie" }));
+  const searchTrigger = within(missingRow).getByRole("button", { name: "Search for a movie" });
+  fireEvent.click(searchTrigger);
   fireEvent.change(within(missingRow).getByRole("searchbox", { name: "Movie title" }), { target: { value: "Known Film" } });
   fireEvent.click(within(missingRow).getByRole("button", { name: "Search", exact: true }));
-  fireEvent.click(await within(missingRow).findByRole("button", { name: "Known Film (1920)" }));
+  const result = await within(missingRow).findByRole("button", { name: "Known Film (1920)" });
+  result.focus();
+  fireEvent.click(result);
+  expect(document.activeElement).toBe(searchTrigger);
+  expect(searchTrigger.getAttribute("aria-expanded")).toBe("false");
+  expect(within(matchResults).getByText("3 matched")).toBeTruthy();
+  expect(within(matchResults).getByText("0 not found")).toBeTruthy();
 
   // Advance the import's pacing window without waiting in real time.
   const now = Date.now();
   vi.spyOn(Date, "now").mockReturnValue(now + 3000);
   fireEvent.click(within(dialog).getByRole("button", { name: "Import 3 films" }));
-  await within(dialog).findByText("2 added, 0 already in your library, 1 skipped.");
+  await within(dialog).findByText("Films added: 2. Already in your library: 0. Films skipped: 1.");
   expect(calls[1]).toMatchObject({ path: "/api/me/import/commit", rows: [
     { tmdb_id: 194, media_type: "movie", status: "watched" },
     { tmdb_id: 91, media_type: "movie", status: "watched" },
@@ -116,6 +128,50 @@ it("opens the importer from the signed-in profile settings", async () => {
   }));
   render(<App />);
   act(() => auth.changed!("SIGNED_IN", session));
-  fireEvent.click(await screen.findByRole("button", { name: "Import from Letterboxd" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Import library" }));
   expect(screen.getByRole("dialog", { name: "Import your library" })).toBeTruthy();
+});
+
+it("imports Trakt movie history by ID and matches films without a TMDB ID", async () => {
+  window.history.replaceState(null, "", "/#/library");
+  const calls: { path: string; rows: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith("/setup")) return Response.json({ setup_complete: true });
+    if (path.endsWith("/profile")) return Response.json(profile);
+    if (path.includes("/api/me/import/")) {
+      calls.push({ path, rows: JSON.parse(String(options?.body)).rows });
+      if (path.endsWith("/match")) return Response.json({ results: [{ state: "matched", candidates: [{ tmdb_id: 12, name: "Older film", year: 1998 }] }] });
+      if (path.endsWith("/tv")) return Response.json({ shows_added: 2, episodes_added: 1, unavailable: [] });
+      return Response.json({ inserted: 2, skipped: 0, unavailable: [] });
+    }
+    return Response.json({ items: [], next_offset: null });
+  }));
+
+  render(<App />);
+  act(() => auth.changed!("SIGNED_IN", session));
+  fireEvent.click(await screen.findByRole("button", { name: "Import from Letterboxd or Trakt" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Import your library" }));
+  fireEvent.change(dialog.getByLabelText("Import source"), { target: { value: "trakt" } });
+  const history = new NodeFile(["watched_at,type,title,year,tmdb_id,season_number,episode_number,episode_tmdb_id\n",
+    "2026-12-01,movie,Current film,2020,10,,,\n2026-11-30T20:00:00Z,episode,A show,2021,11,1,2,99\n"], "history.csv");
+  const watchlist = new NodeFile(["type,title,year,tmdb_id\nmovie,Older film,1998,\nshow,Another show,2021,20\n"], "watchlist.csv");
+  fireEvent.change(dialog.getByLabelText("Trakt history CSV"), { target: { files: [history] } });
+  fireEvent.change(dialog.getByLabelText("Trakt watchlist CSV"), { target: { files: [watchlist] } });
+  fireEvent.click(dialog.getByRole("button", { name: "Find matches" }));
+  await dialog.findByText("2 TV rows ready to verify");
+  expect(calls).toEqual([{ path: "/api/me/import/match", rows: [{ name: "Older film", year: 1998, status: "watchlist" }] }]);
+  let now = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => { now += 3000; return now; });
+  fireEvent.click(dialog.getByRole("button", { name: "Import 2 films and 2 TV rows" }));
+  await dialog.findByText("TV shows added: 2. Episodes marked watched: 1. TV rows unavailable: 0.");
+  expect(dialog.getByText("Films added: 2. Already in your library: 0. Films skipped: 0.")).toBeTruthy();
+  expect(calls[1]).toEqual({ path: "/api/me/import/commit", rows: [
+    { tmdb_id: 10, media_type: "movie", status: "watched" },
+    { tmdb_id: 12, media_type: "movie", status: "watchlist" },
+  ] });
+  expect(calls[2]).toEqual({ path: "/api/me/import/tv", rows: [
+    { tmdb_id: 11, season_number: 1, episode_number: 2, episode_tmdb_id: 99, watched_at: "2026-11-30T20:00:00.000Z" },
+    { tmdb_id: 20 },
+  ] });
 });

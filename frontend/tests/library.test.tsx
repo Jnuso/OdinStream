@@ -1,14 +1,53 @@
 // @vitest-environment jsdom
 import { clearCatalogCache } from "../src/data/catalogCache";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Library from "../src/components/Library";
 import { createLibraryCache } from "../src/data/libraryCache";
 
 type Mark = { season_number: number; episode_number: number };
 type Episode = { episode_number: number; name: string };
 
-afterEach(() => { clearCatalogCache(); cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { clearCatalogCache(); cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it("shows wake-up feedback for a slow first page and clears it when the library loads", async () => {
+  vi.useFakeTimers();
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
+  render(<Library token="test-token" />);
+  expect(screen.getByRole("status", { name: "Loading library…" })).toBeTruthy();
+  act(() => vi.advanceTimersByTime(4_000));
+  expect(screen.getByRole("status", { name: "Waking up the server…" })).toBeTruthy();
+  await act(async () => finish(Response.json({ items: [] })));
+  expect(screen.getByRole("heading", { name: "Nothing saved yet" })).toBeTruthy();
+  expect(screen.queryByRole("status", { name: "Waking up the server…" })).toBeNull();
+});
+
+it("labels upcoming episodes by the local calendar and ignores past or invalid dates", async () => {
+  vi.setSystemTime(new Date(2026, 11, 1, 23, 55));
+  const shows = [
+    [101, "Today’s show", "2026-12-01"],
+    [102, "Friday’s show", "2026-12-04"],
+    [103, "Next year’s show", "2027-01-01"],
+    [104, "Old show", "2026-11-30"],
+    [105, "Invalid date show", "2027-02-30"],
+  ] as const;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/me/saved-titles") return Response.json({ items: shows.map(([id]) => ({
+      id: String(id), media_type: "tv", tmdb_id: id, status: "watching",
+    })) });
+    const show = shows.find(([id]) => path === `/api/catalog/tv/${id}`);
+    return show ? Response.json({ name: show[1], poster_path: null, seasons: [], next_episode_air_date: show[2] })
+      : Response.json({ items: [], last_watched: null });
+  }));
+  const { container } = render(<Library token="test-token" />);
+  await screen.findByText("Invalid date show");
+  expect(screen.getByText("New episode today").getAttribute("datetime")).toBe("2026-12-01");
+  expect(screen.getByText("New episode Friday").getAttribute("datetime")).toBe("2026-12-04");
+  expect(screen.getByText("New episode Jan 1, 2027").getAttribute("datetime")).toBe("2027-01-01");
+  expect(container.querySelectorAll("time")).toHaveLength(3);
+});
 
 it("renders a preloaded library row before catalog details arrive", async () => {
   let finishCatalog!: (response: Response) => void;
@@ -31,6 +70,46 @@ it("renders a preloaded library row before catalog details arrive", async () => 
   expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/me/saved-titles?offset=0"))).toHaveLength(1);
   finishCatalog(Response.json({ name: "Ready to watch", poster_path: null, seasons: [] }));
   await screen.findByText("Ready to watch");
+});
+
+it("keeps loaded titles visible and retries a failed first-page refresh", async () => {
+  let pageReads = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes("/api/me/saved-titles?")) {
+      if (++pageReads === 2) return Response.json({}, { status: 503 });
+      return Response.json({ items: pageReads === 1
+        ? [{ id: "saved", media_type: "movie", tmdb_id: 101, status: "watchlist" }]
+        : [] });
+    }
+    return Response.json({ name: "Saved movie", poster_path: null });
+  }));
+  const cache = createLibraryCache("test-token");
+  const view = render(<Library token="test-token" cache={cache} version={0} />);
+  await screen.findByText("Saved movie");
+  cache.invalidate();
+  view.rerender(<Library token="test-token" cache={cache} version={1} />);
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByText("Saved movie")).toBeTruthy();
+  fireEvent.click(retry);
+  await screen.findByRole("heading", { name: "Nothing saved yet" });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("retries only the catalog details for a saved title", async () => {
+  let catalogReads = 0;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes("/api/me/saved-titles?")) return Response.json({
+      items: [{ id: "saved", media_type: "movie", tmdb_id: 102, status: "watchlist" }],
+    });
+    if (++catalogReads === 1) return Response.json({}, { status: 503 });
+    return Response.json({ name: "Recovered movie", poster_path: null });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<Library token="test-token" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry title details" }));
+  await screen.findByText("Recovered movie");
+  expect(catalogReads).toBe(2);
+  expect(fetchMock.mock.calls.filter(([path]) => String(path).includes("/api/me/saved-titles?"))).toHaveLength(1);
 });
 
 it("discards a pre-mutation response and keeps separate account caches", async () => {

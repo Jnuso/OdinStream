@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import Profile from "../src/components/Profile";
+import ProfileSafetySettings, { ProfileSafetyActions } from "../src/components/ProfileSafety";
 
 const profile = { id: "me", display_name: "Raif", handle: "RaifR", bio: "", post_count: 0, follower_count: 0, following_count: 0, viewer_follows: false, visibility: "private" };
 const changed = vi.fn();
@@ -13,6 +14,83 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+it("keeps focus on block confirmation after a failed request so it can be retried", async () => {
+  let finishBlock!: (response: Response) => void;
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({ items: [] }))
+    .mockImplementationOnce(() => new Promise<Response>(resolve => { finishBlock = resolve; }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", request);
+  const onBlocked = vi.fn();
+  render(<ProfileSafetyActions token="token" profileId="other" name="Other Viewer"
+    onChanged={vi.fn()} onBlocked={onBlocked} />);
+  fireEvent.click(screen.getByRole("button", { name: "Block", exact: true }));
+  const confirm = screen.getByRole("button", { name: "Block profile", exact: true });
+  confirm.focus();
+  fireEvent.click(confirm);
+  expect(confirm.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(confirm);
+  expect(request).toHaveBeenCalledTimes(2);
+  await act(async () => finishBlock(Response.json({}, { status: 503 })));
+  expect(screen.getByRole("alert").textContent).toContain("Please try again");
+  expect(document.activeElement).toBe(confirm);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(onBlocked).toHaveBeenCalledOnce());
+});
+
+it("retains the safety list when refreshing fails and lets viewers retry", async () => {
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json({ items: [{ target_id: "other", kind: "block", display_name: "Other", handle: "other" }] }))
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ items: [] })));
+  const onChanged = vi.fn();
+  const view = render(<ProfileSafetySettings token="old-token" onChanged={onChanged} />);
+  await screen.findByRole("button", { name: "Unblock Other" });
+  view.rerender(<ProfileSafetySettings token="new-token" onChanged={onChanged} />);
+  const retry = await screen.findByRole("button", { name: "Retry account list" });
+  expect(screen.getByRole("button", { name: "Unblock Other" })).toBeTruthy();
+  fireEvent.click(retry);
+  await screen.findByText("You haven’t blocked or muted anyone.");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("aborts an obsolete mute lookup when the account token changes", async () => {
+  let finishFirst!: (response: Response) => void;
+  const request = vi.fn((_path: string, options: RequestInit) =>
+    new Headers(options.headers).get("Authorization") === "Bearer old-token"
+      ? new Promise<Response>(resolve => { finishFirst = resolve; })
+      : Promise.resolve(Response.json({ items: [{ target_id: "other", kind: "mute" }] })));
+  vi.stubGlobal("fetch", request);
+  const actions = { profileId: "other", name: "Other Viewer", onChanged: vi.fn(), onBlocked: vi.fn() };
+  const view = render(<ProfileSafetyActions {...actions} token="old-token" />);
+  const oldSignal = request.mock.calls[0][1].signal;
+  view.rerender(<ProfileSafetyActions {...actions} token="new-token" />);
+  expect(oldSignal?.aborted).toBe(true);
+  await screen.findByRole("button", { name: "Unmute" });
+  await act(async () => finishFirst(Response.json({ items: [] })));
+  expect(screen.getByRole("button", { name: "Unmute" })).toBeTruthy();
+});
+
+it("retries mute status and offers Unmute when the profile was already muted", async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ items: [{ target_id: "other", kind: "mute" }] }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", request);
+  render(<ProfileSafetyActions token="token" profileId="other" name="Other Viewer"
+    onChanged={vi.fn()} onBlocked={vi.fn()} />);
+  const retry = await screen.findByRole("button", { name: "Retry mute status" });
+  expect((screen.getByRole("button", { name: "Mute" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(retry);
+  const unmute = await screen.findByRole("button", { name: "Unmute" });
+  unmute.focus();
+  fireEvent.click(unmute);
+  await waitFor(() => expect(request.mock.calls[2]?.[1]?.method).toBe("DELETE"));
+  await screen.findByText("Unmuted Other Viewer.");
+  expect(screen.getByRole("status").textContent).toBe("Unmuted Other Viewer.");
+  expect(document.activeElement).toBe(unmute);
+});
+
 function mockApi(failSave = false) {
   const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
     if (options?.method === "PATCH" && failSave) return new Response(JSON.stringify({ message: "That handle is taken." }), { status: 409 });
@@ -21,6 +99,39 @@ function mockApi(failSave = false) {
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
+
+it("confirms blocking a profile and allows unblocking in settings", async () => {
+  const safetyChanged = vi.fn();
+  const onOpenProfile = vi.fn();
+  let blocked = false;
+  const target = { ...profile, id: "other", display_name: "Other Viewer", handle: "other", visibility: "public" };
+  const request = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith("/other/block")) {
+      blocked = options?.method === "PUT";
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith("/profile-safety")) {
+      return Response.json({ items: blocked ? [{ target_id: "other", kind: "block", display_name: target.display_name, handle: target.handle }] : [] });
+    }
+    return Response.json(url.endsWith("/posts") ? { items: [] } : target);
+  });
+  vi.stubGlobal("fetch", request);
+  const view = render(<Profile {...props} profileId="other" onOpenProfile={onOpenProfile} onSafetyChanged={safetyChanged} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Block", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Block profile", exact: true }));
+  await waitFor(() => expect(onOpenProfile).toHaveBeenCalledWith("me"));
+  expect(safetyChanged).toHaveBeenCalledOnce();
+  view.unmount();
+  render(<ProfileSafetySettings token="token" onChanged={safetyChanged} />);
+  const unblock = await screen.findByRole("button", { name: "Unblock Other Viewer" });
+  unblock.focus();
+  fireEvent.click(unblock);
+  await screen.findByText("You haven’t blocked or muted anyone.");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Blocked and muted accounts" }));
+  expect(screen.getByRole("status").textContent).toBe("Unblocked Other Viewer.");
+  expect(safetyChanged).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls.filter(([url]) => url.endsWith("/other/block")).map(([, options]) => options?.method)).toEqual(["PUT", "DELETE"]);
+});
 
 it("leaves empty bios blank and opens settings only on request", async () => {
   mockApi(); render(<Profile {...props} />);

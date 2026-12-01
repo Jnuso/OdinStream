@@ -5,7 +5,9 @@ import type { Session } from "@supabase/supabase-js";
 import App from "../src/App";
 import TitleDetails from "../src/components/TitleDetails";
 import ActorCredits from "../src/components/ActorCredits";
-import { clearCatalogCache } from "../src/data/catalogCache";
+import Home from "../src/components/Home";
+import { cachedCatalog, clearCatalogCache } from "../src/data/catalogCache";
+import { createLibraryCache } from "../src/data/libraryCache";
 
 const auth = vi.hoisted(() => ({ changed: null as ((event: string, session: Session | null) => void) | null }));
 vi.mock("../src/data/auth", () => ({ authCallbackError: null, supabase: { auth: {
@@ -21,7 +23,90 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
-afterEach(() => { cleanup(); clearCatalogCache(); vi.unstubAllGlobals(); auth.changed = null; window.history.replaceState(null, "", "/"); });
+afterEach(() => { cleanup(); clearCatalogCache(); vi.useRealTimers(); vi.unstubAllGlobals(); auth.changed = null; window.history.replaceState(null, "", "/"); });
+
+it("reuses public metadata already loaded by another title surface", async () => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith("/api/catalog/tv/42")
+    ? Response.json(title)
+    : Response.json({ items: [] }));
+  vi.stubGlobal("fetch", fetchMock);
+  await cachedCatalog("/api/catalog/tv/42");
+  render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token={null}
+    onClose={vi.fn()} onOpenTitle={vi.fn()} />);
+  await screen.findByRole("heading", { name: "Severance" });
+  expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/catalog/tv/42"))).toHaveLength(1);
+});
+
+it("reuses season data already loaded by episode progress", async () => {
+  const seasonPath = "/api/catalog/tv/42/seasons/1";
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).endsWith(seasonPath)) return Response.json({ episodes: [{ episode_number: 1, name: "Pilot" }] });
+    if (String(input).endsWith("/api/catalog/tv/42")) return Response.json({
+      ...title, seasons: [{ season_number: 1, name: "Season 1", episode_count: 1 }],
+    });
+    return Response.json({ items: [] });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  await cachedCatalog(seasonPath);
+  render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token={null}
+    onClose={vi.fn()} onOpenTitle={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Season 1 (1)", pressed: false }));
+  await screen.findByText("Pilot");
+  expect(screen.getByRole("button", { name: "Season 1 (1)", pressed: true })).toBeTruthy();
+  expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith(seasonPath))).toHaveLength(1);
+});
+
+it("retries a failed season request while keeping the title and selected season open", async () => {
+  let seasonReads = 0;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path.endsWith("/api/catalog/tv/42/seasons/2")) {
+      if (++seasonReads === 1) return Response.json({}, { status: 503 });
+      return Response.json({ episodes: [{ episode_number: 1, name: "Season premiere" }] });
+    }
+    if (path.endsWith("/api/catalog/tv/42")) return Response.json({
+      ...title, seasons: [{ season_number: 2, name: "Season 2", episode_count: 1 }],
+    });
+    return Response.json({ items: [] });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token={null}
+    onClose={vi.fn()} onOpenTitle={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Season 2 (1)" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Retry season episodes" }));
+  await screen.findByText("Season premiere");
+  expect(screen.getByRole("heading", { name: "Severance" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Season 2 (1)", pressed: true })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry season episodes" })).toBeNull();
+  expect(seasonReads).toBe(2);
+  expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/catalog/tv/42"))).toHaveLength(1);
+});
+
+it("shows the wake-up state and retries a shared title without losing the link", async () => {
+  vi.useFakeTimers();
+  let finishFirst!: (response: Response) => void;
+  let titleReads = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/catalog/tv/42") {
+      if (++titleReads === 1) return new Promise<Response>(resolve => { finishFirst = resolve; });
+      return Response.json(title);
+    }
+    return Response.json({ items: [] });
+  }));
+  window.history.replaceState(null, "", "/#/title/tv/42");
+  render(<App />);
+  await act(async () => auth.changed!("INITIAL_SESSION", null));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.textContent).toContain("Loading title details…");
+  act(() => vi.advanceTimersByTime(4_000));
+  expect(dialog.textContent).toContain("Waking up the server…");
+  await act(async () => finishFirst(Response.json({}, { status: 503 })));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+  expect(screen.getByRole("heading", { name: "Severance" })).toBeTruthy();
+  expect(window.location.hash).toBe("#/title/tv/42");
+  expect(titleReads).toBe(2);
+});
 
 async function visit(page: string) {
   await act(async () => {
@@ -148,6 +233,62 @@ it("loads Continue watching on Home and waits to fetch Activity until it opens",
   await act(async () => resolveFeed(Response.json({ items: [post], next_offset: null })));
   await screen.findByRole("button", { name: "Open Severance details" });
   expect(order).toEqual(["library", "feed"]);
+});
+
+it("keeps Continue watching cards visible when refreshing the list fails", async () => {
+  const library = createLibraryCache("token");
+  let listReads = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/me/saved-titles") {
+      if (++listReads === 2) return Response.json({}, { status: 503 });
+      return Response.json({ items: listReads === 1
+        ? [{ id: "saved-show", media_type: "tv", tmdb_id: 42, status: "watching" }]
+        : [] });
+    }
+    if (path === "/api/catalog/tv/42") return Response.json(title);
+    return Response.json({ items: [], last_watched: null, next_offset: null });
+  }));
+  const props = {
+    token: "token", library, progressVersion: 0, onStreamingChange: vi.fn(), onOpenTitle: vi.fn(),
+    onOpenLibrary: vi.fn(), onOpenTastes: vi.fn(), onSignIn: vi.fn(), onProgressChange: vi.fn(),
+  };
+  const view = render(<Home {...props} libraryVersion={0} />);
+  await screen.findByRole("article", { name: "Severance" });
+  library.invalidate();
+  view.rerender(<Home {...props} libraryVersion={1} />);
+  const retry = await screen.findByRole("button", { name: "Retry in-progress shows" });
+  expect(screen.getByRole("article", { name: "Severance" })).toBeTruthy();
+  fireEvent.click(retry);
+  await screen.findByText(/Set a show to Watching/);
+  expect(screen.queryByRole("article", { name: "Severance" })).toBeNull();
+  expect(listReads).toBe(3);
+});
+
+it("recovers a Continue watching card after its show details request fails", async () => {
+  let titleReads = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/me/setup") return Response.json({ setup_complete: true });
+    if (path === "/api/me/profile") return Response.json(profile);
+    if (path === "/api/me/saved-titles") return Response.json({
+      items: [{ id: "saved-show", media_type: "tv", tmdb_id: 42, status: "watching" }],
+    });
+    if (path === "/api/me/saved-titles/saved-show/episodes") return Response.json({ items: [], last_watched: null });
+    if (path === "/api/catalog/tv/42") {
+      if (++titleReads === 1) return Response.json({}, { status: 503 });
+      return Response.json({ ...title, seasons: [{ season_number: 1, name: "Season 1", episode_count: 1 }] });
+    }
+    if (path === "/api/catalog/tv/42/seasons/1") return Response.json({ episodes: [{ episode_number: 1, name: "Pilot" }] });
+    return Response.json({ items: [], streaming_services: [], next_offset: null });
+  }));
+  render(<App />);
+  await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
+  fireEvent.click(await screen.findByRole("button", { name: "Retry show details" }));
+  await screen.findByText("Next: S1 E1 · Pilot");
+  expect(screen.getByRole("article", { name: "Severance" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Mark next episode watched" })).toBeTruthy();
+  expect(titleReads).toBe(2);
 });
 
 it("defaults Home to saved services, preserves the viewer's choice, and refreshes picks when tastes change", async () => {

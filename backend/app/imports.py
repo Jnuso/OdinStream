@@ -2,12 +2,13 @@
 
 from collections.abc import Callable, Sequence
 from concurrent.futures import FIRST_EXCEPTION, wait
+from datetime import datetime
 from threading import BoundedSemaphore
 from typing import Annotated, Literal, TypeVar
 from unicodedata import category, normalize
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from app.accounts import current_user
 from app.auth import AuthenticatedUser
@@ -48,6 +49,36 @@ class CommitRow(ImportModel):
 
 class CommitBatch(ImportModel):
     rows: list[CommitRow] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
+
+
+class TvImportRow(ImportModel):
+    tmdb_id: int = Field(gt=0, le=MAX_TMDB_ID)
+    season_number: int | None = Field(default=None, ge=0, le=2**31 - 1)
+    episode_number: int | None = Field(default=None, gt=0, le=2**31 - 1)
+    episode_tmdb_id: int | None = Field(default=None, gt=0, le=MAX_TMDB_ID)
+    watched_at: str | None = Field(default=None, max_length=40)
+
+    @field_validator("watched_at")
+    @classmethod
+    def check_watch_date(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        parsed = datetime.fromisoformat(value)
+        if parsed.utcoffset() is None or not 1900 <= parsed.year <= 2100:
+            raise ValueError("Use a watch date with a timezone between 1900 and 2100.")
+        return parsed.isoformat()
+
+    @model_validator(mode="after")
+    def check_episode(self):
+        if (self.season_number is None) != (self.episode_number is None):
+            raise ValueError("Episode history needs a season number and episode number.")
+        if self.episode_number is None and (self.watched_at is not None or self.episode_tmdb_id is not None):
+            raise ValueError("Watch dates and episode IDs belong to episode rows.")
+        return self
+
+
+class TvImportBatch(ImportModel):
+    rows: list[TvImportRow] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
 
 
 class Candidate(BaseModel):
@@ -143,6 +174,31 @@ def verified_movie(tmdb_id: int) -> bool:
     return True
 
 
+def tv_catalog_entry(key: tuple[int, int | None]) -> dict | None:
+    tmdb_id, season = key
+    path = f"/tv/{tmdb_id}" if season is None else f"/tv/{tmdb_id}/season/{season}"
+    try:
+        details = tmdb_get(path, timeout=TMDB_LOOKUP_TIMEOUT)
+    except APIError as exc:
+        if exc.status_code == 404:
+            return None
+        raise
+    if (season is None and details.get("id") == tmdb_id) or (
+            season is not None and details.get("season_number") == season and isinstance(details.get("episodes"), list)):
+        return details
+    raise APIError(502, "catalog_upstream_error", "A TV show or season could not be verified. Try again.")
+
+
+def valid_tv_row(row: TvImportRow, details: dict | None) -> bool:
+    if details is None:
+        return False
+    if row.season_number is None:
+        return True
+    return any(isinstance(episode, dict) and episode.get("episode_number") == row.episode_number
+               and (row.episode_tmdb_id is None or episode.get("id") == row.episode_tmdb_id)
+               for episode in details["episodes"])
+
+
 def run_lookups(worker: Callable[[T], R], items: Sequence[T]) -> list[R]:
     if not _import_slots.acquire(blocking=False):
         raise APIError(503, "import_busy", "Library imports are busy right now. Try again shortly.")
@@ -181,3 +237,25 @@ def commit_titles(body: CommitBatch, user: AuthenticatedUser = Depends(current_u
     inserted = store.import_movies(user.id, available) if available else 0
     return CommitResponse(inserted=inserted, skipped=len(body.rows) - inserted,
                           unavailable=[tmdb_id for tmdb_id, exists in zip(ids, verified) if not exists])
+
+
+@router.post("/tv")
+def import_tv(body: TvImportBatch, user: AuthenticatedUser = Depends(current_user),
+              store: PostgresLibraryStore = Depends(library_store)) -> dict:
+    keys = list(dict.fromkeys((row.tmdb_id, row.season_number) for row in body.rows))
+    metadata = dict(zip(keys, run_lookups(tv_catalog_entry, keys)))
+    valid: dict[tuple[int, int | None, int | None], TvImportRow] = {}
+    unavailable = []
+    for index, row in enumerate(body.rows):
+        if not valid_tv_row(row, metadata[row.tmdb_id, row.season_number]):
+            unavailable.append(index)
+            continue
+        key = row.tmdb_id, row.season_number, row.episode_number
+        previous = valid.get(key)
+        if previous is None or (row.watched_at and (not previous.watched_at or
+                datetime.fromisoformat(row.watched_at) > datetime.fromisoformat(previous.watched_at))):
+            valid[key] = row
+    counts = store.import_tv(user.id, [row.model_dump(exclude={"episode_tmdb_id"}) for row in valid.values()]) if valid else {
+        "shows_added": 0, "episodes_added": 0,
+    }
+    return {**counts, "unavailable": unavailable}

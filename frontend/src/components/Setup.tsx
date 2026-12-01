@@ -37,7 +37,7 @@ export default function Setup({ token, onComplete, onSignOut }: {
   function toggle(value: string, selected: string[], update: (values: string[]) => void) {
     update(selected.includes(value) ? selected.filter(item => item !== value) : [...selected, value]);
   }
-  async function finish(skipPeople: boolean) {
+  async function finish(skipPeople = false) {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -55,7 +55,7 @@ export default function Setup({ token, onComplete, onSignOut }: {
         return;
       }
       // A lost response can leave a successful setup committed on the server.
-      if (!(err instanceof ApiError)) {
+      if (!(err instanceof ApiError) || err.code === "server_unavailable") {
         const status = await api<{ setup_complete: boolean }>("/api/me/setup", token).catch(() => null);
         if (status?.setup_complete) {
           onComplete();
@@ -70,8 +70,9 @@ export default function Setup({ token, onComplete, onSignOut }: {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (isLastStep) {
-      void finish(false);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    if (isLastStep || (submitter instanceof HTMLButtonElement && submitter.value === "finish")) {
+      void finish();
     } else {
       move(1);
     }
@@ -141,7 +142,8 @@ export default function Setup({ token, onComplete, onSignOut }: {
       {error && <p role="alert" className="form-error">{error}</p>}
       <div className="setup-actions">
         <button type="submit" className="primary" disabled={busy}>{busy ? "Saving…" : isLastStep ? "Finish setup" : "Continue"}</button>
-        {step === 1 ? <button type="button" className="secondary" onClick={onSignOut}>Sign out</button> : <>
+        {!isLastStep && <button type="submit" value="finish" className="secondary" disabled={busy}>Finish setup now</button>}
+        {step === 1 ? <button type="button" className="text-button" disabled={busy} onClick={onSignOut}>Sign out</button> : <>
           <button type="button" className="secondary" disabled={busy} onClick={skipStep}>Skip for now</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => move(-1)}>Back</button>
         </>}

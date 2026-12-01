@@ -1,6 +1,12 @@
 # Odin Stream project handoff
 
-## Current status
+## Develop verification on December 1, 2026
+
+The development Render frontend, API health and readiness endpoints, and a sampled catalog title returned HTTP 200. The first health check took 28 seconds, followed by 0.22 seconds for a repeat request. Backend TMDB responses use a shared catalog cache, and the local develop changes add a three-minute per-viewer recommendation cache. [Deployment runbook](deployment-runbook.md)
+
+Signup confirmation and password recovery passed on an isolated local Supabase project with Mailpit. The local develop work also includes a repeatable three-viewer seed, a verified Chromium install manifest, and an authenticated deployment smoke mode. Hosted email delivery, the automatic post-deploy workflow, and hosted error tracking still need deployment configuration or verification. [Email verification](email-delivery.md) · [Demo script](demo-script.md)
+
+## Original planning status
 
 The repository is https://github.com/Jnuso/OdinStream. The planning documents, draft backlog, and TMDB live checks were prepared on `test/tmdb-api`; check Git status and the remote before making changes. The `main` branch was at `4b010a2` when this handoff was updated. Remote branches `chore/frontend-setup` and `feat/social-prototype` contain frontend work; check their current status before integrating. The social prototype was described as using mock data and local storage rather than a live backend.
 

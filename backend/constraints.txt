@@ -20,7 +20,9 @@ pycparser==3.12
 pydantic-core==2.50.5
 pydantic==2.14.4
 pyjwt==2.15.1
+sentry-sdk==3.0.2
 starlette==1.10.0
 typing-extensions==4.16.0
 typing-inspection==0.4.5
+urllib3==2.8.0
 uvicorn==0.54.0

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cachedCatalog } from "../data/catalogCache";
 import type { createLibraryCache, SavedEntry } from "../data/libraryCache";
 import type { createPreferencesCache } from "../data/preferencesCache";
@@ -17,24 +17,34 @@ function ContinueCard({ entry, token, progressVersion, onOpenTitle, onChange }: 
 }) {
   const [title, setTitle] = useState<Show>();
   const [expanded, setExpanded] = useState(false);
+  const [titleFailed, setTitleFailed] = useState(false);
+  const [titleAttempt, setTitleAttempt] = useState(0);
+  const cardButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     let active = true;
     cachedCatalog<Show>(`/api/catalog/tv/${entry.tmdb_id}`)
       .then(data => { if (active) setTitle(data); })
-      .catch(() => {});
+      .catch(() => { if (active) setTitleFailed(true); });
     return () => { active = false; };
-  }, [entry.tmdb_id]);
+  }, [entry.tmdb_id, titleAttempt]);
 
   const name = title?.name ?? `TV show · TMDB ${entry.tmdb_id}`;
-  return <ShowProgress token={token} entry={{ ...entry, title }} expanded={expanded} onActivityChange={onChange} version={progressVersion}
-    renderRow={next => <button className="continue-card" onClick={() => setExpanded(true)}>
+  return <ShowProgress token={token} entry={{ ...entry, title }} expanded={expanded} onActivityChange={onChange} version={progressVersion} quickMark quickFallback={cardButton}
+    renderRow={(next, quickAction) => <article className="continue-item" aria-label={name}>
+      <button ref={cardButton} className="continue-card" onClick={() => setExpanded(true)}>
       <Poster name={name} posterPath={title?.poster_path ?? null} size="w185" />
       <span className="continue-card-copy">
         <strong>{name}</strong>
-        {next}
+        {title ? next : <small>{titleFailed ? "Couldn’t load show details." : "Loading show details…"}</small>}
         {entry.status === "paused" && <small>Paused</small>}
       </span>
-    </button>}
+      </button>
+      {quickAction}
+      {titleFailed && <button type="button" className="secondary" onClick={() => {
+        setTitleFailed(false);
+        setTitleAttempt(value => value + 1);
+      }}>Retry show details</button>}
+    </article>}
     renderPanel={panel => <Modal label={`${name} episode progress`} onClose={() => setExpanded(false)}>
       <h2>{name}</h2>
       {panel}
@@ -68,13 +78,14 @@ function ContinueWatching({ token, cache, version, progressVersion, onOpenTitle,
       <h2 id="continue-heading">Continue watching</h2>
       <button className="text-button" onClick={onOpenLibrary}>View library</button>
     </div>
-    {error ? <div className="continue-empty">
-      <p role="alert">Couldn’t load your in-progress shows.</p>
-      <button className="secondary" onClick={() => { setError(false); setAttempt(value => value + 1); }}>Try again</button>
-    </div> : !shows ? <Skeleton label="Loading in-progress shows…" variant="rows" count={1} />
+    {error && <div className="continue-empty">
+      <p role="alert">{shows?.length ? "Couldn’t refresh your in-progress shows." : "Couldn’t load your in-progress shows."}</p>
+      <button className="secondary" onClick={() => { setError(false); setAttempt(value => value + 1); }}>Retry in-progress shows</button>
+    </div>}
+    {!shows ? !error && <Skeleton key={attempt} label="Loading in-progress shows…" variant="rows" count={1} waking />
       : shows.length ? <div className="continue-grid">{shows.map(entry => <ContinueCard key={entry.id}
           entry={entry} token={token} progressVersion={progressVersion} onOpenTitle={onOpenTitle} onChange={onChange} />)}</div>
-      : <p className="continue-empty muted">Set a show to Watching in your library to see its next episode here.</p>}
+      : !error && <p className="continue-empty muted">Set a show to Watching in your library to see its next episode here.</p>}
   </section>;
 }
 
