@@ -3,10 +3,9 @@
 Uses only the Python standard library so it can run from any laptop or CI runner
 without installing extra packages.
 
-Usage:
-    BASE_URL=https://odin-stream-api.onrender.com python3 tests/test_deploy_smoke.py
-    BASE_URL=https://odin-stream-api.onrender.com EXPECTED_ORIGIN=https://odin-stream.onrender.com python3 tests/test_deploy_smoke.py
-    BASE_URL=https://odin-stream-api.onrender.com SMOKE_TEST_BEARER_TOKEN=<jwt> python3 tests/test_deploy_smoke.py
+Set BASE_URL to the API origin and EXPECTED_ORIGIN to the frontend origin.
+See documentation/project/deployment-runbook.md for the current development
+URLs and command. Set SMOKE_TEST_BEARER_TOKEN to enable authenticated checks.
 
 Optional flags:
     CHECK_READY=1             Require GET /ready -> 200 (default: warn if 404)

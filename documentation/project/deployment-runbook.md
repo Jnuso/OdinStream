@@ -2,10 +2,13 @@
 
 ## Services
 
-The repository deploys the FastAPI service with [render.yaml](../../render.yaml).
-The frontend is built separately as a static Vite site. Keep the frontend origin
-and API origin separate unless the hosting provider is explicitly configured to
-serve both.
+Use the [Render development frontend](https://odinstreamtest.onrender.com/) to
+review changes pushed to `develop`. The frontend uses the [Render development
+API](https://odinstream-api-test.onrender.com/health) at
+`https://odinstream-api-test.onrender.com`.
+
+[render.yaml](../../render.yaml) defines the FastAPI service. The frontend is
+built and deployed separately as a static Vite site on Render.
 
 ## Render API service
 
@@ -28,8 +31,9 @@ variables; never commit them:
   `odin_api_login`
 - `TMDB_READ_ACCESS_TOKEN`
 
-Set `CORS_ORIGINS` to the exact HTTPS frontend origin(s), comma-separated. Do not
-include a trailing slash or an untrusted preview origin.
+Set `CORS_ORIGINS` to `https://odinstreamtest.onrender.com` for the development
+API. Use exact HTTPS origins without trailing slashes, separated by commas if
+more than one frontend is approved.
 
 ## Frontend service
 
@@ -45,7 +49,7 @@ dashboard:
 
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_PUBLISHABLE_KEY`
-- `VITE_API_BASE_URL` to the deployed API origin
+- `VITE_API_BASE_URL` to `https://odinstream-api-test.onrender.com` for development
 
 Only the publishable Supabase key belongs in frontend configuration. Never expose
 the database URL, secret key, service-role key, or TMDB token.
@@ -69,8 +73,8 @@ cd ../backend && python -m unittest discover -s tests -v
 After deployment, run the standard-library smoke test without printing secrets:
 
 ```sh
-BASE_URL=https://<api-host> \
-EXPECTED_ORIGIN=https://<frontend-host> \
+BASE_URL=https://odinstream-api-test.onrender.com \
+EXPECTED_ORIGIN=https://odinstreamtest.onrender.com \
 CHECK_READY=1 \
 CHECK_SECURITY_HEADERS=1 \
 python3 tests/test_deploy_smoke.py

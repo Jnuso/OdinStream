@@ -20,6 +20,8 @@ The project proposal and presentation are in this folder. They differ in some as
 
 ## Deployment snapshot
 
+For the current Render URLs and deployment procedure, see the [deployment runbook](deployment-runbook.md). The snapshot below describes the original MVP handoff.
+
 The MVP is implemented on branch `deploy/mvp` (PR #11) on top of `main`: live TMDB Discover,
 Supabase Auth accounts and preferences, the personal library with episode tracking, profiles,
 ratings/reviews, public and following feeds, and recommendation endpoints. The social prototype's
