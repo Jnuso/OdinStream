@@ -309,7 +309,7 @@ it.each(["library", "feed", "profile/me"])("opens title details over %s without 
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
   if (route === "library") {
     fireEvent.click(await screen.findByRole("button", { name: "Watchlist", exact: true }));
-    fireEvent.click(await screen.findByRole("button", { name: /^Severance TV show/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Severance", exact: true }));
   } else fireEvent.click(await screen.findByRole("button", { name: "Open Severance details" }));
   await screen.findByRole("dialog", { name: "Severance details" });
   expect(window.location.hash).toBe(`#/${route}`);
@@ -318,6 +318,9 @@ it.each(["library", "feed", "profile/me"])("opens title details over %s without 
   expect(window.location.hash).toBe(`#/${route}`);
   if (route === "library") {
     expect(screen.getByRole("button", { name: "Watchlist", exact: true, pressed: true })).toBeTruthy();
-    expect(fetchMock.mock.calls.filter(([url]) => new URL(String(url), "http://localhost").pathname === "/api/me/saved-titles" && String(url).includes("group=watchlist"))).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([input]) => {
+      const url = new URL(String(input), "http://localhost");
+      return url.pathname === "/api/me/saved-titles" && url.searchParams.get("status") === "watchlist";
+    })).toHaveLength(1);
   }
 });

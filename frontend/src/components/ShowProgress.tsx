@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../data/api";
 import Skeleton from "./Skeleton";
 import { cachedCatalog } from "../data/catalogCache";
@@ -9,8 +9,10 @@ type Season = { season_number: number; name: string; episode_count: number };
 type Progress = { items: Watched[]; last_watched: Watched | null };
 type Entry = { id: string; tmdb_id: number; status?: string; title?: { seasons: Season[] } };
 
-export default function ShowProgress({ entry, token, expanded, onActivityChange }: {
+export default function ShowProgress({ entry, token, expanded, onActivityChange, renderRow, showNext = true }: {
   entry: Entry; token: string; expanded: boolean; onActivityChange?: () => void;
+  renderRow?: (nextEpisode?: ReactNode) => ReactNode;
+  showNext?: boolean;
 }) {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [season, setSeason] = useState<number | null>(null);
@@ -141,10 +143,13 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange 
   }
   const orderedEpisodes = [...availableEpisodes.values()].sort((a, b) => a.episode_number - b.episode_number);
 
-  if (entry.status === "completed" && !expanded) return null;
+  if (entry.status === "completed" && !expanded && !renderRow) return null;
 
-  return <div className="show-progress">
-    {entry.status !== "completed" && <p className="library-next">{next?.label ?? <span className="next-placeholder" aria-label="Finding next episode" />}</p>}
+  const nextEpisode = showNext && entry.status !== "completed"
+    ? <p className="library-next">{next?.label ?? <span className="next-placeholder" aria-label="Finding next episode" />}</p>
+    : undefined;
+  return <>
+    {renderRow ? renderRow(nextEpisode) : nextEpisode}
     {expanded && <div className="episode-progress" aria-busy={busy}>
       <h3>Episode progress</h3>
       {progress && <p>{watched.length} episode{watched.length === 1 ? "" : "s"} marked watched. {next?.detail}</p>}
@@ -162,5 +167,5 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange 
         })}</ol> : episodes && <p>No episode information available.</p>}
       </div>}
     </div>}
-  </div>;
+  </>;
 }

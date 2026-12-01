@@ -4,22 +4,32 @@ import { createPageCache } from "./pageCache";
 export type SavedEntry = { id: string; media_type: "movie" | "tv"; tmdb_id: number; status: string };
 export type LibraryPage = { items: SavedEntry[]; next_offset?: number | null };
 
-export const libraryGroups = [
-  ["in-progress", "In Progress"],
+export const libraryFilters = [
+  ["all", "All titles"],
+  ["watching", "Watching"],
   ["watchlist", "Watchlist"],
-  ["history", "History"],
+  ["watched", "Watched"],
+  ["paused", "Paused"],
+  ["dropped", "Dropped"],
+  ["completed", "Completed"],
 ] as const;
-export type LibraryGroup = typeof libraryGroups[number][0];
+export type LibraryFilter = typeof libraryFilters[number][0];
 
-export function fetchLibraryPage(token: string | null, group: LibraryGroup, offset = 0) {
-  return api<LibraryPage>(`/api/me/saved-titles?group=${group}&offset=${offset}`, token ?? undefined);
+export function fetchLibraryPage(token: string | null, filter: LibraryFilter, offset = 0) {
+  const query = new URLSearchParams({ offset: String(offset) });
+  if (filter !== "all") query.set("status", filter);
+  return api<LibraryPage>(`/api/me/saved-titles?${query}`, token ?? undefined);
 }
 
 export function createLibraryCache(token: string | null) {
   const pages = {
-    "in-progress": createPageCache(() => fetchLibraryPage(token, "in-progress")),
+    all: createPageCache(() => fetchLibraryPage(token, "all")),
+    watching: createPageCache(() => fetchLibraryPage(token, "watching")),
     watchlist: createPageCache(() => fetchLibraryPage(token, "watchlist")),
-    history: createPageCache(() => fetchLibraryPage(token, "history")),
+    watched: createPageCache(() => fetchLibraryPage(token, "watched")),
+    paused: createPageCache(() => fetchLibraryPage(token, "paused")),
+    dropped: createPageCache(() => fetchLibraryPage(token, "dropped")),
+    completed: createPageCache(() => fetchLibraryPage(token, "completed")),
   };
   return {
     pages,

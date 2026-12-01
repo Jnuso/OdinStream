@@ -7,7 +7,7 @@ import ActorCredits, { ActorPortrait, type Actor, type CreditRole } from "./Acto
 import { api } from "../data/api";
 import { formatYear, type MediaType, type Post, type TitleSummary } from "../data/social";
 
-const CAST_PAGE_SIZE = 12;
+const CAST_PAGE_SIZE = 7;
 
 type Title = {
   id: number;
@@ -30,19 +30,20 @@ type Episode = { episode_number: number; name: string; overview: string; air_dat
 type SavedTitle = { media_type: MediaType; tmdb_id: number; status: string };
 type LibraryCheck = { token: string; mediaType: MediaType; id: number; status: string | null; error?: string };
 
-function PeopleCredits({ people, label, onSelect, Heading = "h3" }: {
-  people?: Actor[]; label: string; onSelect: (person: Actor) => void; Heading?: "h3" | "h4";
+function PeopleCredits({ people, role, onSelect, Heading = "h3" }: {
+  people?: Actor[]; role: "director" | "creator"; onSelect: (person: Actor) => void; Heading?: "h3" | "h4";
 }) {
   if (!people?.length) return null;
   return (
     <section className="title-cast">
-      <Heading>{label}</Heading>
+      <Heading>{role === "director" ? "Directed by" : "Created by"}</Heading>
       <ul className="title-cast-list">
         {people.map(person => (
           <li key={person.id}>
             <button className="title-cast-card" onClick={() => onSelect(person)}>
               <ActorPortrait actor={person} size="w185" />
               <strong>{person.name}</strong>
+              <span className="muted" aria-hidden="true">{role === "director" ? "Director" : "Creator"}</span>
             </button>
           </li>
         ))}
@@ -161,12 +162,12 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
             <Poster name={detail.name} posterPath={detail.poster_path} size="w342" />
             <div>
               <h2>{detail.name}</h2>
-              <p className="muted">
+              <p className="title-detail-meta muted">
                 {detail.media_type === "tv" ? "TV show" : "Movie"}
                 {formatYear(detail.release_date) ? ` · ${formatYear(detail.release_date)}` : ""}
                 {detail.runtime ? ` · ${detail.runtime} min` : ""}
               </p>
-              {detail.genres.length > 0 && <p>{detail.genres.join(" · ")}</p>}
+              {detail.genres.length > 0 && <p className="muted">{detail.genres.join(", ")}</p>}
               <p>{detail.overview || "No description available."}</p>
             <div className="discover-save">
               {token ? (
@@ -197,8 +198,8 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
               ] as const).map(
                 ([key, label]) =>
                   detail.availability[key].length > 0 && (
-                    <p key={key}>
-                      <strong>{label}:</strong> {detail.availability[key].join(", ")}
+                    <p className="title-provider-row" key={key}>
+                      <strong>{label}</strong> <span>{detail.availability[key].join(", ")}</span>
                     </p>
                   ),
               )}
@@ -221,7 +222,7 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
                 : reviewPosts === null ? <Skeleton label="Loading reviews…" variant="posts" count={2} />
                 : reviewPosts.length === 0 ? <p className="muted">No reviews yet. Share what you thought.</p>
                 : <div className="post-list">{reviewPosts.map(post => (
-                  <PostCard key={post.id} post={post} isOwn={false}
+                  <PostCard key={post.id} post={post} isOwn={false} compact
                     onOpenProfile={id => { onClose(); onOpenProfile?.(id); }}
                     onOpenTitle={onOpenTitle}
                     onEdit={() => {}} onDelete={() => {}} />
@@ -245,7 +246,7 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
                         <strong>{episode.name || `Episode ${episode.episode_number}`}</strong>
                         {episode.air_date && ` · ${episode.air_date}`}
                         {episode.overview && <p>{episode.overview}</p>}
-                        <PeopleCredits people={episode.directors} label="Directed by" Heading="h4" onSelect={openDirector} />
+                        <PeopleCredits people={episode.directors} role="director" Heading="h4" onSelect={openDirector} />
                       </li>
                     ))}
                   </ol>
@@ -255,8 +256,8 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
             </section>
           )}
           {detail.media_type === "tv"
-            ? <PeopleCredits people={detail.creators} label="Created by" onSelect={person => setSelectedPerson({ person, role: "creator" })} />
-            : <PeopleCredits people={detail.directors} label="Directed by" onSelect={openDirector} />}
+            ? <PeopleCredits people={detail.creators} role="creator" onSelect={person => setSelectedPerson({ person, role: "creator" })} />
+            : <PeopleCredits people={detail.directors} role="director" onSelect={openDirector} />}
           {(detail.media_type === "tv" || cast.length > 0) && (
             <section className="title-cast">
               <h3>Cast</h3>

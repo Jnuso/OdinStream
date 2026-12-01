@@ -33,7 +33,7 @@ import TitleDetails from "./components/TitleDetails";
 import NavIcon from "./components/NavIcon";
 import "./App.css";
 import "./SiteRefinements.css";
-import "./Cinema.css";
+import "./DesignSystem.css";
 import FollowRequests, { RequestBadge } from "./components/FollowRequests";
 import { useFollowRequests } from "./data/useFollowRequests";
 import { createLibraryCache } from "./data/libraryCache";
@@ -102,7 +102,7 @@ export default function App() {
     if (!featuredReady || !token || setup?.id !== viewerId || setup.status !== "ready" || recovery || !preferencesCache) return;
     let active = true;
     void (async () => {
-      for (const cache of [libraryCache.pages["in-progress"], feedCache, ownProfile.posts, preferencesCache]) {
+      for (const cache of [libraryCache.pages.all, feedCache, ownProfile.posts, preferencesCache]) {
         if (!active) break;
         await cache.load().catch(() => {});
       }
@@ -253,55 +253,44 @@ export default function App() {
             setPage("featured");
           }}
         >
-          <span className="brand-mark" aria-hidden="true">
-            <span className="desktop-brand-letter">O</span>
-            <svg viewBox="0 0 24 24" width="22" height="22" focusable="false">
-              <path
-                d="M6 18 18 6M6 6h12v12"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </span>
-          <span>Odin Stream</span>
+          OdinStream
         </a>
         <nav aria-label="Main navigation">
           <button className={`nav-item ${page === "featured" ? "active" : ""}`} aria-current={page === "featured" ? "page" : undefined} onClick={() => setPage("featured")}>
-            <NavIcon name="featured" />Featured
+            Featured
           </button>
           <button className={`nav-item ${page === "discover" ? "active" : ""}`} aria-current={page === "discover" ? "page" : undefined} onClick={() => setPage("discover")}>
-            <NavIcon name="discover" />Discover
+            Discover
           </button>
           <button className={`nav-item ${page === "library" ? "active" : ""}`} aria-current={page === "library" ? "page" : undefined} onClick={() => setPage("library")}>
-            <NavIcon name="library" />My Library
+            My Library
           </button>
           <button className={`nav-item ${page === "feed" ? "active" : ""}`} aria-current={page === "feed" ? "page" : undefined} onClick={() => setPage("feed")}>
-            <NavIcon name="feed" />Feed
+            Feed
           </button>
           <button
             className={`nav-item ${viewingOwnProfile ? "active" : ""}`}
             aria-current={viewingOwnProfile ? "page" : undefined}
             onClick={() => (token ? openProfile("me") : setPage("account"))}
           >
-            <NavIcon name="profile" />My Profile <RequestBadge count={requests.items.length} hasMore={requests.hasMore} />
+            My Profile <RequestBadge count={requests.items.length} hasMore={requests.hasMore} />
           </button>
           <button className={`nav-item ${page === "account" ? "active" : ""}`} aria-current={page === "account" ? "page" : undefined} onClick={() => setPage("account")}>
-            <NavIcon name="account" />Account
+            Account
+          </button>
+          <button className="nav-item" aria-current={page === "search" ? "page" : undefined}
+            onClick={() => page === "search" ? document.getElementById("catalog-query")?.focus() : setPage("search")}>
+            Search
           </button>
         </nav>
         <button className="primary new-post" onClick={startComposer}>
-          <NavIcon name="plus" /> New post
+          New post
         </button>
         {me ? <SidebarProfile me={me} onOpen={() => openProfile("me")} requestCount={requests.items.length} hasMore={requests.hasMore} /> : <p className="rail-footnote">{session ? "Signed in" : "Not signed in"}</p>}
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <span>
-            {page === "featured" ? "Odin Stream" : page === "search" ? "Search" : page === "discover" ? "Discover" : page === "library" ? "My Library" : page === "account" ? "Account" : page === "feed" ? "Feed" : "Profile"}
-          </span>
+          <span>OdinStream</span>
           <div>
             <button className="header-search secondary" aria-current={page === "search" ? "page" : undefined}
               onClick={() => {

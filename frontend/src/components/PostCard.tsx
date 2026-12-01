@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { avatarColor, formatYear, initials, type Post } from "../data/social";
 import { cachedCatalog } from "../data/catalogCache";
 import Poster from "./Poster";
+import reviewAvatar from "../assets/review-avatar.svg";
 
 export default function PostCard({
   post,
@@ -11,6 +12,7 @@ export default function PostCard({
   onEdit,
   onDelete,
   showProfileLink = true,
+  compact = false,
 }: {
   post: Post;
   isOwn: boolean;
@@ -19,6 +21,7 @@ export default function PostCard({
   onEdit: (post: Post) => void;
   onDelete: (post: Post) => void;
   showProfileLink?: boolean;
+  compact?: boolean;
 }) {
   const year = formatYear(post.release_date);
   const catalogPath = `/api/catalog/${post.media_type}/${post.tmdb_id}`;
@@ -26,7 +29,7 @@ export default function PostCard({
   const posterPath = post.poster_path || (catalogPoster?.path === catalogPath ? catalogPoster.posterPath : null);
 
   useEffect(() => {
-    if (post.poster_path) return;
+    if (compact || post.poster_path) return;
     let active = true;
     cachedCatalog<{ poster_path: string | null }>(catalogPath)
       .then(title => {
@@ -34,7 +37,28 @@ export default function PostCard({
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [catalogPath, post.poster_path]);
+  }, [catalogPath, compact, post.poster_path]);
+
+  const date = new Date(post.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const rating = <span className="stars" aria-label={`${post.rating} out of 5 stars`}>
+    <span className="star-glyphs" aria-hidden="true">★★★★★<span style={{ width: `${post.rating / 5 * 100}%` }}>★★★★★</span></span>
+    <span className="rating-value">{post.rating.toFixed(1)} / 5</span>
+  </span>;
+  const review = <p className={post.review ? "review-text" : "muted review-text"}>{post.review || "No written review."}</p>;
+
+  if (compact) return (
+    <article className="compact-review" aria-label={`${post.author.display_name} on ${post.title_name}`}>
+      <img src={reviewAvatar} width="36" height="36" alt="" />
+      <div>
+        <div className="compact-review-meta">
+          <button onClick={() => onOpenProfile(post.author.id)}>{post.author.display_name}</button>
+          <time dateTime={post.created_at}>{date}</time>
+        </div>
+        {rating}
+        {review}
+      </div>
+    </article>
+  );
 
   return (
     <article className="post-card" aria-label={`${post.author.display_name} on ${post.title_name}`}>
@@ -47,7 +71,7 @@ export default function PostCard({
           </span>
         </button>
         <time dateTime={post.created_at}>
-          {new Date(post.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+          {date}
         </time>
       </div>
       <div className="post-content">
@@ -66,15 +90,8 @@ export default function PostCard({
           <button className="title-link" onClick={() => onOpenTitle(post.media_type, post.tmdb_id)}>
             {post.title_name} <span>↗</span>
           </button>
-          <span className="stars" aria-label={`${post.rating} out of 5 stars`}>
-            <span className="star-glyphs" aria-hidden="true">★★★★★<span style={{ width: `${post.rating / 5 * 100}%` }}>★★★★★</span></span>
-            <span className="rating-value">{post.rating.toFixed(1)} / 5</span>
-          </span>
-          {post.review ? (
-            <p className="review-text">{post.review}</p>
-          ) : (
-            <p className="muted review-text">No written review.</p>
-          )}
+          {rating}
+          {review}
         </div>
       </div>
       {(isOwn || showProfileLink) && <div className="post-footer">
