@@ -173,7 +173,7 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
       onOpenProfile={id => { onClose(); onOpenProfile?.(id); }}
       onOpenTitle={onOpenTitle} onEdit={() => {}} onDelete={() => {}} />)}</div>;
 
-  return <><Modal className="title-dialog" label={detail ? `${detail.name} details` : "Title details"} onClose={onClose}>
+  return <><Modal className="title-dialog title-details-dialog" label={detail ? `${detail.name} details` : "Title details"} onClose={onClose}>
     {detailError ? <><h2>Couldn’t load this title</h2><p className="form-error" role="alert">{detailError}</p><button className="secondary" onClick={() => { setDetailError(""); setDetailRetry(value => value + 1); }}>Try again</button></>
       : !detail ? <Skeleton label="Loading title details…" variant="rows" count={1} />
       : <>
