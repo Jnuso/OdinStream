@@ -1,10 +1,13 @@
 """API entry point for the Odin Stream backend."""
 
 from contextlib import asynccontextmanager
+from threading import Lock
+from time import monotonic
 import logging
 import os
+import re
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -18,9 +21,14 @@ from app.catalog import (
     router as catalog_router,
 )
 from app.db import close_pools, get_pool
+from app.error_tracking import capture_api_exception, create_error_tracker
 from app.errors import APIError
+from app.favorite_people import router as favorite_people_router
+from app.favorite_titles import router as favorite_titles_router
+from app.imports import router as imports_router
 from app.library import router as library_router
 from app.recommendations import router as recommendations_router
+from app.recommendation_cache import recommendation_cache
 from app.security_middleware import (
     MaxBodySizeMiddleware,
     RateLimitMiddleware,
@@ -29,17 +37,25 @@ from app.security_middleware import (
 )
 from app.settings import get_settings
 from app.social import router as social_router
+from app.title_shares import router as title_shares_router
+from app.viewing_stats import router as viewing_stats_router
 from app.tmdb_resilience import check_database_ready, shutdown_catalog_executor
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
-    yield
-    shutdown_catalog_executor()
-    close_tmdb_client()
-    close_pools()
+async def lifespan(api: FastAPI):
+    tracker = create_error_tracker()
+    api.state.error_tracker = tracker
+    try:
+        yield
+    finally:
+        if tracker is not None:
+            tracker.close(timeout=2)
+        shutdown_catalog_executor()
+        close_tmdb_client()
+        close_pools()
 
 
 app = FastAPI(title="Odin Stream API", lifespan=lifespan)
@@ -62,6 +78,7 @@ app.add_middleware(
     allow_origins=list(settings.cors_origins),
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Retry-After"],
 )
 
 app.include_router(accounts_router)
@@ -69,14 +86,23 @@ app.include_router(account_deletion_router)
 app.include_router(catalog_router)
 app.include_router(filtered_catalog_router)
 app.include_router(library_router)
+app.include_router(imports_router)
+app.include_router(favorite_people_router)
+app.include_router(favorite_titles_router)
 app.include_router(social_router)
 app.include_router(recommendations_router)
+app.include_router(title_shares_router)
+app.include_router(viewing_stats_router)
 
 
 @app.middleware("http")
 async def private_account_responses(request, call_next):
     response = await call_next(request)
     raw_path = request.scope.get("path", "")
+    if 200 <= response.status_code < 300 and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        viewer_id = getattr(request.state, "authenticated_user_id", None)
+        if viewer_id is not None:
+            recommendation_cache.invalidate(viewer_id)
     if (
         raw_path == "/api/me"
         or raw_path.startswith("/api/me/")
@@ -124,8 +150,9 @@ def handle_api_error(_request, exc: APIError) -> JSONResponse:
 
 
 @app.exception_handler(Exception)
-def handle_unexpected_error(_request, exc: Exception) -> JSONResponse:
+def handle_unexpected_error(request, exc: Exception) -> JSONResponse:
     logger.exception("Unhandled application error", exc_info=exc)
+    capture_api_exception(getattr(request.app.state, "error_tracker", None), exc)
     return JSONResponse(
         status_code=500,
         content={"error": "internal_error", "message": "An unexpected error occurred."},
@@ -133,9 +160,18 @@ def handle_unexpected_error(_request, exc: Exception) -> JSONResponse:
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+def health(response: Response) -> dict[str, str]:
     """Report that the API process can respond to requests."""
+    revision = os.environ.get("RENDER_GIT_COMMIT", "")
+    if re.fullmatch(r"[0-9a-f]{40}", revision):
+        response.headers["X-OdinStream-Revision"] = revision
+    response.headers["Cache-Control"] = "no-store"
     return {"status": "ok"}
+
+
+_ready_lock = Lock()
+_ready_until = 0.0
+_ready_result = (False, "starting")
 
 
 @app.get("/ready")
@@ -144,7 +180,12 @@ def ready() -> JSONResponse:
     current = get_settings()
     if not current.database_url:
         return JSONResponse(status_code=503, content={"status": "not_configured"})
-    ok, status = check_database_ready(lambda: get_pool(current.database_url))
+    global _ready_until, _ready_result
+    with _ready_lock:
+        if monotonic() >= _ready_until:
+            _ready_result = check_database_ready(lambda: get_pool(current.database_url))
+            _ready_until = monotonic() + 3
+        ok, status = _ready_result
     if not ok:
         return JSONResponse(status_code=503, content={"status": status})
     return JSONResponse(status_code=200, content={"status": "ok"})

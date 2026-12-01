@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { fetchFeed, type Post } from "../data/social";
 import PostList from "./PostList";
 import Skeleton from "./Skeleton";
+import type { createPageCache } from "../data/pageCache";
 
 export default function Feed({
   token,
@@ -11,8 +12,11 @@ export default function Feed({
   onOpenProfile,
   onOpenTitle,
   onEdit,
-  onNewPost,
+  onPostDeleted,
+  people,
   reloadKey,
+  cache,
+  inbox,
 }: {
   token: string;
   viewerId: string;
@@ -21,10 +25,16 @@ export default function Feed({
   onOpenProfile: (id: string) => void;
   onOpenTitle: (mediaType: Post["media_type"], tmdbId: number) => void;
   onEdit: (post: Post) => void;
-  onNewPost: () => void;
+  onPostDeleted?: () => void;
+  people?: React.ReactNode;
   reloadKey: number;
+  cache?: ReturnType<typeof createPageCache<Awaited<ReturnType<typeof fetchFeed>>>>;
+  inbox?: { active: boolean; onOpen: () => void; content: React.ReactNode };
 }) {
-  const [loaded, setLoaded] = useState<{ token: string; viewerId: string; scope: "public" | "following"; requestKey: string; items: Post[]; next_offset: number | null } | null>(null);
+  const [loaded, setLoaded] = useState<{ token: string; viewerId: string; scope: "public" | "following"; requestKey: string; items: Post[]; next_offset: number | null } | null>(() => {
+    const page = cache?.peek();
+    return page ? { ...page, token, viewerId, scope, requestKey: "" } : null;
+  });
   const generation = useRef(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
@@ -35,20 +45,22 @@ export default function Feed({
   const nextOffset = visible?.next_offset ?? null;
   const pending = visible?.requestKey !== requestKey;
   const displayedScope = visible?.scope ?? scope;
+  const inboxOpen = Boolean(inbox?.active);
 
   useEffect(() => {
+    if (inboxOpen) return;
     let active = true;
     generation.current += 1;
     setLoadingMore(false);
     setError("");
-    fetchFeed(token, scope)
+    (cache?.load() ?? fetchFeed(token, scope))
       .then((page) => { if (active) setLoaded({ ...page, token, viewerId, scope, requestKey }); })
       .catch((err) => active && setError(err instanceof Error ? err.message : "The feed could not be loaded."));
     return () => {
       active = false;
       generation.current += 1;
     };
-  }, [token, viewerId, scope, requestKey]);
+  }, [cache, token, viewerId, scope, requestKey, inboxOpen]);
 
   async function loadMore() {
     if (nextOffset === null || pending || loadingMore) return;
@@ -64,28 +76,25 @@ export default function Feed({
 
   return (
     <>
-      <section className="share-prompt">
-        <button onClick={onNewPost}>Rate a movie or show…</button>
-        <button className="prompt-plus" aria-label="Create a new post" onClick={onNewPost}>
-          +
-        </button>
-      </section>
-      <div className="feed-tabs" aria-label="Feed selection">
+      <div className="feed-tabs" role="group" aria-label="Activity views">
         <button
-          aria-pressed={displayedScope === "following"}
-          className={displayedScope === "following" ? "active" : ""}
+          aria-pressed={!inboxOpen && displayedScope === "following"}
+          className={!inboxOpen && displayedScope === "following" ? "active" : ""}
           onClick={() => onScope("following")}
         >
           Following
         </button>
         <button
-          aria-pressed={displayedScope === "public"}
-          className={displayedScope === "public" ? "active" : ""}
+          aria-pressed={!inboxOpen && displayedScope === "public"}
+          className={!inboxOpen && displayedScope === "public" ? "active" : ""}
           onClick={() => onScope("public")}
         >
-          Public
+          Everyone
         </button>
+        {inbox && <button aria-pressed={inboxOpen} className={inboxOpen ? "active" : ""} onClick={inbox.onOpen}>Inbox</button>}
       </div>
+      {inboxOpen ? inbox?.content : <>
+      {people}
       <div aria-busy={pending && !error} aria-label="Feed posts">
       {error ? (
         <section className="empty">
@@ -105,29 +114,22 @@ export default function Feed({
           onOpenProfile={onOpenProfile}
           onOpenTitle={onOpenTitle}
           onEdit={onEdit}
-          onChanged={() => setAttempt((value) => value + 1)}
+          onDeleted={() => {
+            cache?.invalidate();
+            setAttempt(value => value + 1);
+            onPostDeleted?.();
+          }}
           empty={
             <section className="empty">
-              <h2>
-                {displayedScope === "following" ? "Your following feed is empty." : "No ratings yet."}
-              </h2>
-              <p>
-                {displayedScope === "following"
-                  ? "Follow other viewers to see their reviews here, or read the public feed."
-                  : "Be the first to rate a movie or show."}
-              </p>
-              <button
-                className="primary"
-                onClick={() => (displayedScope === "following" ? onScope("public") : onNewPost())}
-              >
-                {displayedScope === "following" ? "Explore the public feed →" : "Write the first post →"}
-              </button>
+              <h2>{displayedScope === "following" ? "Nothing from people you follow yet." : "No ratings yet."}</h2>
+              <p>Follow people or rate a title to get started.</p>
             </section>
           }
         />
       )}
       {posts && nextOffset !== null && <button className="secondary" disabled={loadingMore || pending} onClick={() => void loadMore()}>Load more posts</button>}
       </div>
+      </>}
     </>
   );
 }

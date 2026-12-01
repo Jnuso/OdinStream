@@ -10,7 +10,7 @@
 .skeleton-author { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; max-width: 220px; }
 .skeleton-poster { width: 72px; aspect-ratio: 2 / 3; flex-shrink: 0; }
 .skeleton-posts .skeleton-content, .skeleton-rows .skeleton-content, .skeleton-episodes .skeleton-content { display: grid; gap: 16px; }
-.skeleton-posts .skeleton-item, .skeleton-rows .skeleton-item, .skeleton-profile .skeleton-item { padding: 22px; border: 1px solid #ffffff0b; background: #191e19; border-radius: 10px; }
+.skeleton-posts .skeleton-item, .skeleton-rows .skeleton-item, .skeleton-profile .skeleton-item { padding: 22px; border: 1px solid #ffffff0b; background: var(--surface); border-radius: 10px; }
 .skeleton-posters .skeleton-content { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; }
 .skeleton-posters .skeleton-poster { width: 100%; margin-bottom: 15px; border-radius: 8px; }
 .skeleton-rows .skeleton-poster { width: 46px; }

@@ -9,6 +9,7 @@ from uuid import UUID
 import psycopg
 from fastapi import APIRouter, Depends, Query, Response
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from app.accounts import current_user
@@ -16,12 +17,19 @@ from app.auth import AuthenticatedUser
 from app.catalog import tmdb_get
 from app.db import user_connection
 from app.errors import APIError
+from app.recommendation_signals import MAX_ACTIVITY_SEEDS
 from app.settings import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/me/saved-titles", tags=["library"])
 MediaType = Literal["movie", "tv"]
 Status = Literal["watchlist", "watched", "watching", "completed", "paused", "dropped"]
+LibraryGroup = Literal["in-progress", "watchlist", "history"]
+GROUP_STATUSES: dict[LibraryGroup, list[str]] = {
+    "in-progress": ["watching", "paused"],
+    "watchlist": ["watchlist"],
+    "history": ["watched", "completed", "dropped"],
+}
 ALLOWED = {"movie": {"watchlist", "watched"},
            "tv": {"watchlist", "watching", "completed", "paused", "dropped"}}
 COLUMNS = "id, media_type, tmdb_id, status, created_at, updated_at"
@@ -59,16 +67,119 @@ class PostgresLibraryStore:
             logger.exception("Library database query failed")
             raise APIError(503, "library_unavailable", "Your library is unavailable right now. Try again.") from exc
 
-    def list(self, user_id: str, media_type: str | None, status: str | None, limit: int | None = None, offset: int = 0):
+    def list(self, user_id: str, media_type: str | None, status: str | None, limit: int | None = None, offset: int = 0, *, group: LibraryGroup | None = None):
+        statuses = GROUP_STATUSES[group] if group else None
         return self.run(user_id, f"""select {COLUMNS} from public.saved_titles
             where user_id = %s and (%s::text is null or media_type = %s)
               and (%s::text is null or status = %s)
-            order by created_at desc, id desc limit %s offset %s""",
-            (user_id, media_type, media_type, status, status, limit, offset), many=True)
+              and (%s::text[] is null or status = any(%s::text[]))
+            order by case when %s::text = 'in-progress' and status = 'paused' then 1 else 0 end,
+                     created_at desc, id desc limit %s offset %s""",
+            (user_id, media_type, media_type, status, status, statuses, statuses, group, limit, offset), many=True)
+
+    def excluded_candidates(self, user_id: str, keys: set[tuple[str, int]]) -> set[tuple[str, int]]:
+        if not keys:
+            return set()
+        kinds, ids = zip(*keys)
+        # Stop at the first match per candidate so PostgreSQL doesn't hash the viewer's full history.
+        rows = self.run(user_id, """
+            select k.media_type, k.tmdb_id
+            from unnest(%s::text[], %s::bigint[]) as k(media_type, tmdb_id)
+            cross join lateral (
+                select 1 from public.saved_titles s where s.user_id = %s
+                  and (s.media_type, s.tmdb_id) = (k.media_type, k.tmdb_id)
+                union all
+                select 1 from public.favorite_titles f where f.user_id = %s
+                  and (f.media_type, f.tmdb_id) = (k.media_type, k.tmdb_id)
+                union all
+                select 1 from public.posts p where p.user_id = %s
+                  and (p.media_type, p.tmdb_id) = (k.media_type, k.tmdb_id)
+                limit 1
+            ) matched
+            """, (list(kinds), list(ids), user_id, user_id, user_id), many=True)
+        return {(row["media_type"], row["tmdb_id"]) for row in rows}
+
+    def recommendation_titles(self, user_id: str) -> list[dict]:
+        # Only the top titles per status can make the final shortlist.
+        return self.run(user_id, """
+            with eligible_saved as not materialized (
+                select s.user_id, s.media_type, s.tmdb_id, s.status, s.updated_at
+                from public.saved_titles s
+                where s.user_id = %s
+                  and not exists (select 1 from public.favorite_titles f where f.user_id = s.user_id
+                                  and (f.media_type, f.tmdb_id) = (s.media_type, s.tmdb_id))
+                  and not exists (select 1 from public.posts p where p.user_id = s.user_id
+                                  and (p.media_type, p.tmdb_id) = (s.media_type, s.tmdb_id))
+            ), recent_by_status as (
+                select recent.*, null::timestamptz as recent_episode_at
+                from (values ('watched'), ('completed'), ('watchlist'), ('dropped')) as states(status)
+                cross join lateral (
+                    select s.media_type, s.tmdb_id, s.status, s.updated_at
+                    from eligible_saved s
+                    where s.status = states.status and s.status in ('watched', 'completed', 'watchlist', 'dropped')
+                    order by s.updated_at desc, s.media_type desc, s.tmdb_id desc limit %s
+                ) recent
+            ), recent_progress as (
+                select s.media_type, s.tmdb_id, s.status, s.updated_at, progress.recent_episode_at
+                from eligible_saved s
+                cross join lateral (
+                    select max(recent.watched_at) as recent_episode_at
+                    from (
+                        select w.watched_at from public.watched_episodes w
+                        where w.user_id = s.user_id and w.tmdb_id = s.tmdb_id
+                          and w.watched_at >= statement_timestamp() - interval '30 days'
+                        order by w.watched_at desc limit 2
+                    ) recent
+                    having count(*) = 2
+                ) progress
+                where s.media_type = 'tv' and s.status = 'watching'
+                order by progress.recent_episode_at desc, s.media_type desc, s.tmdb_id desc limit %s
+            ), ranked as (
+                select *, row_number() over (
+                    partition by case when status in ('watchlist', 'dropped') then status else 'history' end
+                    order by coalesce(recent_episode_at, updated_at) desc, media_type desc, tmdb_id desc
+                ) as position
+                from (select * from recent_by_status union all select * from recent_progress) as activity
+            )
+            select media_type, tmdb_id, status, updated_at, recent_episode_at
+            from ranked where position <= %s
+            """, (user_id, MAX_ACTIVITY_SEEDS, MAX_ACTIVITY_SEEDS, MAX_ACTIVITY_SEEDS), many=True)
 
     def create(self, user_id: str, media_type: str, tmdb_id: int, status: str):
         return self.run(user_id, f"""insert into public.saved_titles (user_id, media_type, tmdb_id, status)
             values (%s, %s, %s, %s) returning {COLUMNS}""", (user_id, media_type, tmdb_id, status))
+
+    def import_movies(self, user_id: str, titles: list[tuple[int, str]]) -> int:
+        ids, statuses = zip(*titles)
+        rows = self.run(user_id, """
+            insert into public.saved_titles (user_id, media_type, tmdb_id, status)
+            select %s::uuid, 'movie', t.tmdb_id, t.status
+            from unnest(%s::bigint[], %s::text[]) as t(tmdb_id, status)
+            order by t.tmdb_id
+            on conflict (user_id, media_type, tmdb_id) do nothing returning tmdb_id
+            """, (user_id, list(ids), list(statuses)), many=True)
+        return len(rows)
+
+    def import_tv(self, user_id: str, rows: list[dict]) -> dict:
+        return self.run(user_id, """
+            with source as (
+                select * from jsonb_to_recordset(%s) as r(tmdb_id bigint, season_number integer,
+                    episode_number integer, watched_at timestamptz)
+            ), saved as (
+                insert into public.saved_titles (user_id, media_type, tmdb_id, status)
+                select %s::uuid, 'tv', tmdb_id, case when bool_or(episode_number is not null)
+                    then 'watching' else 'watchlist' end
+                from source group by tmdb_id order by tmdb_id
+                on conflict (user_id, media_type, tmdb_id) do nothing returning tmdb_id
+            ), marked as (
+                insert into public.watched_episodes (user_id, tmdb_id, season_number, episode_number, watched_at)
+                select %s::uuid, tmdb_id, season_number, episode_number, coalesce(watched_at, statement_timestamp())
+                from source where episode_number is not null
+                order by tmdb_id, season_number, episode_number
+                on conflict (user_id, tmdb_id, season_number, episode_number) do nothing returning tmdb_id
+            )
+            select (select count(*) from saved) as shows_added, (select count(*) from marked) as episodes_added
+        """, (Jsonb(rows), user_id, user_id))
 
     def get(self, user_id: str, entry_id: UUID):
         return self.run(user_id, f"select {COLUMNS} from public.saved_titles where user_id = %s and id = %s",
@@ -87,7 +198,7 @@ class PostgresLibraryStore:
             from public.watched_episodes w join public.saved_titles s
               on s.user_id = w.user_id and s.tmdb_id = w.tmdb_id and s.media_type = 'tv'
             where s.user_id = %s and s.id = %s
-            order by w.watch_order desc, w.season_number desc, w.episode_number desc""",
+            order by w.watched_at desc, w.watch_order desc, w.season_number desc, w.episode_number desc""",
             (user_id, entry_id), many=True)
 
     def mark_episodes(self, user_id: str, entry_id: UUID, season: int, numbers: list[int], *, bulk: bool = False):
@@ -197,9 +308,11 @@ def unmark_season(entry_id: UUID, season: int, user: AuthenticatedUser = Depends
 
 @router.get("")
 def list_titles(media_type: MediaType | None = Query(default=None), status: Status | None = Query(default=None),
+                group: LibraryGroup | None = Query(default=None),
                 limit: int = Query(default=20, ge=1, le=50), offset: int = Query(default=0, ge=0),
                 user: AuthenticatedUser = Depends(current_user), store: PostgresLibraryStore = Depends(library_store)):
-    rows = store.list(user.id, media_type, status, limit + 1, offset)
+    group_filter = {"group": group} if group is not None else {}
+    rows = store.list(user.id, media_type, status, limit + 1, offset, **group_filter)
     return {"items": rows[:limit], "next_offset": offset + limit if len(rows) > limit else None}
 
 

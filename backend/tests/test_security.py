@@ -70,6 +70,9 @@ def _make_token(
 
 
 class _FakeLibraryStore:
+    def excluded_candidates(self, user_id, keys):
+        return {(r['media_type'], r['tmdb_id']) for r in self.list(user_id, None, None)} & keys
+
     def __init__(self) -> None:
         self.rows: dict = {}
         self.progress: dict = {}
@@ -167,7 +170,7 @@ class _FakeSocialStore:
         return [shape_post(p) for p in self.posts.values() if p["author_id"] == target_id][offset : offset + limit]
 
     def posts_for_title(self, user_id, media_type, tmdb_id, limit):
-        return []
+        return {"items": [], "following": {"count": 0, "average": None}}
 
     def create(self, user_id, media_type, tmdb_id, title, rating, review):
         post_id = str(uuid4())
@@ -275,7 +278,7 @@ class SecurityBaseTest(unittest.TestCase):
         app.dependency_overrides[library_store] = lambda: self.library
         app.dependency_overrides[social_store] = lambda: self.social
         app.dependency_overrides[preference_store] = lambda: self.preferences
-        self.client = TestClient(app)
+        self.client = TestClient(app, client=(self.id(), 50000))
 
     def tearDown(self) -> None:
         app.dependency_overrides.clear()

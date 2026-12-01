@@ -3,26 +3,86 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../data/auth";
 import { api } from "../data/api";
 import Skeleton from "./Skeleton";
+import FavoritesPicker from "./FavoritesPicker";
+import StreamingServicePicker from "./StreamingServicePicker";
+import { favoriteKey, type Favorite } from "../data/favorites";
+import { preferenceOptions, type createPreferencesCache, type Preferences } from "../data/preferencesCache";
 
-type Preferences = { favorite_genres: string[]; streaming_services: string[] };
-const preferenceOptions = {
-  favorite_genres: ["Action", "Animation", "Comedy", "Documentary", "Drama", "Fantasy", "Horror", "Romance", "Science Fiction", "Thriller"],
-  streaming_services: ["Netflix", "Max", "Apple TV+", "Hulu", "Disney+"],
-};
+export function AccountFavorites({ token, onChange }: { token: string; onChange?: () => void }) {
+  const [items, setItems] = useState<Favorite[] | null>(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [expanded, setExpanded] = useState(false);
 
-function AccountPreferences({ token }: { token: string }) {
-  const [preferences, setPreferences] = useState<Preferences | null>(null);
+  useEffect(() => {
+    if (!expanded || items) return;
+    let active = true;
+    void Promise.all([
+      api<{ items: Favorite[] }>("/api/me/favorite-titles", token),
+      api<{ items: Favorite[] }>("/api/me/favorite-people", token),
+    ]).then(([titles, people]) => {
+      if (active) setItems([...titles.items, ...people.items]);
+    }).catch((err: unknown) => {
+      if (active) setError(err instanceof Error ? err.message : "Could not load favorites.");
+    });
+    return () => { active = false; };
+  }, [token, attempt, expanded, items]);
+
+  async function change(item: Favorite, method: "PUT" | "DELETE") {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    const path = item.media_type ? `favorite-titles/${item.media_type}/${item.id}` : `favorite-people/${item.id}`;
+    try {
+      await api(`/api/me/${path}`, token, { method });
+      onChange?.();
+      setItems(previous => {
+        const remaining = (previous ?? []).filter(value => favoriteKey(value) !== favoriteKey(item));
+        return method === "PUT" ? [item, ...remaining] : remaining;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update favorites.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <section className="account-preferences preferences">
+    <h2>Recommendation favorites</h2>
+    <button type="button" className="secondary" aria-expanded={expanded}
+      onClick={() => setExpanded(value => !value)}>{expanded ? "Close favorites" : "Edit favorites"}</button>
+    {expanded && error && <p className="form-error" role="alert">{error}</p>}
+    {expanded && (items ? <FavoritesPicker selected={items} disabled={saving}
+      onAdd={item => void change(item, "PUT")} onRemove={item => void change(item, "DELETE")} />
+      : error ? <button type="button" className="secondary" onClick={() => {
+        setError("");
+        setAttempt(value => value + 1);
+      }}>Retry loading favorites</button>
+        : <Skeleton label="Loading favorites…" variant="form" />)}
+  </section>;
+}
+
+export function AccountPreferences({ token, cache, onChange }: {
+  token: string; cache?: ReturnType<typeof createPreferencesCache>; onChange?: () => void;
+}) {
+  const [preferences, setPreferences] = useState<Preferences | null>(() => cache?.peekFresh() ?? null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
   const tokenRef = useRef(token);
   tokenRef.current = token;
+  const cacheRef = useRef(cache);
+  cacheRef.current = cache;
 
   useEffect(() => {
     let active = true;
+    const currentCache = cacheRef.current;
+    const fresh = currentCache?.peekFresh();
+    if (fresh) { setPreferences(fresh); return; }
     setPreferences(null); setError(""); setMessage("");
-    api<Preferences>("/api/me/preferences", tokenRef.current)
+    (currentCache?.load() ?? api<Preferences>("/api/me/preferences", tokenRef.current))
       .then(data => { if (active) setPreferences(data); })
       .catch(err => { if (active) setError(err instanceof Error ? err.message : "Could not load preferences."); });
     return () => { active = false; };
@@ -43,6 +103,8 @@ function AccountPreferences({ token }: { token: string }) {
     setSaving(true); setError(""); setMessage("");
     try {
       const saved = await api<Preferences>("/api/me/preferences", tokenRef.current, { method: "PUT", body: JSON.stringify(preferences) });
+      cacheRef.current?.store(saved);
+      onChange?.();
       setPreferences(saved); setMessage("Preferences saved.");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not save preferences."); }
     finally { setSaving(false); }
@@ -52,10 +114,15 @@ function AccountPreferences({ token }: { token: string }) {
   if (preferences) content = (
       <form onSubmit={save}>
         {!preferences.favorite_genres.length && !preferences.streaming_services.length && <p>Choose favorites to personalize your account, or leave them empty for now.</p>}
-        {([ ["favorite_genres", "Favorite genres"], ["streaming_services", "Streaming services"] ] as const).map(([key, label]) =>
-          <fieldset key={key} disabled={saving}><legend>{label}</legend>
-            {preferenceOptions[key].map(option => <label className="service-check" key={option}><input type="checkbox" checked={preferences[key].includes(option)} onChange={() => toggle(key, option)} />{option}</label>)}
-          </fieldset>)}
+        <fieldset disabled={saving}><legend>Favorite genres</legend>
+          {preferenceOptions.favorite_genres.map(option => <label className="service-check" key={option}>
+            <input type="checkbox" checked={preferences.favorite_genres.includes(option)}
+              onChange={() => toggle("favorite_genres", option)} />{option}
+          </label>)}
+        </fieldset>
+        <fieldset disabled={saving}><legend>Streaming services</legend>
+          <StreamingServicePicker selected={preferences.streaming_services} onToggle={name => toggle("streaming_services", name)} />
+        </fieldset>
         <p className="muted">Availability is limited to the United States.</p>
         <button className="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save preferences"}</button>
         {message && <p role="status">{message}</p>}
@@ -63,13 +130,45 @@ function AccountPreferences({ token }: { token: string }) {
   else content = error
     ? <button className="secondary" onClick={() => setReload(value => value + 1)}>Retry loading preferences</button>
     : <Skeleton label="Loading preferences…" variant="form" />;
-  return <section className="account-preferences preferences"><h2>Account preferences</h2>
+  return <section className="account-preferences preferences"><h2>Genres and services</h2>
     {error && <p className="form-error" role="alert">{error}</p>}
     {content}
   </section>;
 }
 
 type Mode = "signin" | "signup" | "reset" | "recovery";
+
+function ChangeCredential({ field }: { field: "email" | "password" }) {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ kind: "success" | "error"; text: string }>();
+  const isEmail = field === "email";
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || busy) return;
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      const { error } = isEmail
+        ? await supabase.auth.updateUser({ email: value.trim() }, { emailRedirectTo: window.location.origin + "/" })
+        : await supabase.auth.updateUser({ password: value });
+      if (error) throw error;
+      setValue("");
+      setStatus({ kind: "success", text: isEmail ? "Check your inbox for confirmation instructions." : "Password updated." });
+    } catch (error) {
+      setStatus({ kind: "error", text: error instanceof Error ? error.message : `Could not change your ${field}.` });
+    } finally { setBusy(false); }
+  }
+  return <form className="account-form change-credential" onSubmit={submit}>
+    <label htmlFor={`change-${field}`}>New {field}</label>
+    <input id={`change-${field}`} type={field} value={value} required
+      autoComplete={isEmail ? "email" : "new-password"} minLength={isEmail ? undefined : 8}
+      onChange={event => setValue(event.target.value)} />
+    <button className="secondary" type="submit" disabled={busy || !value}>{busy ? "Updating…" : `Change ${field}`}</button>
+    {status && <p className={status.kind === "error" ? "form-error" : undefined}
+      role={status.kind === "error" ? "alert" : "status"}>{status.text}</p>}
+  </form>;
+}
 
 function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => void }) {
   const [password, setPassword] = useState("");
@@ -128,9 +227,12 @@ function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => v
   );
 }
 
-export default function Account({ session, recovery, callbackError, onClearCallbackError, onRecoveryComplete, onDeleted }: {
+export default function Account({ session, recovery, callbackError, onClearCallbackError, onRecoveryComplete, onDeleted,
+  onSignedIn, embedded = false }: {
   session: Session | null; recovery: boolean; callbackError: string | null;
   onClearCallbackError: () => void; onRecoveryComplete: () => void; onDeleted: () => void;
+  onSignedIn?: () => void;
+  embedded?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
@@ -150,6 +252,7 @@ export default function Account({ session, recovery, callbackError, onClearCallb
         const { error } = await client.auth.signInWithPassword({ email, password });
         if (error) throw error;
         setMessage("Signed in.");
+        onSignedIn?.();
       } else if (mode === "signup") {
         const { error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + "/" } });
         if (error) throw error;
@@ -178,10 +281,17 @@ export default function Account({ session, recovery, callbackError, onClearCallb
     finally { setBusy(false); }
   }
 
-  if (session && mode !== "recovery") return <section className="account-page"><div className="page-heading"><div><h1>Account</h1><p>Your preferences and sign-in details, all in one place.</p></div></div>{callbackError && <p className="form-error" role="alert">{callbackError}</p>}<div className="account-summary"><div><h2>Signed in</h2><p>{session.user.email}</p></div><button className="secondary" onClick={async () => {
-    const { error } = await client.auth.signOut();
-    if (error) setError(error.message);
-  }}>Sign out</button></div>{error && <p className="form-error" role="alert">{error}</p>}<AccountPreferences key={session.user.id} token={session.access_token} /><DeleteAccount token={session.access_token} onDeleted={onDeleted} /></section>;
+  if (session && !recovery && mode !== "recovery") return <section className="account-page">
+    {embedded ? <h2>Account settings</h2> : <div className="page-heading"><h1>Account settings</h1></div>}
+    {callbackError && <p className="form-error" role="alert">{callbackError}</p>}
+    <section className="account-preferences">
+      <h3>Sign-in details</h3>
+      <p className="muted">{session.user.email}</p>
+      <ChangeCredential field="email" />
+      <ChangeCredential field="password" />
+    </section>
+    <DeleteAccount token={session.access_token} onDeleted={onDeleted} />
+  </section>;
 
   return <section className="account-page account-auth"><span className="eyebrow">Your next watch starts here</span><h1>{mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : mode === "recovery" ? "Choose a new password" : "Welcome back"}</h1><p className="muted">{mode === "signup" ? "Save your favorites and share what’s worth watching." : mode === "signin" ? "Sign in to your library, reviews, and recommendations." : "Let’s get you back into your account."}</p>
     <form className="composer account-form" onSubmit={submit}>

@@ -18,8 +18,11 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.12.16'
       - name: Install dependencies
         run: python -m pip install -r requirements-test.txt
       - name: Run backend tests
         run: python -m unittest discover -s tests -v
+      - name: Check deployment smoke logic
+        working-directory: .
+        run: python -m unittest discover -s tests -p test_deploy_smoke_checks.py -v

@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import Feed from "../src/components/Feed";
+import { clearCatalogCache } from "../src/data/catalogCache";
 import { fetchFeed, type Post } from "../src/data/social";
 
 vi.mock("../src/data/social", async (original) => ({ ...await original<typeof import("../src/data/social")>(), fetchFeed: vi.fn() }));
 const fetchMock = vi.mocked(fetchFeed);
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
-const props = { token: "token", viewerId: "me", scope: "following" as const, onScope: vi.fn(), onOpenProfile: vi.fn(), onOpenTitle: vi.fn(), onEdit: vi.fn(), onNewPost: vi.fn(), reloadKey: 0 };
+afterEach(() => { cleanup(); clearCatalogCache(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
+const props = { token: "token", viewerId: "me", scope: "following" as const, onScope: vi.fn(), onOpenProfile: vi.fn(), onOpenTitle: vi.fn(), onEdit: vi.fn(), reloadKey: 0 };
 function page(title: string) {
   const post: Post = { id: title, title_name: title, media_type: "movie", tmdb_id: 1, poster_path: null, release_date: null, rating: 4.5, review: "Worth a watch.", created_at: "2026-11-19T12:00:00Z", updated_at: "2026-11-19T12:00:00Z", author: { id: "me", display_name: "Me", handle: "me" } };
   return { items: [post], next_offset: null };
@@ -16,6 +17,66 @@ function deferred() {
   let resolve!: (data: ReturnType<typeof page>) => void;
   return { promise: new Promise<ReturnType<typeof page>>(done => { resolve = done; }), resolve: (data: ReturnType<typeof page>) => resolve(data) };
 }
+
+it("reports another viewer's post and confirms the submission", async () => {
+  const own = { ...page("My review").items[0], poster_path: "/mine.jpg" };
+  const other = { ...own, id: "report-target", title_name: "Their review", author: { id: "other", display_name: "Other", handle: "other" } };
+  fetchMock.mockResolvedValue({ items: [own, other], next_offset: null });
+  const report = vi.fn(async (_path: string, _options: RequestInit) => new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", report);
+  render(<Feed {...props} />);
+  const foreignPost = within(await screen.findByRole("article", { name: "Other on Their review" }));
+  const reportButton = foreignPost.getByRole("button", { name: "Report post" });
+  reportButton.focus();
+  fireEvent.click(reportButton);
+  await foreignPost.findByRole("button", { name: "Report sent" });
+  expect(foreignPost.getByRole("status").textContent).toBe("Report sent");
+  expect(document.activeElement).toBe(reportButton);
+  expect(reportButton.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(reportButton);
+  expect(report).toHaveBeenCalledOnce();
+  expect(within(screen.getByRole("article", { name: "Me on My review" })).queryByRole("button", { name: "Report post" })).toBeNull();
+  expect(report.mock.calls[0][0]).toMatch(/\/api\/posts\/report-target\/report$/);
+  expect(report.mock.calls[0][1].method).toBe("PUT");
+});
+
+it("can retry a failed report from the same focused button", async () => {
+  const post = { ...page("Their review").items[0], poster_path: "/poster.jpg",
+    author: { id: "other", display_name: "Other", handle: "other" } };
+  fetchMock.mockResolvedValue({ items: [post], next_offset: null });
+  const report = vi.fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", report);
+  render(<Feed {...props} />);
+  const button = await screen.findByRole("button", { name: "Report post" });
+  button.focus();
+  fireEvent.click(button);
+  const retry = await screen.findByRole("button", { name: "Retry report" });
+  expect(document.activeElement).toBe(retry);
+  fireEvent.click(retry);
+  await screen.findByRole("button", { name: "Report sent" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(report).toHaveBeenCalledTimes(2);
+});
+
+it("fills in missing posters from the catalog without duplicate title requests", async () => {
+  const first = page("First review").items[0];
+  const second = { ...first, id: "second", author: { id: "other", display_name: "Other", handle: "other" } };
+  fetchMock.mockResolvedValueOnce({ items: [first, second], next_offset: null });
+  const catalog = vi.fn().mockResolvedValue(new Response(JSON.stringify({ poster_path: "/poster.jpg" })));
+  vi.stubGlobal("fetch", catalog);
+  render(<Feed {...props} />);
+  const posters = await screen.findAllByRole("button", { name: "Open First review details" });
+  await waitFor(() => {
+    expect(posters.map(button => button.querySelector("img")?.getAttribute("src"))).toEqual([
+      "https://image.tmdb.org/t/p/w185/poster.jpg",
+      "https://image.tmdb.org/t/p/w185/poster.jpg",
+    ]);
+  });
+  expect(catalog).toHaveBeenCalledTimes(1);
+  expect(catalog.mock.calls[0][0]).toMatch(/\/api\/catalog\/movie\/1$/);
+});
 
 it("keeps the current feed visible until the next tab is ready", async () => {
   const pending = deferred();
@@ -27,7 +88,7 @@ it("keeps the current feed visible until the next tab is ready", async () => {
   expect(screen.getByRole("button", { name: /^Following$/, pressed: true })).toBeTruthy();
   expect(screen.getByRole("button", { name: /^Following title/ })).toBeTruthy();
   await act(async () => pending.resolve(page("Public title")));
-  expect(screen.getByRole("button", { name: /^Public$/, pressed: true })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Everyone", pressed: true })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Following title/ })).toBeNull();
   expect(screen.getByRole("button", { name: /^Public title/ })).toBeTruthy();
 });

@@ -1,213 +1,169 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ApiError } from "../data/api";
+import { createRecommendationCaches, formatYear, type fetchRecommendations, type MediaType, type Recommendation } from "../data/social";
 import Poster from "./Poster";
-import { api } from "../data/api";
-import { fetchRecommendations, formatYear, type MediaType, type Recommendation, type TitleSummary, type Post } from "../data/social";
+import ProviderBadge from "./ProviderBadge";
 import Skeleton from "./Skeleton";
-import TitleDetails from "./TitleDetails";
 
-type Title = {
-  id: number;
-  media_type: MediaType;
-  name: string;
-  release_date: string | null;
-  overview: string;
-  poster_path: string | null;
+type RecommendationData = Awaited<ReturnType<typeof fetchRecommendations>>;
+type RecommendationCaches = ReturnType<typeof createRecommendationCaches>;
+type RecommendationRequest = { cache: RecommendationCaches["all"] | undefined; retry: number };
+type RecommendationResult = {
+  request: RecommendationRequest;
+  data?: RecommendationData;
+  error?: { message: string; code?: string };
 };
-export default function Discover({
-  token,
-  focus = null,
-  onFocusHandled,
-  onReview,
-  onOpenProfile,
-  onEdit,
-  viewerId,
-  reloadKey = 0,
-  onOpenTitle,
-}: {
+
+function recommendationReason(item: Recommendation): string {
+  if (item.reason_type === "high_rating" && item.reason) return `because you rated ${item.reason} highly`;
+  if (item.reason_type === "viewing_history") return "based on what you watched";
+  if (item.reason_type === "watchlist") return "related to your watchlist";
+  return item.reason ? `because you like ${item.reason}` : "";
+}
+
+export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeatured, version = 0,
+  cache, streamingOnly, onStreamingOnlyChange, compact = false }: {
   token: string | null;
-  focus?: { media_type: MediaType; id: number } | null;
-  onFocusHandled?: () => void;
-  onReview?: (title: TitleSummary) => void;
-  onOpenProfile?: (id: string) => void;
-  onEdit?: (post: Post) => void;
-  viewerId?: string;
-  reloadKey?: number;
   onOpenTitle?: (type: MediaType, id: number) => void;
+  onOpenAccount?: () => void;
+  onOpenFeatured?: () => void;
+  version?: number;
+  cache?: RecommendationCaches;
+  streamingOnly?: boolean;
+  onStreamingOnlyChange?: (enabled: boolean) => void;
+  compact?: boolean;
 }) {
-  const [query, setQuery] = useState("");
-  const [serviceFilter, setServiceFilter] = useState(false);
-  const [submittedQuery, setSubmittedQuery] = useState("");
-  const [resultPage, setResultPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(0);
-  const [items, setItems] = useState<Title[] | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [recommended, setRecommended] = useState<Recommendation[] | null>(null);
-  const [recommendedBasis, setRecommendedBasis] = useState("");
-  const [recommendedError, setRecommendedError] = useState("");
-  const searchRequest = useRef(0);
-  const [localTitle, setLocalTitle] = useState<{ media_type: MediaType; id: number } | null>(null);
-
-  async function loadSearch(text: string, page: number, filter: boolean) {
-    if (!text.trim()) return;
-    const request = ++searchRequest.current;
-    setLoading(true); setError("");
-    try {
-      const path = filter ? "/api/me/catalog/search" : "/api/catalog/search";
-      const data = await api<{ items: Title[]; page: number; total_pages: number }>(
-        `${path}?query=${encodeURIComponent(text.trim())}&page=${page}`, filter ? token ?? undefined : undefined);
-      if (request === searchRequest.current) {
-        setItems(data.items); setSubmittedQuery(text.trim()); setResultPage(data.page); setTotalPages(data.total_pages);
-      }
-    } catch (err) {
-      if (request === searchRequest.current) setError(err instanceof Error ? err.message : "Search failed.");
-    } finally { if (request === searchRequest.current) setLoading(false); }
-  }
-
-  function search(event: FormEvent) {
-    event.preventDefault();
-    void loadSearch(query, 1, serviceFilter);
-  }
-
-  function toggleServiceFilter() {
-    if (!token && !serviceFilter) { setError("Sign in and select streaming services in Account to use this filter."); return; }
-    const next = !serviceFilter;
-    setServiceFilter(next); setError("");
-    if (submittedQuery) void loadSearch(submittedQuery, 1, next);
-  }
-
-  function openTitle(mediaType: MediaType, id: number) {
-    if (onOpenTitle) onOpenTitle(mediaType, id);
-    else setLocalTitle({ media_type: mediaType, id });
-  }
-
-  useEffect(() => () => {
-    searchRequest.current += 1;
-  }, [token]);
+  const [localFilter, setLocalFilter] = useState(false);
+  const serviceFilter = streamingOnly ?? localFilter;
+  const setServiceFilter = onStreamingOnlyChange ?? setLocalFilter;
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const [result, setResult] = useState<RecommendationResult>();
+  const [retry, setRetry] = useState(0);
+  const viewer = useMemo(() => ({ token, version }), [token, version]);
+  const caches = useMemo(() => {
+    if (cache) return cache;
+    return viewer.token ? createRecommendationCaches(viewer.token) : undefined;
+  }, [viewer, cache]);
+  const activeCache = serviceFilter ? caches?.streaming : caches?.all;
+  const request = useMemo(() => ({ cache: activeCache, retry }), [activeCache, retry]);
+  const activeResult = result?.request === request ? result : undefined;
+  const previousPartial = result?.request.cache === activeCache && result?.data?.availability_incomplete
+    ? result.data : undefined;
+  const data = activeResult?.data ?? activeCache?.peekFresh() ?? previousPartial;
+  const recommended = data?.items;
+  const recommendedError = activeResult?.error;
+  const partialAvailability = serviceFilter && data?.availability_incomplete;
+  const retryingAvailability = partialAvailability && !activeResult && previousPartial !== undefined;
+  const needsServices = serviceFilter && recommendedError?.code === "no_streaming_services";
+  const heading = serviceFilter ? "On your streaming services"
+    : data?.basis === "popular" ? "Popular picks" : "For you";
 
   useEffect(() => {
-    if (!token) {
-      setServiceFilter(false); setItems(null); setSubmittedQuery("");
-      setRecommended(null);
-      return;
-    }
+    if (!request.cache) return;
     let active = true;
-    setRecommendedError("");
-    fetchRecommendations(token)
-      .then((data) => {
-        if (!active) return;
-        setRecommended(data.items);
-        setRecommendedBasis(data.basis);
+    request.cache.load()
+      .then(data => {
+        if (active) setResult({ request, data });
       })
-      .catch((err) => active && setRecommendedError(err instanceof Error ? err.message : "Recommendations are unavailable."));
-    return () => {
-      active = false;
-    };
-  }, [token]);
+      .catch(error => {
+        if (!active) return;
+        const code = error instanceof ApiError ? error.code : undefined;
+        const canKeepPicks = !code || code === "recommendations_unavailable" || code === "server_unavailable";
+        setResult(previous => ({
+          request,
+          data: canKeepPicks && previous?.request.cache === request.cache && previous?.data?.availability_incomplete
+            ? previous.data : undefined,
+          error: {
+            message: error instanceof Error ? error.message : "Recommendations are unavailable.",
+            code,
+          },
+        }));
+      });
+    return () => { active = false; };
+  }, [request]);
 
-  useEffect(() => {
-    if (!focus) return;
-    setLocalTitle(focus);
-    onFocusHandled?.();
-  }, [focus, onFocusHandled]);
+  const retryPicks = () => {
+    activeCache?.invalidate();
+    setRetry(value => value + 1);
+  };
+
+  const showAllPicks = <button type="button" className="secondary" onClick={() => {
+    setServiceFilter(false);
+    filterButton.current?.focus();
+  }}>Show all picks</button>;
 
   return (
-    <section className="discover-page">
-      <div className="page-heading">
-        <div>
-          <h1>Discover</h1>
-          <p>Find your next great watch.</p>
+    <section className={compact ? "home-picks" : "discover-page"} aria-label={compact ? "For you" : undefined}>
+      {compact ? <div className="home-section-heading">
+        <h2>For you</h2>
+        <div className="home-picks-actions">
+          <button ref={filterButton} type="button" className="service-chip" aria-pressed={serviceFilter}
+            onClick={() => setServiceFilter(!serviceFilter)}>On my services</button>
+          <button type="button" className="text-button" onClick={onOpenAccount}>Tune picks</button>
         </div>
-      </div>
-      <form className="discover-search" onSubmit={search}>
-        <label htmlFor="discover-query">Search titles</label>
-        <div>
-          <input
-            id="discover-query"
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Movie or show title"
-            maxLength={200}
-          />
-          <button className="primary" disabled={loading || !query.trim()} type="submit">
-            Search
+      </div> : <div className="page-heading"><div><h1>Discover</h1><p>Movies and shows picked for your tastes.</p></div></div>}
+      {!token ? <div className="empty">
+        <h2>Find picks for you</h2>
+        <p>Sign in and choose a few favorites to get recommendations.</p>
+        <button className="primary" onClick={onOpenAccount}>Sign in</button>
+        <button className="secondary" onClick={onOpenFeatured}>Browse Featured</button>
+      </div> : <>
+        {!compact && <div className="discover-services">
+          <button ref={filterButton} type="button" className="secondary" aria-pressed={serviceFilter}
+            onClick={() => setServiceFilter(!serviceFilter)}>
+            Filter by my streaming services: {serviceFilter ? "On" : "Off"}
           </button>
-        </div>
-      </form>
-      <button type="button" className="secondary" aria-pressed={serviceFilter} disabled={loading} onClick={toggleServiceFilter}>
-        Filter by my streaming services: {serviceFilter ? "On" : "Off"}
-      </button>
-      {token && !submittedQuery && (
+          <button type="button" className="secondary" onClick={onOpenAccount}>
+            {needsServices ? "Manage streaming services" : "Manage tastes and services"}
+          </button>
+        </div>}
         <section className="recommendations" aria-label="Recommended titles">
-          <div className="section-heading">
-            <h2>For you</h2>
-            {recommendedBasis !== "genres" && <p className="muted small">Popular picks</p>}
-          </div>
-          {recommendedError ? (
-            <p className="muted">{recommendedError}</p>
-          ) : recommended === null ? (
-            <Skeleton label="Loading recommendations…" variant="posters" />
-          ) : recommended.length === 0 ? (
-            <p className="muted">No recommendations yet. Save a few genres in Account.</p>
-          ) : (
+          {!compact && <div className="section-heading"><h2>{heading}</h2></div>}
+          {(recommendedError || partialAvailability) && <div>
+            {recommendedError ? <p className="form-error" role="alert">{recommendedError.message}</p>
+              : <p role="status">{retryingAvailability ? "Checking for more picks…" : "Some streaming availability could not be checked."}</p>}
+            <div className="discover-services">
+              {!needsServices && <button type="button" className="secondary" disabled={retryingAvailability} onClick={retryPicks}>Try again</button>}
+              {serviceFilter && showAllPicks}
+            </div>
+          </div>}
+          {!recommended ? !recommendedError && <Skeleton key={`${serviceFilter}-${retry}`} label="Loading recommendations…" variant="posters" waking />
+            : recommended.length === 0 ? <div className="empty">
+              <h3>{serviceFilter ? "No picks on your saved services" : "No recommendations yet"}</h3>
+              {serviceFilter ? showAllPicks : <>
+                <p>{compact ? "Choose genres in Tastes, or favorite a title or person while browsing." : "Pick genres in Account, or favorite a title or person while browsing."}</p>
+                <button type="button" className="secondary" onClick={onOpenFeatured}>{compact ? "See trending" : "Browse Featured"}</button>
+              </>}
+            </div> : (
             <div className="discover-results recommendation-grid">
-              {recommended.map((item) => (
-                <button
-                  key={`${item.media_type}-${item.id}`}
-                  className="discover-result"
-                  onClick={() => openTitle(item.media_type, item.id)}
-                >
-                  <Poster name={item.name} posterPath={item.poster_path} size="w185" />
-                  <span>
-                    <strong>{item.name}</strong>
-                    <small>
-                      {item.media_type === "tv" ? "TV show" : "Movie"}
-                      {formatYear(item.release_date) ? ` · ${formatYear(item.release_date)}` : ""}
-                      {item.reason ? ` · because you like ${item.reason}` : ""}
-                    </small>
-                  </span>
-                </button>
-              ))}
+              {recommended.map((item) => {
+                const reason = recommendationReason(item);
+                return (
+                  <button
+                    key={`${item.media_type}-${item.id}`}
+                    className="discover-result"
+                    onClick={() => onOpenTitle?.(item.media_type, item.id)}
+                  >
+                    <span className="provider-poster">
+                      <Poster name={item.name} posterPath={item.poster_path} size="w185" />
+                      <ProviderBadge mediaType={item.media_type} id={item.id} providers={item.subscription_providers} />
+                    </span>
+                    <span>
+                      <strong>{item.name}</strong>
+                      <small>
+                        {item.media_type === "tv" ? "TV show" : "Movie"}
+                        {formatYear(item.release_date) ? ` · ${formatYear(item.release_date)}` : ""}
+                        {!compact && reason ? ` · ${reason}` : ""}
+                      </small>
+                      {compact && <span className="recommendation-reason">{reason || (data?.basis === "popular" ? "Popular pick" : "Recommended for you")}</span>}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </section>
-      )}
-      {error && <p role="alert" className="form-error">{error}</p>}
-      {loading && !items && <Skeleton label="Loading search results…" variant="rows" />}
-      {items && items.length === 0 && <p className="muted">{serviceFilter ? "No matching titles on this page. Try another results page or turn off the filter." : "No titles found. Try another search."}</p>}
-      {submittedQuery && <div className="section-heading search-results-heading"><h2>Results for “{submittedQuery}”</h2><button className="text-button" onClick={() => { searchRequest.current += 1; setLoading(false); setSubmittedQuery(""); setItems(null); setQuery(""); setError(""); setResultPage(1); setTotalPages(0); }}>Clear search</button></div>}
-      <div className="discover-results">
-        {items?.map((item) => (
-          <button
-            key={`${item.media_type}-${item.id}`}
-            className="discover-result"
-            onClick={() => openTitle(item.media_type, item.id)}
-          >
-            <Poster name={item.name} posterPath={item.poster_path} size="w185" />
-            <span>
-              <strong>{item.name}</strong>
-              <small>
-                {item.media_type === "tv" ? "TV show" : "Movie"}
-                {formatYear(item.release_date) ? ` · ${formatYear(item.release_date)}` : ""}
-              </small>
-            </span>
-          </button>
-        ))}
-      </div>
-      {items && totalPages > 1 && <div className="pagination" aria-label="Search result pages">
-        <button className="secondary" disabled={loading || resultPage <= 1} onClick={() => void loadSearch(submittedQuery, resultPage - 1, serviceFilter)}>Previous page</button>
-        <span> Page {resultPage} of {totalPages} </span>
-        <button className="secondary" disabled={loading || resultPage >= Math.min(totalPages, 500)} onClick={() => void loadSearch(submittedQuery, resultPage + 1, serviceFilter)}>Next page</button>
-        {serviceFilter && <p className="muted small">Page numbers refer to all search results before filtering.</p>}
-      </div>}
-      <p className="discover-attribution">
-        Movie and TV data provided by{" "}
-        <a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">TMDB</a>. Watch availability
-        provided by <a href="https://www.justwatch.com/" target="_blank" rel="noreferrer">JustWatch</a>. This
-        product uses the TMDB API but is not endorsed or certified by TMDB.
-      </p>
-      {localTitle && <TitleDetails key={`${localTitle.media_type}:${localTitle.id}`} selection={localTitle} token={token} viewerId={viewerId} reloadKey={reloadKey} onClose={() => setLocalTitle(null)} onReview={onReview} onOpenProfile={onOpenProfile} onEdit={onEdit} onOpenTitle={openTitle} />}
+      </>}
     </section>
   );
 }

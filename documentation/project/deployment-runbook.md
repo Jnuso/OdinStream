@@ -2,10 +2,13 @@
 
 ## Services
 
-The repository deploys the FastAPI service with [render.yaml](../../render.yaml).
-The frontend is built separately as a static Vite site. Keep the frontend origin
-and API origin separate unless the hosting provider is explicitly configured to
-serve both.
+Use the [Render development frontend](https://odinstreamtest.onrender.com/) to
+review changes pushed to `develop`. The frontend uses the [Render development
+API](https://odinstream-api-test.onrender.com/health) at
+`https://odinstream-api-test.onrender.com`.
+
+[render.yaml](../../render.yaml) defines the FastAPI service. The frontend is
+built and deployed separately as a static Vite site on Render.
 
 ## Render API service
 
@@ -14,7 +17,7 @@ Create or verify the service from the repository blueprint:
 - Service name: `odin-stream-api`
 - Root directory: `backend`
 - Build command: `pip install -r requirements.txt`
-- Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers`
+- Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --no-access-log`
 - Health check: `/health`
 - Runtime: Python 3.12
 
@@ -28,8 +31,9 @@ variables; never commit them:
   `odin_api_login`
 - `TMDB_READ_ACCESS_TOKEN`
 
-Set `CORS_ORIGINS` to the exact HTTPS frontend origin(s), comma-separated. Do not
-include a trailing slash or an untrusted preview origin.
+Set `CORS_ORIGINS` to `https://odinstreamtest.onrender.com` for the development
+API. Use exact HTTPS origins without trailing slashes, separated by commas if
+more than one frontend is approved.
 
 ## Frontend service
 
@@ -45,10 +49,16 @@ dashboard:
 
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_PUBLISHABLE_KEY`
-- `VITE_API_BASE_URL` to the deployed API origin
+- `VITE_API_BASE_URL` to `https://odinstream-api-test.onrender.com` for development
 
 Only the publishable Supabase key belongs in frontend configuration. Never expose
 the database URL, secret key, service-role key, or TMDB token.
+
+## Optional error tracking
+
+Set `SENTRY_DSN` on the API and `VITE_SENTRY_DSN` at frontend build time to enable Sentry. Set `SENTRY_ENVIRONMENT` and `VITE_SENTRY_ENVIRONMENT` to `development` for the Render test deployment. The API adds the Render commit as its release. The frontend can also use `VITE_SENTRY_RELEASE` to identify a build. Leave the DSNs unset for local development unless you are testing reporting.
+
+Unexpected API exceptions, browser crashes, and browser requests that fail to reach the API or receive HTTP 5xx can generate error events. Reports retain an error category and application stack locations. The integration omits account identifiers, request data, breadcrumbs, and raw exception messages. Tracing and session replay are disabled. [Sentry JavaScript options](https://docs.sentry.io/platforms/javascript/guides/react/configuration/options/) · [Sentry Python data collection](https://docs.sentry.io/platforms/python/data-management/data-collected/)
 
 ## Supabase Auth configuration
 
@@ -58,6 +68,10 @@ Then verify the email flows in
 [email-delivery.md](./email-delivery.md).
 
 ## Verification
+
+Check that the develop database workflow has applied the migrations through
+`20261201140000_profile_safety.sql` before verifying block and mute. The API's
+feed can continue to serve posts while the API and database roll out separately.
 
 Run the standard checks before deployment:
 
@@ -69,8 +83,8 @@ cd ../backend && python -m unittest discover -s tests -v
 After deployment, run the standard-library smoke test without printing secrets:
 
 ```sh
-BASE_URL=https://<api-host> \
-EXPECTED_ORIGIN=https://<frontend-host> \
+BASE_URL=https://odinstream-api-test.onrender.com \
+EXPECTED_ORIGIN=https://odinstreamtest.onrender.com \
 CHECK_READY=1 \
 CHECK_SECURITY_HEADERS=1 \
 python3 tests/test_deploy_smoke.py
@@ -79,3 +93,29 @@ python3 tests/test_deploy_smoke.py
 Confirm `/health`, `/ready`, CORS, security headers, public catalog access, and
 authenticated access with a disposable account. Record only URLs, timestamps,
 and pass/fail results in the handoff.
+
+For develop pushes that change `backend/` or `render.yaml`, the **Develop post-deploy smoke** workflow waits until the API returns the pushed `X-OdinStream-Revision` value. The workflow checks the frontend HTML, JavaScript bundle, linked install manifest, and both PNG icons. It also checks API health and readiness, a public catalog title, and whether the frontend origin can send a library save with the `Authorization` and `Content-Type` headers. Deploy the frontend containing the install assets before running the smoke check against this change.
+
+GitHub requires the post-deploy workflow to be present on the default branch for automatic runs. Render’s API service must deploy from `develop` for those paths. Backend tests and the migration workflow can finish before Render deploys because the post-deploy run is separate from the push checks. [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run) · [Render deploys](https://render.com/docs/deploys)
+
+For a manual API deploy, run **Develop post-deploy smoke** from the `develop` branch and enter its full commit SHA. The workflow requires all four `SMOKE_*` values below as GitHub Actions secrets. If any are missing, the public checks still run and the workflow reports a configuration failure.
+
+For the signed-in viewer smoke test, set `SMOKE_SUPABASE_URL`,
+`SMOKE_SUPABASE_PUBLISHABLE_KEY`, `SMOKE_TEST_EMAIL`, and `SMOKE_TEST_PASSWORD`
+in the local environment or CI secret store. Use a verified disposable account
+with profile setup complete and an empty watchlist. The smoke test opens
+Inception, creates a watchlist entry, confirms it on reload, and verifies its
+removal. If Inception is already saved, the test tries The Matrix and leaves the
+existing entry alone. Run after the development deploy succeeds:
+
+```sh
+python3 tests/test_deploy_smoke.py --base-url https://odinstream-api-test.onrender.com --viewer-only --timeout 90
+```
+
+## Security rollout checks
+
+Set FORWARDED_ALLOW_IPS only to verified ingress proxy addresses or networks that overwrite forwarding headers. Where the platform cannot provide that assurance, enforce client limits at the trusted edge. Confirm independent clients receive independent limits. Configure verify-full and the trusted CA for the actual database pooler hostname. Checking TLS from inside the deployment avoids assuming a workstation and the deployed service use the same trust store.
+
+Email confirmation and recovery links use PKCE. Open the email link in the browser that requested it. If another device is needed, start a fresh request there. During emergency signing-key retirement, confirm the issuer publishes the updated public key set and restart all API processes to discard cached keys.
+
+For accounts created before profile setup, ask members with email-derived public identifiers to choose replacements. Check affected counts privately and preserve deliberately chosen names.

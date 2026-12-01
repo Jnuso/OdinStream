@@ -1,0 +1,46 @@
+name: Database migrations (develop)
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/database-migrations-develop.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test migrations and database policies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3
+        with:
+          version: 2.95.3
+      - name: Start local database and apply migrations
+        run: supabase db start
+      - name: Run database tests
+        run: supabase test db
+
+  deploy-develop:
+    name: Apply migrations to develop Supabase
+    if: github.ref == 'refs/heads/develop'
+    needs: test
+    runs-on: ubuntu-latest
+    environment: develop-branch
+    concurrency:
+      group: supabase-develop-branch-migrations
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3
+        with:
+          version: 2.95.3
+      - name: Apply pending migrations
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          test -n "$SUPABASE_DB_URL"
+          supabase db push --db-url "$SUPABASE_DB_URL" --yes

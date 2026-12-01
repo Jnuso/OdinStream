@@ -85,7 +85,7 @@ def check_database_ready(pool_getter: Callable[[], Any]) -> tuple[bool, str]:
     """
     try:
         pool = pool_getter()
-        with pool.connection() as conn:
+        with pool.connection(timeout=1) as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT 1")
                 row = cur.fetchone()

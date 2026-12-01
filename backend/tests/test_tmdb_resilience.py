@@ -63,7 +63,7 @@ class _FakePool:
         self._row = row
         self._should_fail = should_fail
 
-    def connection(self):
+    def connection(self, *, timeout):
         return _FakeConn(self._row, self._should_fail)
 
 

@@ -13,11 +13,24 @@ Application errors return `{"error":"code", "message":"Readable message"}`. Vali
 | Method | Route | Behavior |
 | --- | --- | --- |
 | GET | `/api/catalog/search?query=...&page=1` | Public TMDB multi-search. `items` contains movies and TV only; `page` and `total_pages` are TMDB search pages. |
-| GET | `/api/me/catalog/search?query=...&page=1` | Signed-in search filtered to titles included with the user's selected services in the US. Requires at least one saved service. |
+| GET | `/api/me/catalog/search?query=...&page=1` | Signed-in search filtered to titles included with the user's selected services in the US. Requires at least one saved service. Each match includes a `subscription_providers` list of the matching provider names when TMDB supplies them. |
 | GET | `/api/catalog/{movie_or_tv}/{tmdb_id}` | Public title metadata, seasons, and US streaming, rental, and purchase providers. |
 | GET | `/api/catalog/tv/{tmdb_id}/seasons/{season_number}` | Public episode metadata. |
 
 Search item fields are `id`, `media_type`, `name`, `release_date`, `overview`, and `poster_path`. A filtered search checks subscription (`flatrate`) availability for results on each TMDB search page. Its page counts describe the unfiltered search, so a filtered page can be empty even when later pages contain matches. Missing US provider data excludes a title from filtered results; lookup failures return an error instead of silently hiding results. Search normally shows all titles, regardless of services. Availability may be incomplete or change, and displayed availability is not a guarantee.
+
+## Title sharing
+
+| Method | Route | Behavior |
+| --- | --- | --- |
+| GET | `/s/{media_type}/{tmdb_id}` | Public HTML with TMDB preview metadata and a redirect to `/#/title/{media_type}/{tmdb_id}` on the first configured `CORS_ORIGINS` frontend. |
+| GET | `/api/me/share-friends` | Lists approved mutual follows with `limit`, `offset`, and `next_offset`. Each item has `user_id`, `display_name`, and `handle`. |
+| POST | `/api/titles/{media_type}/{tmdb_id}/shares` | Accepts `recipient_ids` (up to 10) and an optional `note` (up to 280 characters). Verifies the title and each friendship, then returns `201` with `sent` and `already_sent` counts. |
+| GET | `/api/me/shares` | Returns inbox `items` newest first, with `unseen_count` and `next_cursor`. Pass `unseen_only=true` for unseen items and use both `before` and `before_id` from the cursor for the next page. |
+| POST | `/api/me/shares/{id}/seen` | Marks the recipient's share seen and returns `204`. |
+| DELETE | `/api/me/shares/{id}` | Dismisses the recipient's share and returns `204`. |
+
+The send endpoint allows 20 requests per minute per client IP and 10 new shares per sender-recipient pair in an hour. A batch that includes an ineligible recipient or exceeds a recipient's quota fails as a unit. Public preview URLs contain the media type and TMDB ID. The share sheet and clipboard use that URL.
 
 ## Accounts and setup
 
@@ -43,7 +56,29 @@ New users must explicitly choose public/private and a unique username before acc
 | PUT / DELETE | `/seasons/{season}/episodes/{episode}` | Mark or unmark an episode, returning 204. |
 | PUT / DELETE | `/seasons/{season}/episodes` | Mark or clear an entire season, returning 204. |
 
-Adding watched marks verifies the episodes with TMDB; removing marks works without TMDB. Progress survives removing and re-adding a show and is removed with the account. The most recently marked episode is last watched; unmarking it falls back to the most recent remaining mark. Bulk-marking a season makes its final episode most recent. The frontend computes the following episode from metadata and reports when it cannot do so.
+Adding watched marks verifies the episodes with TMDB; removing marks works without TMDB. Progress survives removing and re-adding a show and is removed with the account. The episode with the latest watch date is last watched, with mark order breaking ties. Unmarking it falls back to the latest remaining episode. Bulk-marking a season gives the final episode the latest order for that date. The frontend computes the following episode from metadata and reports when it cannot do so.
+
+### Library import
+
+Both routes require a signed-in account with completed setup and accept a JSON `rows` array of 1–25 items. They share a limit of 30 requests per minute per IP. The browser reads the Letterboxd ZIP or CSV files, or Trakt History and Watchlist CSVs, and sends only the fields below. A movie row from Trakt with a valid `tmdb_id` goes directly to commit verification; rows without one use the same title and year matching as Letterboxd.
+
+| Route | Request row | Response |
+| --- | --- | --- |
+| `POST /api/me/import/match` | `name` (1–200 characters), `year` (1870–2100), `status` (`watched` or `watchlist`) | `results` in request order. Each result contains `state` (`matched`, `review`, or `not_found`) and `candidates` with `tmdb_id`, `name`, and nullable `year`. |
+| `POST /api/me/import/commit` | `media_type` (`movie`), positive `tmdb_id`, `status` (`watched` or `watchlist`) | `inserted`, `skipped`, and `unavailable` (TMDB IDs that no longer exist, included in `skipped`). |
+| `POST /api/me/import/tv` | Positive show `tmdb_id`. Episode history also supplies `season_number` and `episode_number`, with optional `episode_tmdb_id` and timezone-qualified `watched_at`. | `shows_added`, `episodes_added`, and `unavailable` (zero-based row indexes). |
+
+The commit route verifies movie IDs before writing. Temporary TMDB failures leave the batch safe to retry. Existing entries keep their original status, and duplicate rows in a batch prefer `watched` for new entries. Imports save library entries with the database's normal creation time.
+
+The TV route verifies show and episode metadata before writing. New TV titles default to Watchlist for show rows and Watching for episode history. Existing statuses and episode marks are preserved. A confirmed historical play keeps its supplied watch date, and the last-watched episode uses that date with the database’s mark order as a tie-breaker.
+
+On Home, Continue Watching skips episodes that already have watched marks when it looks for the next episode to mark.
+
+## Viewing stats
+
+`GET /api/me/stats?offset=0` returns exact `titles`, `movies`, and `shows` counts for the signed-in viewer. A title counts when a movie is marked Watched, a show is marked Completed, or a show has a watched episode. A completed show with episode history counts once. `ratings` contains `{ "stars", "count" }` across the viewer’s posts and is included on the first page.
+
+`catalog` contains estimated `minutes`, genre counts, and the number of titles with each type of catalog metadata. TV estimates use TMDB’s typical episode runtime or its latest episode runtime. For a completed show the estimate covers the reported episode total and any separately marked specials. Each catalog batch covers up to 16 titles ordered by recent activity. Follow `next_offset` to add older titles. Catalog gaps can reduce runtime and genre coverage while database counts remain available.
 
 ## Profiles, posts, and feeds
 
@@ -55,9 +90,43 @@ Adding watched marks verifies the episodes with TMDB; removing marks works witho
 
 `GET /api/feed?scope=public|following` returns `items`, with `limit` (default 30, maximum 50) and `offset`, newest first. Private posts never appear in the public feed. `GET /api/titles/{media_type}/{tmdb_id}/posts` returns up to 30 visible posts. `POST` on that route verifies the title and creates a post from `rating` and optional `review`; `PATCH /api/posts/{id}` updates those fields and `DELETE /api/posts/{id}` removes it. Ratings are 0.5–5 in half-star increments and reviews are at most 2,000 characters. Posts contain title snapshots and an `author` object; a user can create one post per title.
 
+`PUT /api/posts/{id}/report` records one report per signed-in viewer and visible post and returns `204`, including on retry. An inaccessible, missing, or self-authored post returns `404`. Reports are stored for administrator review and are inaccessible through the viewer API.
+
+`GET /api/me/profile-safety` lists the signed-in viewer’s controls as `items` containing `target_id`, `kind`, `display_name`, and `handle`. `PUT /api/me/profile-safety/{target_id}/{block|mute}` enables the control and `DELETE` clears it, both returning `204`. Blocking removes follows and pending requests in both directions and hides the profiles, reviews, and inbox items between the two viewers. Unblocking lets the viewers follow again. Muting hides the other viewer’s feed posts and incoming shares while preserving follows and profile access.
+
 ## Recommendations and health
 
-`GET /api/me/recommendations?limit=12` returns `{"items":[...], "basis":"genres"|"popular"}`. The current simple rules use favorite genres and exclude watched movies and completed/dropped shows; without favorite genres, popular titles are used. This endpoint does **not** yet account for selected services. The optional search filter above is separate.
+`GET /api/me/recommendations?limit=12&streaming_only=false` returns `items` and a `basis` of `genres`, `favorites`, or `popular`. The signed-in viewer gets up to 20 movie and TV summaries. Each item includes a nullable `reason` and `reason_type`. `reason_type` can be `genre`, `favorite_title`, `favorite_person`, `high_rating`, `viewing_history`, or `watchlist`. History and watchlist matches can have a reason type with no title label. `favorites` also covers recommendations based on the viewer's ratings or library.
+
+Streaming-filtered items can include `subscription_providers`, the verified names matching the viewer’s services. Home fetches U.S. subscription names for other visible cards from `GET /api/catalog/{media_type}/{tmdb_id}/subscriptions`, which returns `{ "items": [...] }`. Availability data is provided by JustWatch via TMDB.
+
+The API process can reuse a complete recommendation result for three minutes for the same authenticated viewer, filter mode, and limit. Successful authenticated writes invalidate that viewer’s cached picks in the process handling the write. Private responses retain `Cache-Control: private, no-store` for clients and intermediaries.
+
+Viewing history can include a TV show set to Watching when the viewer marked at least two episodes watched in the past 30 days. The engine uses the latest qualifying mark to order that signal alongside watched and completed titles. A rating from the viewer takes precedence over their episode progress for the same show.
+
+The database returns only the seed rows needed for ranking. Discover checks each batch of candidate IDs against the viewer's full saved-title, favorite, and review history. A rating still excludes that title after it falls out of the 20 recent ratings used for ranking.
+
+The response derives `basis` from its returned items. A favorite, rating, or activity explanation gives `favorites`. If the explanations are all genre matches, the basis is `genres`. Results with no explanations use `popular`.
+
+When scores tie, a direct match from a viewer's title signal takes precedence over popularity. A known audience conflict can remove that match from consideration.
+
+When the same movie or show appears in multiple sources, Discover can fill in a missing poster, date, or synopsis using data already fetched for that title.
+
+Recommendations exclude all library titles, favorites, and titles the viewer has rated. The engine uses up to the 20 most recently updated ratings to look for related titles to promote or demote. A rating of two stars or below also prevents the same title from serving as a positive favorite signal, regardless of when the rating was updated. When the streaming filter is off and the personalized list is short, the engine can try a second page from up to two genre searches, followed by genres found in up to two positive title signals. Weekly trending fills any remaining slots, followed by general catalog picks when needed. Trending and general catalog entries carry a null `reason` and `reason_type`. If the catalog sources are unavailable and there are no personalized picks, the endpoint returns `503 recommendations_unavailable`. Setting `streaming_only=true` restricts picks to titles TMDB reports as available by U.S. subscription on the viewer's saved services. An account without configured services receives `422 no_streaming_services`. No eligible subscription picks yields an empty result after successful lookup. If availability cannot be checked and there are no verified results, the endpoint returns `503 recommendations_unavailable`.
+
+Discover considers one negative title per media type, preferring a recent low rating to a dropped title of the same type. It checks for eligible alternatives when demoted matches would fill otherwise open slots. The unfiltered list checks again when audience scoring leaves a candidate with a negative score. Streaming alternatives must satisfy the same subscription filter. Demoted titles stay eligible if suitable alternatives are unavailable.
+
+If a filtered response contains some verified picks, falls short of the requested limit, and has incomplete availability checks, it also includes `availability_incomplete: true`. Discover keeps those picks visible during a retry. This field is omitted for full lists and for shorter lists backed by completed availability checks.
+
+If Discover temporarily cannot read favorites or ratings, it returns `503 recommendations_unavailable` before looking up candidates. The viewer can retry once the activity data is available.
+
+When the unfiltered list is still short after the first genre searches for positive title signals, Discover can try one genre it has yet to search before falling back to trending. It gives priority to a title signal whose first genre yielded no usable picks. This search uses the existing call and time budget.
+
+The unfiltered general catalog fallback can try one additional page per media type if the earlier picks leave open slots and TMDB reports another page. A failure on the next page preserves any eligible picks already found.
+
+In streaming mode, Discover can rank verified picks using genres from the title details already fetched for the viewer's ratings and viewing history.
+
+If a known audience mismatch removes a title's only positive match, Discover prefers other eligible picks. The unfiltered list can look for alternatives within the remaining budget. The streaming verifier checks mismatched candidates only to fill open slots. A mismatched title can still fill a slot when alternatives are scarce.
 
 `GET /health` returns `{"status":"ok"}` and verifies only the API process, not database, Auth, or TMDB connectivity.
 
@@ -65,6 +134,6 @@ Adding watched marks verifies the episodes with TMDB; removing marks works witho
 
 - Review these choices with the team and update both frontend and backend together if interfaces change. The frontend still needs follow-request management and account-deletion screens.
 - Cursor pagination from the original proposal is not implemented. Feed, profile posts, saved titles, and incoming follow requests use offset pagination and return `next_offset` (or null). Offsets are simple for this MVP but concurrent inserts or deletions can shift later pages. The frontend currently exposes page navigation for search, library and feed; profile post and follow-request navigation still need UI work.
-- The original proposal's standalone genre/provider endpoints, rich `/progress` summary, direct single-post GET, follower listing, and provider-aware recommendations are not implemented. The current episode endpoint returns raw marks and the frontend computes the next episode.
+- The original proposal's standalone genre endpoint, rich `/progress` summary, and direct single-post GET are pending. The current episode endpoint returns raw marks and the frontend computes the next episode.
 - Availability lookup currently uses saved service mappings and US data only. Review mappings and test against live TMDB/JustWatch before relying on them.
 - Full hosted authentication, migrations, role permissions, deletion, failures, and cross-user behavior remain to be verified with disposable accounts. The development migration workflow applies changes on qualifying merges to main.

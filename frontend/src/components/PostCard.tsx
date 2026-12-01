@@ -1,5 +1,9 @@
+import { useEffect, useState } from "react";
 import { avatarColor, formatYear, initials, type Post } from "../data/social";
+import { cachedCatalog } from "../data/catalogCache";
+import { api } from "../data/api";
 import Poster from "./Poster";
+import reviewAvatar from "../assets/review-avatar.svg";
 
 export default function PostCard({
   post,
@@ -9,6 +13,8 @@ export default function PostCard({
   onEdit,
   onDelete,
   showProfileLink = true,
+  compact = false,
+  token,
 }: {
   post: Post;
   isOwn: boolean;
@@ -17,8 +23,68 @@ export default function PostCard({
   onEdit: (post: Post) => void;
   onDelete: (post: Post) => void;
   showProfileLink?: boolean;
+  compact?: boolean;
+  token?: string | null;
 }) {
   const year = formatYear(post.release_date);
+  const catalogPath = `/api/catalog/${post.media_type}/${post.tmdb_id}`;
+  const [catalogPoster, setCatalogPoster] = useState<{ path: string; posterPath: string } | null>(null);
+  const [reportState, setReportState] = useState<"idle" | "saving" | "sent" | "error">("idle");
+  const posterPath = post.poster_path || (catalogPoster?.path === catalogPath ? catalogPoster.posterPath : null);
+
+  useEffect(() => {
+    if (compact || post.poster_path) return;
+    let active = true;
+    cachedCatalog<{ poster_path: string | null }>(catalogPath)
+      .then(title => {
+        if (active && title.poster_path) setCatalogPoster({ path: catalogPath, posterPath: title.poster_path });
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [catalogPath, compact, post.poster_path]);
+
+  const date = new Date(post.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const rating = <span className="stars" aria-label={`${post.rating} out of 5 stars`}>
+    <span className="star-glyphs" aria-hidden="true">★★★★★<span style={{ width: `${post.rating / 5 * 100}%` }}>★★★★★</span></span>
+    <span className="rating-value">{post.rating.toFixed(1)} / 5</span>
+  </span>;
+  const review = <p className={post.review ? "review-text" : "muted review-text"}>{post.review || "No written review."}</p>;
+  const canReport = Boolean(token) && !isOwn;
+  async function report() {
+    if (!token || !canReport || reportState === "saving" || reportState === "sent") return;
+    setReportState("saving");
+    try {
+      await api(`/api/posts/${post.id}/report`, token, { method: "PUT" });
+      setReportState("sent");
+    } catch {
+      setReportState("error");
+    }
+  }
+  const reportAction = canReport && <div className="post-report">
+    <button type="button" className="text-button" aria-disabled={reportState === "saving" || reportState === "sent"}
+      onClick={() => void report()}>
+      {reportState === "sent" ? "Report sent" : reportState === "saving" ? "Sending report…"
+        : reportState === "error" ? "Retry report" : "Report post"}
+    </button>
+    <span className="sr-only" role="status">{reportState === "sent" ? "Report sent" : ""}</span>
+    {reportState === "error" && <span className="form-error" role="alert">Couldn’t send the report. Please try again.</span>}
+  </div>;
+
+  if (compact) return (
+    <article className="compact-review" aria-label={`${post.author.display_name} on ${post.title_name}`}>
+      <img src={reviewAvatar} width="36" height="36" alt="" />
+      <div>
+        <div className="compact-review-meta">
+          <button onClick={() => onOpenProfile(post.author.id)}>{post.author.display_name}</button>
+          <time dateTime={post.created_at}>{date}</time>
+        </div>
+        {rating}
+        {review}
+        {reportAction}
+      </div>
+    </article>
+  );
+
   return (
     <article className="post-card" aria-label={`${post.author.display_name} on ${post.title_name}`}>
       <div className="post-author">
@@ -30,7 +96,7 @@ export default function PostCard({
           </span>
         </button>
         <time dateTime={post.created_at}>
-          {new Date(post.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+          {date}
         </time>
       </div>
       <div className="post-content">
@@ -39,7 +105,7 @@ export default function PostCard({
           aria-label={`Open ${post.title_name} details`}
           onClick={() => onOpenTitle(post.media_type, post.tmdb_id)}
         >
-          <Poster name={post.title_name} posterPath={post.poster_path} size="w185" />
+          <Poster name={post.title_name} posterPath={posterPath} size="w185" />
         </button>
         <div className="post-review">
           <span className="eyebrow">
@@ -49,28 +115,27 @@ export default function PostCard({
           <button className="title-link" onClick={() => onOpenTitle(post.media_type, post.tmdb_id)}>
             {post.title_name} <span>↗</span>
           </button>
-          <span className="stars" aria-label={`${post.rating} out of 5 stars`}>
-            <span className="star-glyphs" aria-hidden="true">★★★★★<span style={{ width: `${post.rating / 5 * 100}%` }}>★★★★★</span></span>
-            <span className="rating-value">{post.rating.toFixed(1)} / 5</span>
-          </span>
-          {post.review ? (
-            <p className="review-text">{post.review}</p>
-          ) : (
-            <p className="muted review-text">No written review.</p>
-          )}
+          {rating}
+          {review}
         </div>
       </div>
-      {(isOwn || showProfileLink) && <div className="post-footer">
+      {(isOwn || showProfileLink || canReport) && <div className="post-footer">
         {isOwn ? (
-          <div>
-            <button onClick={() => onEdit(post)}>Edit post</button>
+          <details className="review-actions">
+            <summary>Review actions</summary>
+            <button onClick={event => {
+              const menu = event.currentTarget.closest("details");
+              if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
+              onEdit(post);
+            }}>Edit post</button>
             <button onClick={() => onDelete(post)}>Delete</button>
-          </div>
-        ) : (
+          </details>
+        ) : showProfileLink && (
           <button onClick={() => onOpenProfile(post.author.id)}>
             View profile <span>→</span>
           </button>
         )}
+        {reportAction}
       </div>}
     </article>
   );

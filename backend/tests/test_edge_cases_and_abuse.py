@@ -39,6 +39,9 @@ def _headers(user_id: str) -> dict[str, str]:
 
 
 class _EdgeLibraryStore:
+    def excluded_candidates(self, user_id, keys):
+        return {(r['media_type'], r['tmdb_id']) for r in self.list(user_id, None, None)} & keys
+
     def __init__(self) -> None:
         self.rows: dict = {}
         self.progress: dict = {}
@@ -53,6 +56,9 @@ class _EdgeLibraryStore:
             and (status is None or row["status"] == status)
         ]
         return rows[offset : offset + limit] if limit is not None else rows[offset:]
+
+    def recommendation_titles(self, user_id):
+        return self.list(user_id, None, None)
 
     def create(self, user_id, media_type, tmdb_id, status):
         if any(
@@ -183,7 +189,7 @@ class EdgeCasesAndAbuseTest(unittest.TestCase):
         app.dependency_overrides[library_store] = lambda: self.library
         app.dependency_overrides[social_store] = lambda: self.social
         app.dependency_overrides[preference_store] = lambda: self.preferences
-        self.client = TestClient(app)
+        self.client = TestClient(app, client=(self.id(), 50000))
 
     def tearDown(self) -> None:
         app.dependency_overrides.clear()
@@ -274,7 +280,7 @@ class EdgeCasesAndAbuseTest(unittest.TestCase):
     def test_partial_tmdb_failure_still_returns_recommendations(self) -> None:
         headers = _headers(self.user_a)
 
-        def flaky_tmdb(path, params=None):
+        def flaky_tmdb(path, params=None, **_):
             if path == "/discover/movie":
                 raise APIError(503, "catalog_rate_limited", "busy")
             return {

@@ -1,0 +1,140 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchShareFriends, sendTitleShare, titleShareUrl, type ShareFriend } from "../data/titleShares";
+import type { TitleSummary } from "../data/social";
+import Modal from "./Modal";
+import "./TitleShares.css";
+
+export default function ShareTitle({ title, token }: { title: TitleSummary; token: string | null }) {
+  const [sendOpen, setSendOpen] = useState(false);
+  const [manualCopy, setManualCopy] = useState(false);
+  const [message, setMessage] = useState("");
+  const url = titleShareUrl(title.media_type, title.id);
+  const data = { title: title.name, text: `Check out ${title.name} on OdinStream.`, url };
+  const canShare = typeof navigator.share === "function" && (navigator.canShare?.(data) ?? true);
+
+  async function share() {
+    setMessage("");
+    try {
+      await navigator.share(data);
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setMessage("Couldn’t open sharing. You can copy the link instead.");
+      }
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setManualCopy(false);
+      setMessage("Link copied.");
+    } catch {
+      setManualCopy(true);
+      setMessage("Select and copy the title link.");
+    }
+  }
+
+  return <div className="title-share-actions">
+    <div className="share-buttons">
+      {canShare && <button className="secondary" onClick={() => void share()}>Share</button>}
+      <button className="secondary" onClick={() => void copy()}>Copy link</button>
+      {token && <button className="secondary" onClick={() => { setMessage(""); setSendOpen(true); }}>Send to a friend</button>}
+    </div>
+    {manualCopy && <input type="url" aria-label="Public title link" readOnly value={url} onFocus={event => event.target.select()} />}
+    {message && <p role="status">{message}</p>}
+    {token && sendOpen && <SendToFriend token={token} title={title} onClose={() => setSendOpen(false)}
+      onSent={result => { setSendOpen(false); setMessage(result); }} />}
+  </div>;
+}
+
+const MAX_RECIPIENTS = 10;
+
+function SendToFriend({ token, title, onClose, onSent }: {
+  token: string; title: TitleSummary; onClose: () => void; onSent: (message: string) => void;
+}) {
+  const [friends, setFriends] = useState<ShareFriend[]>([]);
+  const [offset, setOffset] = useState<number | null>(0);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [sendError, setSendError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  const controller = useRef<AbortController | null>(null);
+
+  const load = useCallback(async (next: number, signal: AbortSignal) => {
+    try {
+      const page = await fetchShareFriends(token, next, signal);
+      if (signal.aborted) return;
+      setFriends(previous => next === 0 ? page.items : [...previous, ...page.items.filter(item =>
+        !previous.some(friend => friend.user_id === item.user_id))]);
+      setOffset(page.next_offset);
+      setLoaded(true);
+      setLoadError("");
+    } catch (error) {
+      if (!signal.aborted) setLoadError(error instanceof Error ? error.message : "Couldn’t load your friends.");
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    const request = new AbortController();
+    controller.current = request;
+    queueMicrotask(() => { if (!request.signal.aborted) void load(0, request.signal); });
+    return () => request.abort();
+  }, [load]);
+
+  async function send() {
+    if (sending || !selected.length) return;
+    setSending(true);
+    setSendError("");
+    try {
+      const result = await sendTitleShare(token, title.media_type, title.id, selected, note);
+      const sent = result.sent ? `Sent to ${result.sent} ${result.sent === 1 ? "friend" : "friends"}.` : "";
+      const repeated = result.already_sent ? `Already sent to ${result.already_sent} ${result.already_sent === 1 ? "friend" : "friends"}.` : "";
+      onSent([sent, repeated].filter(Boolean).join(" "));
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : "Couldn’t send this title.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return <Modal className="send-title-dialog" label="Send to a friend" onClose={onClose} closeDisabled={sending}>
+    <h2>Send to a friend</h2>
+    <p>{title.name}</p>
+    {loaded && !friends.length && <p>You can share titles with people you mutually follow.</p>}
+    {loading && <p role="status">Loading friends…</p>}
+    {loadError && <p className="form-error" role="alert">{loadError}</p>}
+    <form className="share-friends-form" onSubmit={event => { event.preventDefault(); void send(); }}>
+      {friends.length > 0 && <fieldset disabled={sending}>
+        <legend>Choose up to {MAX_RECIPIENTS} friends</legend>
+        <div className="share-friend-options">{friends.map(friend => {
+          const checked = selected.includes(friend.user_id);
+          return <label key={friend.user_id}>
+            <input type="checkbox" checked={checked} disabled={!checked && selected.length >= MAX_RECIPIENTS}
+              onChange={() => setSelected(previous => checked ? previous.filter(id => id !== friend.user_id) : [...previous, friend.user_id])} />
+            <span>{friend.display_name} <small className="muted">@{friend.handle}</small></span>
+          </label>;
+        })}</div>
+      </fieldset>}
+      {(loadError || (loaded && offset !== null)) && <button type="button" className="secondary" disabled={loading || sending}
+        onClick={() => {
+          if (!controller.current || offset === null) return;
+          setLoading(true);
+          setLoadError("");
+          void load(offset, controller.current.signal);
+        }}>
+        {loadError ? "Retry" : "More friends"}
+      </button>}
+      {friends.length > 0 && <>
+        <label className="share-note">Note (optional)<textarea maxLength={280} rows={3} value={note}
+          onChange={event => setNote(event.target.value)} disabled={sending} /></label>
+        <button className="primary" disabled={sending || !selected.length} type="submit">{sending ? "Sending…" : "Send"}</button>
+      </>}
+      {sendError && <p className="form-error" role="alert">{sendError}</p>}
+    </form>
+  </Modal>;
+}

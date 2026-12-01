@@ -4,7 +4,7 @@ import os
 import unittest
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 from pathlib import Path
 
 BASE_URL = "https://api.themoviedb.org/3"
@@ -24,6 +24,11 @@ def read_token():
 TOKEN = read_token()
 
 
+class NoRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def get(path, params=None):
     url = BASE_URL + path
     if params:
@@ -31,7 +36,7 @@ def get(path, params=None):
     request = Request(url, headers={"Authorization": "Bearer " + TOKEN, "Accept": "application/json"})
     print(f"\nLooking for: GET {path}" + (f" with {params}" if params else ""), flush=True)
     try:
-        with urlopen(request, timeout=15) as response:
+        with build_opener(NoRedirects()).open(request, timeout=15) as response:
             data = json.load(response)
             if path.startswith("/search/"):
                 summary = {"total_results": data.get("total_results"), "first_results": [

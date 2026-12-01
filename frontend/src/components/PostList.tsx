@@ -11,7 +11,7 @@ export default function PostList({
   onOpenProfile,
   onOpenTitle,
   onEdit,
-  onChanged,
+  onDeleted,
   showProfileLink = true,
 }: {
   token: string;
@@ -21,7 +21,7 @@ export default function PostList({
   onOpenProfile: (id: string) => void;
   onOpenTitle: (mediaType: Post["media_type"], tmdbId: number) => void;
   onEdit: (post: Post) => void;
-  onChanged: () => void;
+  onDeleted: () => void;
   showProfileLink?: boolean;
 }) {
   const [deleting, setDeleting] = useState<Post | null>(null);
@@ -35,7 +35,7 @@ export default function PostList({
     try {
       await removePost(token, deleting.id);
       setDeleting(null);
-      onChanged();
+      onDeleted();
     } catch (err) {
       setError(err instanceof Error ? err.message : "The post could not be deleted.");
     } finally {
@@ -52,6 +52,7 @@ export default function PostList({
           <PostCard
             key={post.id}
             post={post}
+            token={token}
             isOwn={post.author.id === viewerId}
             showProfileLink={showProfileLink}
             onOpenProfile={onOpenProfile}

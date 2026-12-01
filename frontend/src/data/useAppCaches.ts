@@ -1,0 +1,37 @@
+import { useMemo, useState } from "react";
+import { createLibraryCache } from "./libraryCache";
+import { createPageCache } from "./pageCache";
+import { createPreferencesCache } from "./preferencesCache";
+import { createRecommendationCaches, fetchFeed, fetchMyProfile, fetchProfilePosts } from "./social";
+
+export function useAppCaches(token: string | null, viewerId: string, feed: "following" | "public") {
+  const [socialVersion, setSocialVersion] = useState(0);
+  const [libraryVersion, setLibraryVersion] = useState(0);
+  const [favoriteVersion, setFavoriteVersion] = useState(0);
+  const [recommendationVersion, setRecommendationVersion] = useState(0);
+  const [progressVersion, setProgressVersion] = useState(0);
+
+  const library = useMemo(() => createLibraryCache(token), [token]);
+  const preferences = useMemo(() => token ? createPreferencesCache(token) : undefined, [token]);
+  const activityKey = useMemo(() => ({ token, feed, socialVersion }), [token, feed, socialVersion]);
+  const activity = useMemo(() => createPageCache(() => fetchFeed(activityKey.token!, activityKey.feed)), [activityKey]);
+  const profileKey = useMemo(() => ({ token, viewerId, socialVersion }), [token, viewerId, socialVersion]);
+  const profile = useMemo(() => ({
+    summary: createPageCache(() => fetchMyProfile(profileKey.token!)),
+    posts: createPageCache(() => fetchProfilePosts(profileKey.token!, profileKey.viewerId)),
+  }), [profileKey]);
+  const picksVersion = libraryVersion + favoriteVersion + recommendationVersion;
+  const picksKey = useMemo(() => ({ token, picksVersion }), [token, picksVersion]);
+  const recommendations = useMemo(() => picksKey.token ? createRecommendationCaches(picksKey.token) : undefined, [picksKey]);
+
+  const refreshSocial = () => setSocialVersion(value => value + 1);
+  const refreshPicks = () => setRecommendationVersion(value => value + 1);
+  return {
+    library, preferences, activity, profile, recommendations, socialVersion, libraryVersion, favoriteVersion, progressVersion,
+    refreshSocial, refreshPicks,
+    refreshReviews: () => { refreshSocial(); refreshPicks(); },
+    refreshProgress: () => { setProgressVersion(value => value + 1); refreshPicks(); },
+    refreshFavorites: () => setFavoriteVersion(value => value + 1),
+    refreshLibrary: () => { library.invalidate(); setLibraryVersion(value => value + 1); },
+  };
+}

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 import re
+from io import BytesIO
 from typing import Literal
 from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, Query, Response
+from PIL import Image
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -22,11 +25,14 @@ from app.settings import Settings, get_settings
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["social"])
 MediaType = Literal["movie", "tv"]
+SafetyAction = Literal["block", "mute"]
 HANDLE = re.compile(r"^[A-Za-z0-9_.]{3,30}$")
 POST_COLUMNS = """post.id, post.media_type, post.tmdb_id, post.title_name, post.poster_path,
     post.release_date, post.rating, post.review, post.created_at, post.updated_at,
     author.user_id as author_id, author.display_name as author_name, author.handle as author_handle"""
+# Read optional picture metadata while the backend and database deploy separately.
 PROFILE_COLUMNS = """profile.user_id, profile.display_name, profile.handle,
+    (to_jsonb(profile)->>'picture_jpeg') is not null as has_picture,
     case when profile.visibility = 'private' and profile.user_id <> nullif(current_setting('app.user_id', true), '')::uuid
       and not exists(select 1 from public.follows f where f.follower_id = nullif(current_setting('app.user_id', true), '')::uuid and f.followee_id = profile.user_id and f.status = 'following')
       then '' else profile.bio end as bio, profile.visibility,
@@ -61,6 +67,10 @@ class ProfileInput(BaseModel):
     bio: str = Field(default="", max_length=280)
 
 
+class ProfilePictureInput(BaseModel):
+    jpeg: str = Field(max_length=60000)
+
+
 def shape_post(row: dict) -> dict:
     return {
         "id": str(row["id"]),
@@ -87,6 +97,7 @@ def shape_profile(row: dict) -> dict:
         "display_name": row["display_name"],
         "handle": row["handle"],
         "bio": row["bio"],
+        "has_picture": row.get("has_picture", False),
         "post_count": row["post_count"] if row["can_view_posts"] else 0,
         "follower_count": row["follower_count"] if row["can_view_posts"] else 0,
         "following_count": row["following_count"] if row["can_view_posts"] else 0,
@@ -101,10 +112,12 @@ class PostgresSocialStore:
     def __init__(self, database_url: str) -> None:
         self.database_url = database_url
 
-    def _run(self, user_id: str, query: str, params: tuple, *, many: bool = False,
+    def _run(self, user_id: str, query: str, params: tuple, *, many: bool = False, hide_muted_posts: bool = False,
              conflict: tuple[int, str, str] | None = None):
         try:
             with user_connection(self.database_url, user_id, row_factory=dict_row) as conn:
+                if hide_muted_posts:
+                    conn.execute("select set_config('app.hide_muted_posts', 'true', true)")
                 cursor = conn.execute(query, params)
                 return cursor.fetchall() if many else cursor.fetchone()
         except psycopg.errors.UniqueViolation as exc:
@@ -123,18 +136,34 @@ class PostgresSocialStore:
                or (%s = 'following' and (post.user_id = %s
                  or post.user_id in (select f.followee_id from public.follows f where f.follower_id = %s and f.status = 'following')))
             order by post.created_at desc, post.id desc
-            limit %s offset %s""", (scope, scope, user_id, user_id, limit, offset), many=True)
+            limit %s offset %s""", (scope, scope, user_id, user_id, limit, offset), many=True, hide_muted_posts=True)
         return [shape_post(row) for row in rows]
 
-    def posts_for_title(self, user_id: str, media_type: str, tmdb_id: int, limit: int) -> list[dict]:
+    def posts_for_title(self, user_id: str, media_type: str, tmdb_id: int, limit: int) -> dict:
         rows = self._run(user_id, f"""
-            select {POST_COLUMNS}
-            from public.posts post
-            join public.profiles author on author.user_id = post.user_id
-            where post.media_type = %s and post.tmdb_id = %s
-            order by post.created_at desc, post.id desc
-            limit %s""", (media_type, tmdb_id, limit), many=True)
-        return [shape_post(row) for row in rows]
+            with title_posts as (
+                select {POST_COLUMNS},
+                    exists(select 1 from public.follows f
+                        where f.follower_id = %s and f.followee_id = post.user_id
+                            and f.status = 'following') as viewer_follows
+                from public.posts post
+                join public.profiles author on author.user_id = post.user_id
+                where post.media_type = %s and post.tmdb_id = %s
+            )
+            select title_posts.*,
+                count(*) filter (where viewer_follows) over () as following_count,
+                avg(rating) filter (where viewer_follows) over () as following_average
+            from title_posts
+            order by (author_id = %s) desc, viewer_follows desc, created_at desc, id desc
+            limit %s""", (user_id, media_type, tmdb_id, user_id, limit), many=True)
+        average = rows[0]["following_average"] if rows else None
+        return {
+            "items": [{**shape_post(row), "viewer_follows": row["viewer_follows"]} for row in rows],
+            "following": {
+                "count": rows[0]["following_count"] if rows else 0,
+                "average": float(average) if average is not None else None,
+            },
+        }
 
     def posts_by_author(self, user_id: str, profile_id: str, limit: int, offset: int) -> list[dict]:
         rows = self._run(user_id, f"""
@@ -145,6 +174,25 @@ class PostgresSocialStore:
             order by post.created_at desc, post.id desc
             limit %s offset %s""", (profile_id, limit, offset), many=True)
         return [shape_post(row) for row in rows]
+
+    def own_ratings(self, user_id: str, limit: int) -> list[dict]:
+        return self._run(user_id, """
+            select media_type, tmdb_id, title_name, rating from public.posts
+            where user_id = %s order by updated_at desc, id desc limit %s
+        """, (user_id, limit), many=True)
+
+    def report(self, user_id: str, post_id: UUID) -> None:
+        row = self._run(user_id, """
+            with visible as (
+                select id from public.posts where id = %s and user_id <> %s
+            ), reported as (
+                insert into public.post_reports (post_id, reporter_id)
+                select id, %s::uuid from visible on conflict do nothing
+            )
+            select id from visible
+        """, (post_id, user_id, user_id))
+        if row is None:
+            raise APIError(404, "post_not_found", "Post not found.")
 
     def create(self, user_id: str, media_type: str, tmdb_id: int, title: dict,
                rating: float, review: str | None) -> dict:
@@ -193,12 +241,24 @@ class PostgresSocialStore:
             raise APIError(404, "profile_not_found", "Profile not found.")
         return shape_profile(row)
 
+    def profile_picture(self, viewer_id: str, profile_id: str) -> bytes | None:
+        row = self._run(viewer_id, "select picture_jpeg from public.profiles where user_id = %s", (profile_id,))
+        return row["picture_jpeg"] if row else None
+
+    def update_profile_picture(self, user_id: str, picture: bytes) -> None:
+        row = self._run(user_id, "update public.profiles set picture_jpeg = %s where user_id = %s returning user_id",
+                        (picture, user_id))
+        if not row:
+            raise APIError(404, "profile_not_found", "Profile not found.")
+
     def profiles(self, viewer_id: str, limit: int) -> list[dict]:
         rows = self._run(viewer_id, f"""
             select {PROFILE_COLUMNS}
             from public.profiles profile
             where profile.user_id <> %s
-            order by follower_count desc, profile.created_at asc
+            order by case when profile.visibility = 'public' then
+              (select count(*) from public.follows f where f.followee_id = profile.user_id and f.status = 'following')
+              else 0 end desc, profile.created_at asc, profile.user_id
             limit %s""", (viewer_id, viewer_id, limit), many=True)
         return [shape_profile(row) for row in rows]
 
@@ -216,6 +276,34 @@ class PostgresSocialStore:
         if row is None:
             raise APIError(404, "profile_not_found", "Profile not found.")
         return shape_profile(row)
+
+    def connections(self, user_id: str, profile_id: str, direction: Literal["followers", "following"],
+                    limit: int, offset: int) -> list[dict]:
+        target_column, account_column = (
+            ("followee_id", "follower_id") if direction == "followers" else ("follower_id", "followee_id")
+        )
+        rows = self._run(user_id, f"""
+            select target.visibility = 'public' or target.user_id = %s as allowed,
+                   account.user_id::text as user_id, account.display_name, account.handle
+            from public.profiles target
+            left join lateral (
+                select p.user_id, p.display_name, p.handle, f.created_at
+                from public.follows f
+                join public.profiles p on p.user_id = f.{account_column}
+                where f.{target_column} = target.user_id and f.status = 'following'
+                  and (target.visibility = 'public' or target.user_id = %s)
+                order by f.created_at desc, p.user_id
+                limit %s offset %s
+            ) account on true
+            where target.user_id = %s
+            order by account.created_at desc, account.user_id""",
+            (user_id, user_id, limit, offset, profile_id), many=True)
+        if not rows:
+            raise APIError(404, "profile_not_found", "Profile not found.")
+        if not rows[0]["allowed"]:
+            raise APIError(403, "profile_private", "This profile is private.")
+        return [{"user_id": row["user_id"], "display_name": row["display_name"], "handle": row["handle"]}
+                for row in rows if row["user_id"] is not None]
 
     def follow(self, user_id: str, profile_id: str) -> None:
         # Atomically verify profile existence and visibility in one statement to avoid TOCTOU races.
@@ -240,6 +328,27 @@ class PostgresSocialStore:
     def unfollow(self, user_id: str, profile_id: str) -> None:
         self._run(user_id, "delete from public.follows where follower_id = %s and followee_id = %s returning follower_id",
                   (user_id, profile_id))
+
+    def safety_list(self, user_id: str) -> list[dict]:
+        return self._run(user_id, "select * from public.viewer_safety_list()", (), many=True)
+
+    def set_safety(self, user_id: str, target_id: UUID, kind: SafetyAction) -> None:
+        row = self._run(user_id, """
+            with target as (select user_id from public.profiles where user_id = %s), saved as (
+                insert into public.profile_safety (viewer_id, target_id, kind)
+                select %s::uuid, user_id, %s from target on conflict do nothing
+            )
+            select user_id from target
+            union all select target_id from public.profile_safety where viewer_id = %s and target_id = %s and kind = %s
+            limit 1
+        """, (target_id, user_id, kind, user_id, target_id, kind))
+        if row is None:
+            raise APIError(404, "profile_not_found", "Profile not found.")
+
+    def remove_safety(self, user_id: str, target_id: UUID, kind: SafetyAction) -> None:
+        self._run(user_id, """delete from public.profile_safety
+            where viewer_id = %s and target_id = %s and kind = %s returning target_id
+        """, (user_id, target_id, kind))
 
     def set_visibility(self, user_id: str, visibility: str) -> dict:
         self._run(user_id, "update public.profiles set visibility = %s where user_id = %s returning user_id",
@@ -288,6 +397,28 @@ def read_feed(scope: Literal["public", "following"] = Query(default="public"),
     return {"items": rows[:limit], "next_offset": offset + limit if len(rows) > limit else None}
 
 
+@router.get("/me/profile-safety")
+def read_safety(user: AuthenticatedUser = Depends(current_user),
+                store: PostgresSocialStore = Depends(social_store)) -> dict:
+    return {"items": store.safety_list(user.id)}
+
+
+@router.put("/me/profile-safety/{target_id}/{kind}", status_code=204)
+def add_safety(target_id: UUID, kind: SafetyAction, user: AuthenticatedUser = Depends(current_user),
+               store: PostgresSocialStore = Depends(social_store)) -> Response:
+    if str(target_id) == user.id:
+        raise APIError(422, "invalid_profile_safety_target", "Choose another profile.")
+    store.set_safety(user.id, target_id, kind)
+    return Response(status_code=204)
+
+
+@router.delete("/me/profile-safety/{target_id}/{kind}", status_code=204)
+def delete_safety(target_id: UUID, kind: SafetyAction, user: AuthenticatedUser = Depends(current_user),
+                  store: PostgresSocialStore = Depends(social_store)) -> Response:
+    store.remove_safety(user.id, target_id, kind)
+    return Response(status_code=204)
+
+
 @router.get("/profiles")
 def read_profiles(limit: int = Query(default=5, ge=1, le=20),
                   user: AuthenticatedUser = Depends(current_user),
@@ -301,6 +432,37 @@ def read_profile(profile_id: UUID, user: AuthenticatedUser = Depends(current_use
     return store.profile(user.id, str(profile_id))
 
 
+@router.get("/profiles/{profile_id}/picture")
+def read_profile_picture(profile_id: UUID, user: AuthenticatedUser = Depends(current_user),
+                         store: PostgresSocialStore = Depends(social_store)):
+    picture = store.profile_picture(user.id, str(profile_id))
+    if not picture:
+        raise APIError(404, "picture_not_found", "Profile picture not found.")
+    return {"jpeg": base64.b64encode(picture).decode("ascii")}
+
+
+@router.put("/me/profile/picture", status_code=204)
+def upload_profile_picture(body: ProfilePictureInput, user: AuthenticatedUser = Depends(current_user),
+                           store: PostgresSocialStore = Depends(social_store)):
+    try:
+        uploaded = base64.b64decode(body.jpeg, validate=True)
+        with Image.open(BytesIO(uploaded), formats=("JPEG",)) as source:
+            if not 1 <= source.width == source.height <= 192:
+                raise ValueError("Expected a square JPEG up to 192 pixels.")
+            with Image.new("RGB", source.size) as clean:
+                # Copy pixels only. Never carry over metadata or trailing bytes.
+                clean.paste(source)
+                output = BytesIO()
+                clean.save(output, format="JPEG", quality=85)
+        picture = output.getvalue()
+    except (ValueError, OSError, Image.DecompressionBombError) as exc:
+        raise APIError(422, "invalid_picture", "Choose a valid profile picture.") from exc
+    if len(picture) > 45000:
+        raise APIError(422, "invalid_picture", "Choose a smaller profile picture.")
+    store.update_profile_picture(user.id, picture)
+    return Response(status_code=204)
+
+
 @router.get("/profiles/{profile_id}/posts")
 def read_profile_posts(profile_id: UUID, limit: int = Query(default=30, ge=1, le=50),
                        offset: int = Query(default=0, ge=0),
@@ -310,6 +472,15 @@ def read_profile_posts(profile_id: UUID, limit: int = Query(default=30, ge=1, le
     if profile.get("visibility") == "private" and str(profile_id) != user.id and not profile["viewer_follows"]:
         raise APIError(403, "profile_private", "This profile is private.")
     rows = store.posts_by_author(user.id, str(profile_id), limit + 1, offset)
+    return {"items": rows[:limit], "next_offset": offset + limit if len(rows) > limit else None}
+
+
+@router.get("/profiles/{profile_id}/connections/{direction}")
+def read_profile_connections(profile_id: UUID, direction: Literal["followers", "following"],
+                             limit: int = Query(default=30, ge=1, le=50), offset: int = Query(default=0, ge=0),
+                             user: AuthenticatedUser = Depends(current_user),
+                             store: PostgresSocialStore = Depends(social_store)) -> dict:
+    rows = store.connections(user.id, str(profile_id), direction, limit + 1, offset)
     return {"items": rows[:limit], "next_offset": offset + limit if len(rows) > limit else None}
 
 
@@ -394,7 +565,7 @@ def read_title_posts(media_type: MediaType, tmdb_id: int,
                      store: PostgresSocialStore = Depends(social_store)) -> dict:
     if tmdb_id <= 0:
         raise APIError(422, "invalid_title", "Title IDs must be positive.")
-    return {"items": store.posts_for_title(user.id, media_type, tmdb_id, 30)}
+    return store.posts_for_title(user.id, media_type, tmdb_id, 30)
 
 
 @router.post("/titles/{media_type}/{tmdb_id}/posts", status_code=201)
@@ -427,6 +598,13 @@ def update_post(post_id: UUID, body: PostInput, user: AuthenticatedUser = Depend
                 store: PostgresSocialStore = Depends(social_store)) -> dict:
     review = body.review.strip() if body.review else None
     return store.update(user.id, post_id, body.rating, review or None)
+
+
+@router.put("/posts/{post_id}/report", status_code=204)
+def report_post(post_id: UUID, user: AuthenticatedUser = Depends(current_user),
+                store: PostgresSocialStore = Depends(social_store)) -> Response:
+    store.report(user.id, post_id)
+    return Response(status_code=204)
 
 
 @router.delete("/posts/{post_id}", status_code=204)

@@ -28,22 +28,28 @@ npm run preview
 
 The build runs TypeScript checking and writes production assets to `dist/`. Both `dist/` and `node_modules/` are ignored by Git.
 
+`npm test` includes axe checks for navigation, onboarding, and dialogs, plus keyboard checks for dialog focus and cancellation. Run axe in a browser for rendered color contrast. [axe-core browser support](https://github.com/dequelabs/axe-core#supported-browsers)
+
+## Install on a phone
+
+Open the deployed HTTPS site in your phone’s browser. In Chrome, use **Install app** from the browser menu when offered. In Safari on iPhone, open **Share** and choose **Add to Home Screen**. The standalone app opens to Home, and shared links can still open a specific title. [Installing a web app](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable#installation_from_the_web)
+
 ## Structure
 
 - `src/main.tsx`: React entry point.
-- `src/App.tsx`: feed and profile views with local demo state.
+- `src/App.tsx`: app navigation and authenticated views.
 - `src/components/`: post composer, title artwork, and accessible dialogs.
-- `src/data/`: typed mock fixtures and local storage validation.
+- `src/data/`: typed API access, authentication, navigation, and in-memory page caches.
 - `src/index.css`: global styles and focus treatment.
-- `src/App.css`: application styles.
+- `src/DesignSystem.css`: shared application styles.
 - `public/`: static assets.
 
-## Social prototype
+## Profiles and reviews
 
-The frontend includes Following/Public feeds, public profiles, follow/unfollow controls, and a post composer with title search, 1–5 star ratings, and optional reviews. Users can edit or delete their own demo posts. My Profile also saves country and streaming-service preferences.
-
-All users, reviews, and catalog entries are fixtures. Demo state persists in localStorage under `odinstream-social-demo-v1`; **Reset demo** restores the fixtures. When storage is unavailable, the app works for the session and reports that in the footer. Original CSS poster concepts require no external image service.
-
-Discover, My Library, and Account preferences use FastAPI and Supabase Auth when configured. The social prototype remains separate: its accounts, posts, and preferences are fixtures with local-only state, not authenticated social data. Actual social authorization must be enforced by FastAPI when integrated. Recommendations remain future work.
+The frontend uses FastAPI and Supabase Auth for accounts, profiles, following, feeds, and reviews. The post composer supports ratings from 0.5 to 5 stars in half-star increments, with an optional written review. Viewers can edit or delete their own posts. Profile Tastes saves genre and streaming-service preferences for recommendations, and watch availability covers the United States.
 
 Navigation is encoded in the URL hash. Refresh and browser Back/Forward retain the selected feed or profile and Following/Public tab.
+
+## Import a library
+
+Open **Profile → Settings → Import library**. Choose Letterboxd and upload its export ZIP or the `watched.csv` and `watchlist.csv` files, or choose Trakt and upload a History CSV, Watchlist CSV, or both. Movie plays become Watched, and movie watchlist rows become Watchlist. Trakt TV rows need the show's `tmdb_id`, and an episode row also needs `season_number` and `episode_number`. The importer verifies TV rows against TMDB, preserves existing entries, and reports unavailable rows. [Trakt History CSV export](https://forums.trakt.tv/t/only-as-json/52597/2)

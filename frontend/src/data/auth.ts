@@ -10,4 +10,4 @@ export const authCallbackError = fragment.has("error_description") || query.has(
   ? "This sign-in, confirmation, or recovery link is invalid or has expired. Request a new link."
   : null;
 
-export const supabase = url && key ? createClient(url, key) : null;
+export const supabase = url && key ? createClient(url, key, { auth: { flowType: "pkce" } }) : null;

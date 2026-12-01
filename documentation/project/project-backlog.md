@@ -28,7 +28,7 @@ Still open: real email delivery, TMDB response caching, a responsive/accessibili
 - [ ] Confirm whether the MVP supports private accounts and define post and feed visibility accordingly.
 - [ ] Define “last watched” when episodes are marked out of order, and what to show when there is no next episode.
 - [ ] Define season unmarking and behavior for missing or changed episode metadata.
-- [ ] Confirm the rating scale and whether half-stars are supported.
+- [x] Use 0.5–5 stars in half-star increments in the composer and API.
 - [ ] Agree on recommendation inputs, scoring, weighting, and fallback behavior.
 - [ ] Confirm initial owners and reviewers, including who implements the backend portions of each feature.
 - [ ] Agree on Kanban columns, work-in-progress limits, review cadence, and how blocked work is handled.
@@ -247,3 +247,7 @@ Still open: real email delivery, TMDB response caching, a responsive/accessibili
 ## Deferred / optional after MVP
 
 These are not initial MVP commitments: spoiler controls, viewing statistics, upcoming-episode calendars, release reminders, and viewing-history import/export. Private-account functionality is a decision still to be made, not an approved deferred feature.
+
+## Discover follow-up
+
+- Add an optional family-friendly filter to Discover. Define which ratings qualify and how the filter handles unrated titles before implementation.

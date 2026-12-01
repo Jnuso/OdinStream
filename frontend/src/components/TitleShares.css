@@ -1,0 +1,111 @@
+.title-share-actions, .sent-to-you, .share-inbox, .share-friends-form {
+  display: grid;
+  gap: .75rem;
+}
+
+.share-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
+.send-title-dialog {
+  max-width: 29rem;
+}
+
+.title-share-actions { margin-top: .75rem; }
+
+.share-friends-form fieldset {
+  min-inline-size: 0;
+  padding: .75rem;
+}
+
+.share-friend-options {
+  display: grid;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
+.share-friend-options label {
+  display: flex;
+  gap: .65rem;
+  align-items: center;
+  padding: .5rem .25rem;
+}
+
+.share-note {
+  display: grid;
+  gap: .35rem;
+}
+
+.title-share-list {
+  display: grid;
+  gap: .65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.title-share-list.title-share-row {
+  grid-auto-flow: column;
+  grid-auto-columns: min(100%, 24rem);
+  overflow-x: auto;
+  padding-block: .25rem .75rem;
+}
+
+.title-share-card {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+  gap: .9rem;
+  align-items: start;
+  padding: .9rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--surface);
+}
+
+.title-share-card > :first-child {
+  width: 100%;
+  border-radius: .25rem;
+}
+
+.title-share-copy {
+  display: grid;
+  gap: .4rem;
+  overflow-wrap: anywhere;
+}
+
+.title-share-copy h3, .title-share-copy p, .title-share-actions p {
+  margin: 0;
+}
+
+.title-share-note {
+  white-space: pre-wrap;
+}
+
+.unseen-share-badge {
+  display: inline-grid;
+  min-width: 1.25rem;
+  min-height: 1.25rem;
+  place-items: center;
+  padding-inline: .25rem;
+  border: 1px solid currentColor;
+  border-radius: 1rem;
+  font-size: .75rem;
+  line-height: 1;
+}
+
+.share-unseen {
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .app-navigation button:has(.unseen-share-badge) { position: relative; }
+  .app-navigation .unseen-share-badge {
+    position: absolute;
+    inset-block-start: .1rem;
+    inset-inline-start: calc(50% + .55rem);
+    background: var(--canvas);
+  }
+}
