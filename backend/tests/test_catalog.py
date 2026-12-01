@@ -141,7 +141,33 @@ class CatalogTest(unittest.TestCase):
         with patch("app.catalog.tmdb_get", return_value={"id": 1, "title": "A", "watch/providers": {"results": {}}}):
             response = self.client.get("/api/catalog/movie/1")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["availability"], {"link": None, "flatrate": [], "rent": [], "buy": []})
+        self.assertEqual(response.json()["availability"], {"region": "US", "link": None, "flatrate": [], "rent": [],
+                                                           "buy": [], "available_regions": []})
+
+    def test_availability_by_country_defaults_to_us(self):
+        providers = {"results": {
+            "US": {"link": "https://www.themoviedb.org/movie/1/watch?locale=US",
+                   "flatrate": [{"provider_id": 8, "provider_name": "Netflix"}]},
+            "GB": {"link": "https://www.themoviedb.org/movie/1/watch?locale=GB",
+                   "rent": [{"provider_id": 2, "provider_name": "Apple TV"}], "buy": ["bad row"]},
+            "CA": {"flatrate": [{"provider_id": 337, "provider_name": "Disney Plus"}]},
+            "bad": {"flatrate": []}, "DE": "not an object",
+        }}
+        with patch("app.catalog.tmdb_get", return_value={"id": 1, "title": "A", "watch/providers": providers}):
+            default = self.client.get("/api/catalog/movie/1").json()["availability"]
+            british = self.client.get("/api/catalog/movie/1?region=gb").json()["availability"]
+            switched = self.client.get("/api/catalog/movie/1/availability", params={"region": "CA"})
+            missing = self.client.get("/api/catalog/movie/1/availability", params={"region": "FR"}).json()
+            invalid = self.client.get("/api/catalog/movie/1/availability", params={"region": "USA"})
+        self.assertEqual((default["region"], default["flatrate"]), ("US", ["Netflix"]))
+        self.assertEqual(default["available_regions"], ["CA", "GB", "US"])
+        self.assertEqual((british["region"], british["rent"], british["buy"], british["flatrate"]),
+                         ("GB", ["Apple TV"], [], []))
+        self.assertTrue(british["link"].endswith("locale=GB"))
+        self.assertEqual(switched.status_code, 200)
+        self.assertEqual((switched.json()["flatrate"], switched.json()["link"]), (["Disney Plus"], None))
+        self.assertEqual((missing["region"], missing["flatrate"], missing["rent"], missing["buy"]), ("FR", [], [], []))
+        self.assertEqual(invalid.status_code, 422)
 
     def test_movie_details_include_directors_and_cast(self):
         director = {"id": 2, "name": "Director One", "profile_path": "/director.jpg"}

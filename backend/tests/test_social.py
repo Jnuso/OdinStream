@@ -65,24 +65,24 @@ class FakeStore:
             "count": len(ratings), "average": sum(ratings) / len(ratings) if ratings else None,
         }}
 
-    def create(self, user_id, media_type, tmdb_id, title, rating, review):
+    def create(self, user_id, media_type, tmdb_id, title, rating, review, spoiler=False):
         if any(row["author_id"] == user_id and row["media_type"] == media_type
                and row["tmdb_id"] == tmdb_id for row in self.posts.values()):
             raise APIError(409, "duplicate_post", "You already posted about this title. Edit that post instead.")
         post_id = str(uuid4())
         row = {"id": post_id, "media_type": media_type, "tmdb_id": tmdb_id, "title_name": title["name"],
                "poster_path": title["poster_path"], "release_date": title["release_date"],
-               "rating": rating, "review": review,
+               "rating": rating, "review": review, "spoiler": spoiler,
                "created_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc),
                "author_id": user_id, "author_name": "Tester", "author_handle": "tester"}
         self.posts[post_id] = row
         return shape_post(row)
 
-    def update(self, user_id, post_id, rating, review):
+    def update(self, user_id, post_id, rating, review, spoiler=False):
         row = self.posts.get(str(post_id))
         if row is None or row["author_id"] != user_id:
             raise APIError(404, "post_not_found", "Post not found.")
-        row.update(rating=rating, review=review)
+        row.update(rating=rating, review=review, spoiler=spoiler)
         return shape_post(row)
 
     def delete(self, user_id, post_id):
@@ -123,11 +123,11 @@ class SocialTest(unittest.TestCase):
                             "exp": int(time.time()) + 600, "role": "authenticated"}, self.secret, algorithm="HS256")
         return {"Authorization": "Bearer " + token}
 
-    def publish(self, user, rating=5, review="Great."):
+    def publish(self, user, rating=5, review="Great.", **extra):
         with patch("app.social.tmdb_get", return_value={"id": 603, "title": "The Matrix",
                                                         "poster_path": "/poster.jpg", "release_date": "1999-03-31"}):
             return self.client.post("/api/titles/movie/603/posts", headers=self.headers(user),
-                                    json={"rating": rating, "review": review})
+                                    json={"rating": rating, "review": review, **extra})
 
     def test_profile_picture_requires_auth_and_replaces_only_the_callers_picture(self):
         upload = "/api/me/profile/picture"
@@ -200,6 +200,25 @@ class SocialTest(unittest.TestCase):
                                             headers=self.headers(self.user_b)).status_code, 404)
         self.assertEqual(self.client.delete(f"/api/posts/{body['id']}",
                                             headers=self.headers(self.user_a)).status_code, 204)
+
+    def test_spoiler_flag_is_saved_edited_and_requires_review_text(self):
+        created = self.publish(self.user_a, review="Neo is the One.", spoiler=True)
+        self.assertEqual(created.status_code, 201)
+        body = created.json()
+        self.assertTrue(body["spoiler"])
+        feed = self.client.get(f"/api/titles/movie/603/posts", headers=self.headers(self.user_b)).json()
+        self.assertTrue(feed["items"][0]["spoiler"])
+
+        cleared = self.client.patch(f"/api/posts/{body['id']}", headers=self.headers(self.user_a),
+                                    json={"rating": 5, "review": "Neo is the One.", "spoiler": False})
+        self.assertFalse(cleared.json()["spoiler"])
+        rating_only = self.client.patch(f"/api/posts/{body['id']}", headers=self.headers(self.user_a),
+                                        json={"rating": 5, "review": "   ", "spoiler": True})
+        self.assertEqual(rating_only.status_code, 200)
+        self.assertFalse(rating_only.json()["spoiler"], "a post without review text cannot hide anything")
+
+        self.assertFalse(self.publish(self.user_b).json()["spoiler"], "posts default to no spoiler")
+        self.assertEqual(self.publish(self.user_b, spoiler="yes").status_code, 422)
 
     def test_half_star_and_review_length(self):
         response = self.publish(self.user_a, rating=4.5, review="x" * 2000)

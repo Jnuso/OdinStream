@@ -17,6 +17,8 @@ Verified against the hosted Supabase project and a local API run of this branch:
 - **Recommendations (9):** favorite-genre ranking with popularity tie-break, popular fallback for new accounts, and exclusions for watched movies and completed/dropped shows.
 - **Deployment (11):** `render.yaml` for a free Render service and all migrations applied to the hosted project.
 
+Added after the MVP snapshot: spoiler-marked reviews with click-to-reveal, and a country picker for title watch options (default U.S.).
+
 Still open: real email delivery, TMDB response caching, a responsive/accessibility sweep, Trello card sync, and the Render service itself.
 
 ## 1. Planning and decisions
@@ -246,7 +248,7 @@ Still open: real email delivery, TMDB response caching, a responsive/accessibili
 
 ## Deferred / optional after MVP
 
-These are not initial MVP commitments: spoiler controls, viewing statistics, upcoming-episode calendars, release reminders, and viewing-history import/export. Private-account functionality is a decision still to be made, not an approved deferred feature.
+These are not initial MVP commitments: viewing statistics, upcoming-episode calendars, release reminders, and viewing-history import/export. Private-account functionality is a decision still to be made, not an approved deferred feature.
 
 ## Discover follow-up
 

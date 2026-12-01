@@ -26,6 +26,7 @@ export default function PostCard({
   const year = formatYear(post.release_date);
   const catalogPath = `/api/catalog/${post.media_type}/${post.tmdb_id}`;
   const [catalogPoster, setCatalogPoster] = useState<{ path: string; posterPath: string } | null>(null);
+  const [revealed, setRevealed] = useState(isOwn);
   const posterPath = post.poster_path || (catalogPoster?.path === catalogPath ? catalogPoster.posterPath : null);
 
   useEffect(() => {
@@ -44,7 +45,19 @@ export default function PostCard({
     <span className="star-glyphs" aria-hidden="true">★★★★★<span style={{ width: `${post.rating / 5 * 100}%` }}>★★★★★</span></span>
     <span className="rating-value">{post.rating.toFixed(1)} / 5</span>
   </span>;
-  const review = <p className={post.review ? "review-text" : "muted review-text"}>{post.review || "No written review."}</p>;
+  const hidden = !!post.spoiler && !!post.review && !revealed;
+  const review = hidden ? (
+    <div className="spoiler-cover">
+      <p className="muted review-text">This review contains spoilers.</p>
+      <button type="button" className="secondary" onClick={() => setRevealed(true)}
+        aria-label={`Reveal spoiler review by ${post.author.display_name}`}>Reveal spoilers</button>
+    </div>
+  ) : (
+    <>
+      {post.spoiler && post.review && <span className="spoiler-badge">Spoilers</span>}
+      <p className={post.review ? "review-text" : "muted review-text"}>{post.review || "No written review."}</p>
+    </>
+  );
 
   if (compact) return (
     <article className="compact-review" aria-label={`${post.author.display_name} on ${post.title_name}`}>

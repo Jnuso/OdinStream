@@ -12,6 +12,7 @@ export type Post = {
   release_date: string | null;
   rating: number;
   review: string | null;
+  spoiler?: boolean;
   created_at: string;
   updated_at: string;
   viewer_follows?: boolean;
@@ -90,7 +91,7 @@ export async function saveProfile(
 export async function publishPost(
   token: string,
   title: { media_type: MediaType; id: number },
-  values: { rating: number; review: string | null },
+  values: { rating: number; review: string | null; spoiler?: boolean },
 ): Promise<Post> {
   return api<Post>(`/api/titles/${title.media_type}/${title.id}/posts`, token, {
     method: "POST",
@@ -101,7 +102,7 @@ export async function publishPost(
 export async function editPost(
   token: string,
   postId: string,
-  values: { rating: number; review: string | null },
+  values: { rating: number; review: string | null; spoiler?: boolean },
 ): Promise<Post> {
   return api<Post>(`/api/posts/${postId}`, token, { method: "PATCH", body: JSON.stringify(values) });
 }

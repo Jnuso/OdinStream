@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api", tags=["social"])
 MediaType = Literal["movie", "tv"]
 HANDLE = re.compile(r"^[A-Za-z0-9_.]{3,30}$")
 POST_COLUMNS = """post.id, post.media_type, post.tmdb_id, post.title_name, post.poster_path,
-    post.release_date, post.rating, post.review, post.created_at, post.updated_at,
+    post.release_date, post.rating, post.review, post.spoiler, post.created_at, post.updated_at,
     author.user_id as author_id, author.display_name as author_name, author.handle as author_handle"""
 # Read optional picture metadata while the backend and database deploy separately.
 PROFILE_COLUMNS = """profile.user_id, profile.display_name, profile.handle,
@@ -50,6 +50,7 @@ class PostInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     rating: float = Field(ge=0.5, le=5, strict=True)
     review: str | None = Field(default=None, max_length=2000)
+    spoiler: bool = Field(default=False, strict=True)
 
     @field_validator("rating")
     @classmethod
@@ -80,6 +81,7 @@ def shape_post(row: dict) -> dict:
         "release_date": row["release_date"],
         "rating": float(row["rating"]),
         "review": row["review"],
+        "spoiler": bool(row.get("spoiler")) and bool(row["review"]),
         "created_at": row["created_at"].isoformat(),
         "updated_at": row["updated_at"].isoformat(),
         "author": {
@@ -179,36 +181,37 @@ class PostgresSocialStore:
         """, (user_id, limit), many=True)
 
     def create(self, user_id: str, media_type: str, tmdb_id: int, title: dict,
-               rating: float, review: str | None) -> dict:
+               rating: float, review: str | None, spoiler: bool = False) -> dict:
         row = self._run(user_id, f"""
             with inserted as (
                 insert into public.posts
-                    (user_id, media_type, tmdb_id, title_name, poster_path, release_date, rating, review)
-                values (%s, %s, %s, %s, %s, %s, %s, %s)
+                    (user_id, media_type, tmdb_id, title_name, poster_path, release_date, rating, review, spoiler)
+                values (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 returning *
             )
             select {POST_COLUMNS}
             from inserted post
             join public.profiles author on author.user_id = post.user_id""",
             (user_id, media_type, tmdb_id, title["name"], title["poster_path"], title["release_date"],
-             rating, review),
+             rating, review, spoiler),
             conflict=(409, "duplicate_post", "You already posted about this title. Edit that post instead."))
         if row is None:
             raise APIError(503, "social_unavailable", "Your post could not be saved. Try again.")
         return shape_post(row)
 
-    def update(self, user_id: str, post_id: UUID, rating: float, review: str | None) -> dict:
+    def update(self, user_id: str, post_id: UUID, rating: float, review: str | None,
+               spoiler: bool = False) -> dict:
         row = self._run(user_id, f"""
             with updated as (
                 update public.posts
-                set rating = %s, review = %s
+                set rating = %s, review = %s, spoiler = %s
                 where id = %s and user_id = %s
                 returning *
             )
             select {POST_COLUMNS}
             from updated post
             join public.profiles author on author.user_id = post.user_id""",
-            (rating, review, post_id, user_id))
+            (rating, review, spoiler, post_id, user_id))
         if row is None:
             raise APIError(404, "post_not_found", "Post not found.")
         return shape_post(row)
@@ -531,14 +534,15 @@ def create_post(media_type: MediaType, tmdb_id: int, body: PostInput,
     if not snapshot["name"]:
         raise APIError(502, "catalog_upstream_error", "The title could not be read. Try again.")
     review = body.review.strip() if body.review else None
-    return store.create(user.id, media_type, tmdb_id, snapshot, body.rating, review or None)
+    return store.create(user.id, media_type, tmdb_id, snapshot, body.rating, review or None,
+                        spoiler=body.spoiler and bool(review))
 
 
 @router.patch("/posts/{post_id}")
 def update_post(post_id: UUID, body: PostInput, user: AuthenticatedUser = Depends(current_user),
                 store: PostgresSocialStore = Depends(social_store)) -> dict:
     review = body.review.strip() if body.review else None
-    return store.update(user.id, post_id, body.rating, review or None)
+    return store.update(user.id, post_id, body.rating, review or None, spoiler=body.spoiler and bool(review))
 
 
 @router.delete("/posts/{post_id}", status_code=204)

@@ -9,10 +9,10 @@ Odin Stream is a browser-based movie and television tracking application. It hel
 ## Confirmed direction
 
 - Public profiles, following, and both public and following feeds are required for the MVP.
-- Spoiler controls are outside the MVP.
+- Reviews can be marked as containing spoilers; other readers see a warning and choose when to reveal the text (core feature 4 in the course proposal).
 - Visitors can search and browse titles without signing in; profiles and the public feed require sign-in.
 - Accounts support registration, sign-in, sign-out, password reset, and email verification.
-- The MVP supports U.S. availability only. When provider information is missing, show: "Availability information is not available for this country."
+- Title details show watch options for a country the viewer picks, defaulting to the United States and remembered in the browser. Discover's streaming filter and recommendations remain U.S.-only. When provider information is missing, show: "Availability information is not available for this country."
 - Posts require a rating and may include a review. Users edit their original post for a title rather than create another. Posts from public accounts are public; whether private accounts are supported is unresolved.
 - Feeds are newest first for the MVP. Users cannot follow themselves.
 - The primary audience is casual viewers. The product name is Odin Stream.
@@ -34,7 +34,7 @@ The draft stories provide more specific acceptance criteria. They are proposals 
 
 ## Outside the MVP
 
-Spoiler controls are excluded. The proposal and presentation also describe statistics, reminders, calendars, and import/export as optional or later work. The team can reconsider these after the MVP.
+The proposal and presentation also describe statistics, reminders, calendars, and import/export as optional or later work. The team can reconsider these after the MVP.
 
 ## Technology and current evidence
 

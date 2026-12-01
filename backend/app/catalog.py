@@ -477,18 +477,52 @@ def directors(crew: list[dict]) -> list[dict]:
     return credited_people([person for person in crew if person.get("job") == "Director"])
 
 
-@router.get("/{media_type}/{tmdb_id}")
-def title_details(media_type: MediaType, tmdb_id: int) -> dict:
+DEFAULT_REGION = "US"
+WATCH_CATEGORIES = ("flatrate", "rent", "buy")
+
+
+def _title_with_providers(media_type: str, tmdb_id: int) -> tuple[dict, str, dict]:
     if tmdb_id <= 0:
         raise APIError(422, "invalid_title", "Title IDs must be positive.")
     credits_key = "aggregate_credits" if media_type == "tv" else "credits"
     append = f"watch/providers,{credits_key}"
     data = tmdb_get(f"/{media_type}/{tmdb_id}", {"append_to_response": append})
-    credits = data.get(credits_key) or {}
     providers = data.get("watch/providers")
     if not isinstance(providers, dict):
         providers = tmdb_get(f"/{media_type}/{tmdb_id}/watch/providers")
-    availability = providers.get("results", {}).get("US", {})
+    return data, credits_key, providers if isinstance(providers, dict) else {}
+
+
+def availability_for(providers: dict, region: str) -> dict:
+    """Watch options for one country, plus every country TMDB reports options for."""
+    results = providers.get("results")
+    if not isinstance(results, dict):
+        results = {}
+    offers = results.get(region)
+    if not isinstance(offers, dict):
+        offers = {}
+
+    def names(category: str) -> list[str]:
+        rows = offers.get(category)
+        return [row["provider_name"] for row in rows if isinstance(row, dict) and isinstance(row.get("provider_name"), str)
+                and row["provider_name"]] if isinstance(rows, list) else []
+
+    link = offers.get("link")
+    return {
+        "region": region,
+        "link": link if isinstance(link, str) and link.startswith("https://") else None,
+        **{category: names(category) for category in WATCH_CATEGORIES},
+        "available_regions": sorted(code for code, value in results.items()
+                                    if isinstance(code, str) and len(code) == 2 and code.isascii()
+                                    and code.isupper() and isinstance(value, dict)),
+    }
+
+
+@router.get("/{media_type}/{tmdb_id}")
+def title_details(media_type: MediaType, tmdb_id: int,
+                  region: str = Query(default=DEFAULT_REGION, pattern="^[A-Za-z]{2}$")) -> dict:
+    data, credits_key, providers = _title_with_providers(media_type, tmdb_id)
+    credits = data.get(credits_key) or {}
     return {
         **summarize(data, media_type),
         "runtime": data.get("runtime") if media_type == "movie" else None,
@@ -509,12 +543,16 @@ def title_details(media_type: MediaType, tmdb_id: int) -> dict:
             for actor in credits.get("cast") or []
             if actor.get("id") is not None and actor.get("name")
         ],
-        "availability": {
-            "link": availability.get("link"),
-            **{category: [provider.get("provider_name") for provider in availability.get(category, [])
-                          if provider.get("provider_name")] for category in ("flatrate", "rent", "buy")},
-        },
+        "availability": availability_for(providers, region.upper()),
     }
+
+
+@router.get("/{media_type}/{tmdb_id}/availability")
+def title_availability(media_type: MediaType, tmdb_id: int,
+                       region: str = Query(default=DEFAULT_REGION, pattern="^[A-Za-z]{2}$")) -> dict:
+    """Watch options for another country. Reuses the cached title response, so switching is cheap."""
+    _, _, providers = _title_with_providers(media_type, tmdb_id)
+    return availability_for(providers, region.upper())
 
 
 @router.get("/tv/{tmdb_id}/seasons/{season_number}")
