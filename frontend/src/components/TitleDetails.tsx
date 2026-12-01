@@ -3,6 +3,7 @@ import Modal from "./Modal";
 import Poster from "./Poster";
 import PostCard from "./PostCard";
 import ShowProgress from "./ShowProgress";
+import ShareTitle from "./ShareTitle";
 import Skeleton from "./Skeleton";
 import ActorCredits, { ActorPortrait, type Actor, type CreditRole } from "./ActorCredits";
 import { api } from "../data/api";
@@ -213,6 +214,7 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
               {saveMessage && <p role="status">{saveMessage}</p>}
               {currentLibraryCheck?.error && <p className="form-error" role="alert">{currentLibraryCheck.error}</p>}
             </div>
+            <ShareTitle title={detail} token={token} />
             </div>
           </div>
           {progressOpen && token && savedEntry?.id && <ShowProgress key={savedEntry.id} token={token}

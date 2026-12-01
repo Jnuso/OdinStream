@@ -19,6 +19,19 @@ Application errors return `{"error":"code", "message":"Readable message"}`. Vali
 
 Search item fields are `id`, `media_type`, `name`, `release_date`, `overview`, and `poster_path`. A filtered search checks subscription (`flatrate`) availability for results on each TMDB search page. Its page counts describe the unfiltered search, so a filtered page can be empty even when later pages contain matches. Missing US provider data excludes a title from filtered results; lookup failures return an error instead of silently hiding results. Search normally shows all titles, regardless of services. Availability may be incomplete or change, and displayed availability is not a guarantee.
 
+## Title sharing
+
+| Method | Route | Behavior |
+| --- | --- | --- |
+| GET | `/s/{media_type}/{tmdb_id}` | Public HTML with TMDB preview metadata and a redirect to `/#/title/{media_type}/{tmdb_id}` on the first configured `CORS_ORIGINS` frontend. |
+| GET | `/api/me/share-friends` | Lists approved mutual follows with `limit`, `offset`, and `next_offset`. Each item has `user_id`, `display_name`, and `handle`. |
+| POST | `/api/titles/{media_type}/{tmdb_id}/shares` | Accepts `recipient_ids` (up to 10) and an optional `note` (up to 280 characters). Verifies the title and each friendship, then returns `201` with `sent` and `already_sent` counts. |
+| GET | `/api/me/shares` | Returns inbox `items` newest first, with `unseen_count` and `next_cursor`. Pass `unseen_only=true` for unseen items and use both `before` and `before_id` from the cursor for the next page. |
+| POST | `/api/me/shares/{id}/seen` | Marks the recipient's share seen and returns `204`. |
+| DELETE | `/api/me/shares/{id}` | Dismisses the recipient's share and returns `204`. |
+
+The send endpoint allows 20 requests per minute per client IP and 10 new shares per sender-recipient pair in an hour. A batch that includes an ineligible recipient or exceeds a recipient's quota fails as a unit. Public preview URLs contain the media type and TMDB ID. The share sheet and clipboard use that URL.
+
 ## Accounts and setup
 
 | Method | Route | Behavior |

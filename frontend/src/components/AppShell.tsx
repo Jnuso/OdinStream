@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Page } from "../data/navigation";
 import { avatarColor, initials, type Profile } from "../data/social";
 import { RequestBadge } from "./FollowRequests";
+import { UnseenShareBadge } from "./ShareInbox";
 import NavIcon from "./NavIcon";
 
 const tabs = [
@@ -11,7 +12,7 @@ const tabs = [
   { page: "profile", label: "Profile", icon: "profile" },
 ] as const;
 
-export default function AppShell({ page, query, signedIn, me, requestCount, hasMore,
+export default function AppShell({ page, query, signedIn, me, requestCount, hasMore, unseenShares,
   onNavigate, onSearch, onProfile, onSettings, onSignOut, children }: {
   page: Page;
   query: string;
@@ -19,6 +20,7 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
   me: Profile | null;
   requestCount: number;
   hasMore: boolean;
+  unseenShares: number;
   onNavigate: (page: Page) => void;
   onSearch: (query: string) => void;
   onProfile: () => void;
@@ -83,6 +85,7 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
       {tabs.map(tab => <button key={tab.page} aria-current={page === tab.page ? "page" : undefined}
         onClick={() => onNavigate(tab.page)}>
         <NavIcon name={tab.icon} /><span>{tab.label}</span>
+        {tab.page === "feed" && <UnseenShareBadge count={unseenShares} />}
       </button>)}
     </nav>
     <main id="main" className="app-main" tabIndex={-1}>

@@ -31,6 +31,7 @@ export default function Modal({
       aria-label={label}
       onCancel={event => {
         event.preventDefault();
+        event.stopPropagation();
         if (!closeDisabled) onClose();
       }}
       onClick={(event) => {

@@ -5,6 +5,7 @@ import { useAppSession } from "./data/useAppSession";
 import { useAppCaches } from "./data/useAppCaches";
 import type { MediaType, Post, Profile, TitleSummary } from "./data/social";
 import { useFollowRequests } from "./data/useFollowRequests";
+import { useUnseenShares } from "./data/useUnseenShares";
 import AppShell from "./components/AppShell";
 import Account, { AccountFavorites, AccountPreferences } from "./components/Account";
 import Setup from "./components/Setup";
@@ -21,10 +22,11 @@ import PostComposer from "./components/PostComposer";
 import ProfileScreen from "./components/Profile";
 import TitleDetails from "./components/TitleDetails";
 import FollowRequests, { RequestBadge } from "./components/FollowRequests";
+import ShareInbox, { SentToYou } from "./components/ShareInbox";
 import "./DesignSystem.css";
 
 export default function App() {
-  const { page, feed, profileId, profileSection, searchQuery, navigate } = useNavigation();
+  const { page, feed, profileId, profileSection, searchQuery, inbox, linkedTitle, navigate } = useNavigation();
   const auth = useAppSession();
   const { session, token, viewerId, setupStatus, recovery } = auth;
   const caches = useAppCaches(token, viewerId, feed);
@@ -35,9 +37,13 @@ export default function App() {
   const [composer, setComposer] = useState<{ post: Post } | { title: TitleSummary } | null>(null);
   const [notice, setNotice] = useState("");
   const [importOwner, setImportOwner] = useState<string | null>(null);
+  const [sharesVersion, setSharesVersion] = useState(0);
   const signedIn = !!token && setupStatus === "ready";
+  const shareToken = signedIn && !recovery ? token : null;
+  const unseenShares = useUnseenShares(shareToken, viewerId, sharesVersion);
   const requests = useFollowRequests(token, viewerId, signedIn && !recovery, caches.socialVersion, caches.refreshSocial);
   const me = profileSummary?.viewerId === viewerId ? profileSummary.profile : null;
+  const selectedTitle = linkedTitle ?? selection;
 
   useEffect(() => {
     if (!signedIn) return;
@@ -51,7 +57,7 @@ export default function App() {
   useEffect(() => {
     setSelection(null);
     setPerson(null);
-  }, [page, profileId, profileSection, searchQuery]);
+  }, [page, profileId, profileSection, searchQuery, linkedTitle?.media_type, linkedTitle?.id]);
 
   useEffect(() => { document.documentElement.scrollTop = 0; }, [page, profileId]);
 
@@ -88,7 +94,14 @@ export default function App() {
   }
 
   function openTitle(mediaType: MediaType, id: number) {
-    setSelection({ media_type: mediaType, id });
+    const title = { media_type: mediaType, id };
+    if (linkedTitle) navigate({ page: "home", feed: "following", profileId: "me", linkedTitle: title });
+    else setSelection(title);
+  }
+
+  function closeTitle() {
+    setSelection(null);
+    if (linkedTitle) navigate({ page: "home", feed: "following", profileId: "me" }, true);
   }
 
   function editReview(post: Post) {
@@ -105,6 +118,11 @@ export default function App() {
   const openTastes = () => openProfile("me", "tastes");
   const openSettings = () => openProfile("me", "settings");
   const openLibraryImport = () => setImportOwner(viewerId);
+  const openInbox = () => navigate({ page: "feed", feed, profileId: "me", inbox: true });
+  const shareActions = shareToken ? {
+    token: shareToken, onOpenTitle: openTitle, onSaved: caches.refreshLibrary,
+    onSharesChanged: () => setSharesVersion(version => version + 1),
+  } : null;
 
   if (!auth.authReady) return <AccountStatus />;
   if (token && !recovery) {
@@ -133,6 +151,7 @@ export default function App() {
         streamingOverride={streamingChoice?.viewerId === viewerId ? streamingChoice.enabled : undefined}
         onStreamingChange={enabled => setStreamingChoice({ viewerId, enabled })}
         onOpenTitle={openTitle} onOpenLibrary={() => setPage("library")} onOpenTastes={openTastes}
+        sentToYou={shareActions && <SentToYou {...shareActions} items={unseenShares.items} onInbox={openInbox} />}
         onSignIn={signIn} onProgressChange={caches.refreshPicks} />;
       break;
     case "library":
@@ -157,6 +176,7 @@ export default function App() {
           onScope={scope => navigate({ page: "feed", feed: scope, profileId: "me" })}
           onOpenProfile={openProfile} onOpenTitle={openTitle} onEdit={editReview} onPostDeleted={caches.refreshReviews}
           reloadKey={caches.socialVersion}
+          inbox={shareActions ? { active: Boolean(inbox), onOpen: openInbox, content: <ShareInbox key={viewerId} {...shareActions} /> } : undefined}
           people={<FindPeople key={viewerId} token={token} onOpenProfile={openProfile} onChange={caches.refreshSocial} />} />
           : <SignInPrompt text="Sign in to see ratings and reviews from people you follow." onSignIn={signIn} />}
       </section>;
@@ -190,7 +210,7 @@ export default function App() {
 
   return <>
     <AppShell page={page} query={searchQuery ?? ""} signedIn={signedIn} me={me}
-      requestCount={requests.items.length} hasMore={requests.hasMore}
+      requestCount={requests.items.length} hasMore={requests.hasMore} unseenShares={unseenShares.count}
       onNavigate={setPage} onSearch={submitSearch} onProfile={() => openProfile("me")}
       onSettings={openSettings} onSignOut={() => void signOut()}>
       {content}
@@ -200,8 +220,8 @@ export default function App() {
       onLibrary={() => { setImportOwner(null); setPage("library"); }} />}
     {page === "search" && person && <ActorCredits key={person.actor.id} actor={person.actor} role={person.role} token={token}
       onClose={() => setPerson(null)} onOpenTitle={openTitle} onFavoriteChange={caches.refreshFavorites} />}
-    {selection && <TitleDetails key={`${selection.media_type}:${selection.id}`} selection={selection} token={token}
-      viewerId={viewerId} reloadKey={caches.socialVersion} onClose={() => setSelection(null)}
+    {selectedTitle && <TitleDetails key={`${viewerId}:${selectedTitle.media_type}:${selectedTitle.id}`} selection={selectedTitle} token={token}
+      viewerId={viewerId} reloadKey={caches.socialVersion} onClose={closeTitle}
       onReview={title => setComposer({ title })} onOpenProfile={openProfile} onEdit={editReview}
       onOpenTitle={openTitle} onSaved={caches.refreshLibrary} onProgressChange={caches.refreshProgress}
       onFavoriteChange={caches.refreshFavorites} />}

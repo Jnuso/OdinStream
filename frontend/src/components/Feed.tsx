@@ -16,6 +16,7 @@ export default function Feed({
   people,
   reloadKey,
   cache,
+  inbox,
 }: {
   token: string;
   viewerId: string;
@@ -28,6 +29,7 @@ export default function Feed({
   people?: React.ReactNode;
   reloadKey: number;
   cache?: ReturnType<typeof createPageCache<Awaited<ReturnType<typeof fetchFeed>>>>;
+  inbox?: { active: boolean; onOpen: () => void; content: React.ReactNode };
 }) {
   const [loaded, setLoaded] = useState<{ token: string; viewerId: string; scope: "public" | "following"; requestKey: string; items: Post[]; next_offset: number | null } | null>(() => {
     const page = cache?.peek();
@@ -43,8 +45,10 @@ export default function Feed({
   const nextOffset = visible?.next_offset ?? null;
   const pending = visible?.requestKey !== requestKey;
   const displayedScope = visible?.scope ?? scope;
+  const inboxOpen = Boolean(inbox?.active);
 
   useEffect(() => {
+    if (inboxOpen) return;
     let active = true;
     generation.current += 1;
     setLoadingMore(false);
@@ -56,7 +60,7 @@ export default function Feed({
       active = false;
       generation.current += 1;
     };
-  }, [cache, token, viewerId, scope, requestKey]);
+  }, [cache, token, viewerId, scope, requestKey, inboxOpen]);
 
   async function loadMore() {
     if (nextOffset === null || pending || loadingMore) return;
@@ -74,20 +78,22 @@ export default function Feed({
     <>
       <div className="feed-tabs" role="group" aria-label="Activity views">
         <button
-          aria-pressed={displayedScope === "following"}
-          className={displayedScope === "following" ? "active" : ""}
+          aria-pressed={!inboxOpen && displayedScope === "following"}
+          className={!inboxOpen && displayedScope === "following" ? "active" : ""}
           onClick={() => onScope("following")}
         >
           Following
         </button>
         <button
-          aria-pressed={displayedScope === "public"}
-          className={displayedScope === "public" ? "active" : ""}
+          aria-pressed={!inboxOpen && displayedScope === "public"}
+          className={!inboxOpen && displayedScope === "public" ? "active" : ""}
           onClick={() => onScope("public")}
         >
           Everyone
         </button>
+        {inbox && <button aria-pressed={inboxOpen} className={inboxOpen ? "active" : ""} onClick={inbox.onOpen}>Inbox</button>}
       </div>
+      {inboxOpen ? inbox?.content : <>
       {people}
       <div aria-busy={pending && !error} aria-label="Feed posts">
       {error ? (
@@ -123,6 +129,7 @@ export default function Feed({
       )}
       {posts && nextOffset !== null && <button className="secondary" disabled={loadingMore || pending} onClick={() => void loadMore()}>Load more posts</button>}
       </div>
+      </>}
     </>
   );
 }

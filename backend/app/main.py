@@ -34,6 +34,7 @@ from app.security_middleware import (
 )
 from app.settings import get_settings
 from app.social import router as social_router
+from app.title_shares import router as title_shares_router
 from app.tmdb_resilience import check_database_ready, shutdown_catalog_executor
 
 logger = logging.getLogger(__name__)
@@ -80,6 +81,7 @@ app.include_router(favorite_people_router)
 app.include_router(favorite_titles_router)
 app.include_router(social_router)
 app.include_router(recommendations_router)
+app.include_router(title_shares_router)
 
 
 @app.middleware("http")

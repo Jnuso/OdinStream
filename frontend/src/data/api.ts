@@ -1,5 +1,9 @@
 const base = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "http://127.0.0.1:8000" : "")).replace(/\/$/, "");
 
+export function apiUrl(path: string) {
+  return `${base}${path}`;
+}
+
 export class ApiError extends Error {
   readonly code?: string;
   readonly status?: number;
@@ -19,14 +23,15 @@ export async function api<T>(path: string, token?: string, options: RequestInit 
   if (options.body) headers.set("Content-Type", "application/json");
   let response: Response;
   try {
-    response = await fetch(`${base}${path}`, { ...options, headers });
+    response = await fetch(apiUrl(path), { ...options, headers });
   } catch {
     throw new Error("Could not reach the API. Make sure the backend is running.");
   }
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     const retryAfter = response.headers.get("Retry-After");
-    throw new ApiError(data?.message || "The request failed. Please try again.", data?.error,
+    const message = data?.message || (typeof data?.detail === "string" ? data.detail : "The request failed. Please try again.");
+    throw new ApiError(message, data?.error,
       response.status, retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : undefined);
   }
   return response.status === 204 ? (undefined as T) : response.json() as Promise<T>;

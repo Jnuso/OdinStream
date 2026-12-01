@@ -125,6 +125,10 @@ def select_rate_limit_rule(method: str, path: str) -> RateLimitRule | None:
         return RateLimitRule("account_setup", limit=15, window_seconds=300)
     if m == "POST" and path.rstrip("/") in ("/api/me/import/match", "/api/me/import/commit"):
         return RateLimitRule("library_import", limit=30, window_seconds=60)
+    if m == "POST" and path.startswith("/api/titles/") and path.rstrip("/").endswith("/shares"):
+        return RateLimitRule("title_shares", limit=20, window_seconds=60)
+    if path.startswith("/s/"):
+        return RateLimitRule("share_previews", limit=60, window_seconds=60)
     if path.startswith("/api/catalog/") or path.startswith("/api/me/catalog/"):
         return RateLimitRule("catalog_tmdb", limit=60, window_seconds=60)
     if m in ("POST", "PUT", "PATCH", "DELETE") and path.startswith("/api/"):

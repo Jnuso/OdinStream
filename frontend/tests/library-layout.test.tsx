@@ -86,7 +86,8 @@ it("requires confirmation before removing a saved title", async () => {
   const fetchMock = fixture();
   render(<Library token="token" />);
   selectView("Watchlist");
-  fireEvent.click(await screen.findByRole("button", { name: "Remove", exact: true }));
+  await screen.findByText("Dune");
+  fireEvent.click(screen.getByRole("button", { name: "Remove", exact: true }));
   expect(screen.getByRole("dialog", { name: "Remove saved title" })).toBeTruthy();
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

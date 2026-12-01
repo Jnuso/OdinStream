@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { cachedCatalog } from "../data/catalogCache";
 import type { createLibraryCache, SavedEntry } from "../data/libraryCache";
 import type { createPreferencesCache } from "../data/preferencesCache";
@@ -79,7 +79,7 @@ function ContinueWatching({ token, cache, version, progressVersion, onOpenTitle,
 }
 
 export default function Home({ token, library, libraryVersion, progressVersion, recommendations, preferences, streamingOverride,
-  onStreamingChange, onOpenTitle, onOpenLibrary, onOpenTastes, onSignIn, onProgressChange }: {
+  onStreamingChange, onOpenTitle, onOpenLibrary, onOpenTastes, onSignIn, onProgressChange, sentToYou }: {
   token: string | null;
   library: ReturnType<typeof createLibraryCache>;
   libraryVersion: number;
@@ -93,6 +93,7 @@ export default function Home({ token, library, libraryVersion, progressVersion, 
   onOpenTastes: () => void;
   onSignIn: () => void;
   onProgressChange: () => void;
+  sentToYou?: ReactNode;
 }) {
   const [hasServices, setHasServices] = useState(() => Boolean(preferences?.peekFresh()?.streaming_services?.length));
   const [servicesReady, setServicesReady] = useState(() => Boolean(preferences?.peekFresh()));
@@ -111,6 +112,7 @@ export default function Home({ token, library, libraryVersion, progressVersion, 
     {token ? <>
       <ContinueWatching token={token} cache={library.inProgress} version={libraryVersion} progressVersion={progressVersion}
         onOpenTitle={onOpenTitle} onOpenLibrary={onOpenLibrary} onChange={onProgressChange} />
+      {sentToYou}
       {servicesReady || !preferences ? <Discover token={token} cache={recommendations} compact
         streamingOnly={streamingOverride ?? hasServices} onStreamingOnlyChange={onStreamingChange}
         onOpenTitle={onOpenTitle} onOpenAccount={onOpenTastes}

@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Session } from "@supabase/supabase-js";
+import App from "../src/App";
+import TitleDetails from "../src/components/TitleDetails";
+import { clearCatalogCache } from "../src/data/catalogCache";
+import type { TitleShare } from "../src/data/titleShares";
+
+const auth = vi.hoisted(() => ({ changed: null as ((event: string, session: Session | null) => void) | null }));
+vi.mock("../src/data/auth", () => ({ authCallbackError: null, supabase: { auth: {
+  onAuthStateChange(callback: typeof auth.changed) { auth.changed = callback; return { data: { subscription: { unsubscribe() {} } } }; },
+} } }));
+
+const viewer = "11111111-1111-4111-8111-111111111111";
+const title = { id: 42, media_type: "tv", name: "Severance", poster_path: null, overview: "A show.",
+  release_date: "2022-01-01", genres: [], seasons: [], runtime: null, availability: { flatrate: [], rent: [], buy: [], link: null } };
+const friends = [{ user_id: "22222222-2222-4222-8222-222222222222", display_name: "Maya", handle: "maya" },
+  { user_id: "33333333-3333-4333-8333-333333333333", display_name: "Jules", handle: "jules" }];
+const incoming: TitleShare = { id: "44444444-4444-4444-8444-444444444444", media_type: "tv", tmdb_id: 42, title_name: "Severance",
+  poster_path: null, release_date: "2022-01-01", note: "Try this on Friday.", sender_name: "Maya",
+  created_at: "2026-12-01T12:00:00Z", seen_at: null };
+
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+});
+
+afterEach(() => {
+  cleanup();
+  clearCatalogCache();
+  Reflect.deleteProperty(navigator, "share");
+  Reflect.deleteProperty(navigator, "clipboard");
+  vi.unstubAllGlobals();
+  auth.changed = null;
+  window.history.replaceState(null, "", "/");
+});
+
+it("opens a public title hash for a guest and shares or copies the public preview URL", async () => {
+  const share = vi.fn(async (_data: ShareData) => {});
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, "share", { value: share, configurable: true });
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => Response.json(
+    String(input).endsWith("/api/catalog/tv/42") ? title : { items: [] },
+  )));
+  window.history.replaceState(null, "", "/#/title/tv/42");
+  render(<App />);
+  await act(async () => auth.changed!("INITIAL_SESSION", null));
+  const dialog = within(await screen.findByRole("dialog", { name: "Severance details" }));
+  expect(dialog.queryByRole("button", { name: "Send to a friend" })).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Share", exact: true }));
+  expect(share).toHaveBeenCalledWith({ title: "Severance", text: "Check out Severance on OdinStream.", url: expect.stringMatching(/\/s\/tv\/42$/) });
+  fireEvent.click(dialog.getByRole("button", { name: "Copy link" }));
+  await dialog.findByText("Link copied.");
+  expect(writeText).toHaveBeenCalledWith(share.mock.calls[0]?.[0]?.url);
+  fireEvent.click(dialog.getByRole("button", { name: "Close Severance details" }));
+  expect(window.location.hash).toBe("#/home");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("sends a verified title with a note to multiple selected friends", async () => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+    const path = new URL(String(input)).pathname;
+    if (path === "/api/me/share-friends") return Response.json({ items: friends, next_offset: null });
+    if (path === "/api/titles/tv/42/shares") return Response.json({ sent: 2, already_sent: 0 }, { status: 201 });
+    if (path === "/api/catalog/tv/42") return Response.json(title);
+    return Response.json({ items: [] });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token="token" onClose={vi.fn()} onOpenTitle={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Send to a friend" }));
+  const picker = within(await screen.findByRole("dialog", { name: "Send to a friend" }));
+  fireEvent.click(await picker.findByRole("checkbox", { name: /Maya/ }));
+  fireEvent.click(picker.getByRole("checkbox", { name: /Jules/ }));
+  fireEvent.change(picker.getByRole("textbox", { name: "Note (optional)" }), { target: { value: "Try this!" } });
+  fireEvent.click(picker.getByRole("button", { name: "Send", exact: true }));
+  await screen.findByText("Sent to 2 friends.");
+  const submission = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/titles/tv/42/shares"));
+  expect(submission?.[1]).toMatchObject({ method: "POST", body: JSON.stringify({ recipient_ids: friends.map(friend => friend.user_id), note: "Try this!" }) });
+});
+
+it("shows unseen shares on Home, opens the full inbox, and handles all three share actions", async () => {
+  let item: TitleShare | null = incoming;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const path = url.pathname;
+    if (path === "/api/me/setup") return Response.json({ setup_complete: true });
+    if (path === "/api/me/profile") return Response.json({ id: viewer, display_name: "Viewer" });
+    if (path === `/api/me/shares/${incoming.id}/seen`) {
+      item = { ...incoming, seen_at: "2026-12-01T16:00:00Z" };
+      return new Response(null, { status: 204 });
+    }
+    if (path === `/api/me/shares/${incoming.id}` && init?.method === "DELETE") {
+      item = null;
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/api/me/shares") {
+      const unseen = item && !item.seen_at ? 1 : 0;
+      const items = item && (!url.searchParams.has("unseen_only") || unseen) ? [item] : [];
+      return Response.json({ items, unseen_count: unseen, next_cursor: null });
+    }
+    if (path === "/api/me/saved-titles" && init?.method === "POST") return Response.json({}, { status: 201 });
+    if (path === "/api/catalog/tv/42") return Response.json(title);
+    return Response.json({ items: [], next_offset: null });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id: viewer } } as Session));
+  await screen.findByRole("heading", { name: "Sent to you" });
+  expect(screen.getByRole("img", { name: "1 unseen title share" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "View inbox" }));
+  await screen.findByRole("button", { name: "Inbox", pressed: true });
+  await screen.findByText("Try this on Friday.");
+
+  fireEvent.click(screen.getByRole("button", { name: "Add Severance to watchlist" }));
+  await screen.findByText("Added to your watchlist.");
+  fireEvent.click(screen.getByRole("button", { name: "Open Severance" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Severance details" }));
+  await waitFor(() => expect(screen.queryByRole("img", { name: "1 unseen title share" })).toBeNull());
+  fireEvent.click(dialog.getByRole("button", { name: "Close Severance details" }));
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss Severance" }));
+  await screen.findByText("No titles have been sent to you yet.");
+  expect(window.location.hash).toBe("#/activity?feed=inbox");
+});
