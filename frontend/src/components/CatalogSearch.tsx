@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../data/api";
 import { formatYear, type MediaType } from "../data/social";
 import type { Actor, CreditRole } from "./ActorCredits";
@@ -14,10 +14,14 @@ type Title = {
   poster_path: string | null;
 };
 type Person = Actor & { known_for_department?: string };
+type SearchType = MediaType | "person" | null;
+type SearchPage = { items: (Title | Person)[]; page: number; total_pages: number };
 
-export default function CatalogSearch({ token, active = true, onOpenTitle, onOpenPerson }: {
+export default function CatalogSearch({ token, active = true, externalQuery, onClearQuery, onOpenTitle, onOpenPerson }: {
   token: string | null;
   active?: boolean;
+  externalQuery?: string;
+  onClearQuery?: () => void;
   onOpenTitle: (type: MediaType, id: number) => void;
   onOpenPerson: (person: Actor, role: CreditRole) => void;
 }) {
@@ -29,36 +33,53 @@ export default function CatalogSearch({ token, active = true, onOpenTitle, onOpe
   const [totalPages, setTotalPages] = useState(0);
   const [items, setItems] = useState<(Title | Person)[] | null>(null);
   const [error, setError] = useState("");
+  const [partial, setPartial] = useState("");
   const [loading, setLoading] = useState(false);
   const searchRequest = useRef(0);
   const input = useRef<HTMLInputElement>(null);
   const previousToken = useRef(token);
+  const external = externalQuery !== undefined;
 
   useEffect(() => {
     if (active) input.current?.focus();
   }, [active]);
 
-  async function loadSearch(text: string, page: number, filter: boolean, type = mediaFilter) {
+  const loadSearch = useCallback(async (text: string, page: number, filter: boolean, type: SearchType) => {
     if (!text.trim()) return;
     const request = ++searchRequest.current;
-    setLoading(true); setError("");
+    setLoading(true); setError(""); setPartial("");
     try {
       const path = type === "person" ? "/api/catalog/people/search" : filter ? "/api/me/catalog/search" : "/api/catalog/search";
       const mediaParam = type && type !== "person" ? `&media_type=${type}` : "";
-      const data = await api<{ items: (Title | Person)[]; page: number; total_pages: number }>(
-        `${path}?query=${encodeURIComponent(text.trim())}&page=${page}${mediaParam}`, filter && type !== "person" ? token ?? undefined : undefined);
+      const parameters = `query=${encodeURIComponent(text.trim())}&page=${page}`;
+      const findPeople = external && type === null;
+      const [primary, extra] = await Promise.allSettled([
+        api<SearchPage>(`${path}?${parameters}${mediaParam}`, filter && type !== "person" ? token ?? undefined : undefined),
+        findPeople ? api<SearchPage>(`/api/catalog/people/search?${parameters}`) : Promise.resolve(null),
+      ]);
+      const data = primary.status === "fulfilled" ? primary.value : null;
+      const people = extra.status === "fulfilled" ? extra.value : null;
+      if (!data && !people && primary.status === "rejected") throw primary.reason;
       if (request === searchRequest.current) {
         setMediaFilter(type);
-        setItems(data.items); setSubmittedQuery(text.trim()); setResultPage(data.page); setTotalPages(data.total_pages);
+        setItems([...(data?.items ?? []), ...(people?.items ?? [])]);
+        setSubmittedQuery(text.trim()); setResultPage(page);
+        setTotalPages(Math.max(data?.total_pages ?? 0, people?.total_pages ?? 0));
+        setPartial(!data ? "Title results are temporarily unavailable." : findPeople && !people ? "People results are temporarily unavailable." : "");
       }
     } catch (err) {
-      if (request === searchRequest.current) setError(err instanceof Error ? err.message : "Search failed.");
+      if (request === searchRequest.current) {
+        setSubmittedQuery(text.trim());
+        setMediaFilter(type);
+        setItems(null);
+        setError(err instanceof Error ? err.message : "Search failed.");
+      }
     } finally { if (request === searchRequest.current) setLoading(false); }
-  }
+  }, [external, token]);
 
   function search(event: FormEvent) {
     event.preventDefault();
-    void loadSearch(query, 1, serviceFilter);
+    void loadSearch(query, 1, serviceFilter, mediaFilter);
   }
 
   function clearSearch() {
@@ -68,14 +89,16 @@ export default function CatalogSearch({ token, active = true, onOpenTitle, onOpe
     setItems(null);
     setQuery("");
     setError("");
-    input.current?.focus();
+    setPartial("");
+    if (external) onClearQuery?.();
+    else input.current?.focus();
   }
 
   function toggleServiceFilter() {
-    if (!token && !serviceFilter) { setError("Sign in and select streaming services in Account to use this filter."); return; }
+    if (!token && !serviceFilter) { setError("Sign in and add streaming services in Profile to use this filter."); return; }
     const next = !serviceFilter;
     setServiceFilter(next); setError("");
-    if (submittedQuery) void loadSearch(submittedQuery, 1, next);
+    if (submittedQuery) void loadSearch(submittedQuery, 1, next, mediaFilter);
   }
 
   useEffect(() => {
@@ -92,11 +115,24 @@ export default function CatalogSearch({ token, active = true, onOpenTitle, onOpe
     }
   }, [token, serviceFilter]);
 
+  useEffect(() => {
+    if (!active || externalQuery === undefined) return;
+    setSubmittedQuery("");
+    setItems(null);
+    setMediaFilter(null);
+    setServiceFilter(false);
+    setError("");
+    setPartial("");
+    if (externalQuery) void loadSearch(externalQuery, 1, false, null);
+    else setLoading(false);
+    return () => { searchRequest.current += 1; };
+  }, [active, externalQuery, loadSearch]);
+
   return (
     <section className="discover-page">
       <div className="discover-header">
         <div className="page-heading"><h1>Search</h1></div>
-        <form className="discover-search" onSubmit={search}>
+        {!external && <form className="discover-search" onSubmit={search}>
           <label htmlFor="catalog-query">Search catalog</label>
           <div>
             <input
@@ -112,25 +148,28 @@ export default function CatalogSearch({ token, active = true, onOpenTitle, onOpe
               Search
             </button>
           </div>
-        </form>
+        </form>}
       </div>
-      {mediaFilter !== "person" && token && <div className="discover-services">
+      {mediaFilter !== "person" && token && (!external || submittedQuery) && <div className="discover-services">
         <button type="button" className="secondary" aria-pressed={serviceFilter} disabled={loading} onClick={toggleServiceFilter}>
           Filter by my streaming services: {serviceFilter ? "On" : "Off"}
         </button>
       </div>}
-      {error && <p role="alert" className="form-error">{error}</p>}
+      {error && <div role="alert"><p className="form-error">{error}</p>
+        {submittedQuery && <button className="text-button" onClick={() => void loadSearch(submittedQuery, 1, serviceFilter, mediaFilter)}>Try again</button>}
+      </div>}
+      {partial && <p role="status" className="muted">{partial}</p>}
       {loading && !items && <Skeleton label="Loading search results…" variant="rows" />}
-      <div className="section-heading search-results-heading">
+      {(!external || submittedQuery || error) && <div className="section-heading search-results-heading">
         {submittedQuery && <h2>Results for “{submittedQuery}”</h2>}
         <div className="search-filters" aria-label="Search categories">
-          {([[null, "All titles"], ["movie", "Movies"], ["tv", "Shows"], ["person", "People"]] as const).map(([type, label]) => (
+          {([[null, external ? "All results" : "All titles"], ["movie", "Movies"], ["tv", "Shows"], ["person", "People"]] as const).map(([type, label]) => (
             <button key={label} className="secondary" aria-pressed={mediaFilter === type} disabled={loading}
               onClick={() => submittedQuery ? void loadSearch(submittedQuery, 1, serviceFilter, type) : setMediaFilter(type)}>{label}</button>
           ))}
           {submittedQuery && <button className="text-button" onClick={clearSearch}>Clear search</button>}
         </div>
-      </div>
+      </div>}
       {items?.length === 0 && !loading && !error && (
         <p className="muted">{serviceFilter && mediaFilter !== "person"
           ? "No matching titles on this page. Try another results page or turn off the filter."
@@ -160,9 +199,9 @@ export default function CatalogSearch({ token, active = true, onOpenTitle, onOpe
         ))}
       </div>
       {items && totalPages > 1 && <div className="pagination" aria-label="Search result pages">
-        <button className="secondary" disabled={loading || resultPage <= 1} onClick={() => void loadSearch(submittedQuery, resultPage - 1, serviceFilter)}>Previous page</button>
+        <button className="secondary" disabled={loading || resultPage <= 1} onClick={() => void loadSearch(submittedQuery, resultPage - 1, serviceFilter, mediaFilter)}>Previous page</button>
         <span> Page {resultPage} of {totalPages} </span>
-        <button className="secondary" disabled={loading || resultPage >= Math.min(totalPages, 500)} onClick={() => void loadSearch(submittedQuery, resultPage + 1, serviceFilter)}>Next page</button>
+        <button className="secondary" disabled={loading || resultPage >= Math.min(totalPages, 500)} onClick={() => void loadSearch(submittedQuery, resultPage + 1, serviceFilter, mediaFilter)}>Next page</button>
         {serviceFilter && mediaFilter !== "person" && <p className="muted small">Page numbers refer to all search results before filtering.</p>}
       </div>}
     </section>

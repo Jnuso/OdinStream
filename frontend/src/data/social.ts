@@ -14,6 +14,7 @@ export type Post = {
   review: string | null;
   created_at: string;
   updated_at: string;
+  viewer_follows?: boolean;
   author: { id: string; display_name: string; handle: string };
 };
 

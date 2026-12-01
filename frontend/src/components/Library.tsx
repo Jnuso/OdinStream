@@ -5,7 +5,8 @@ import Modal from "./Modal";
 import Skeleton from "./Skeleton";
 import ShowProgress from "./ShowProgress";
 import { cachedCatalog } from "../data/catalogCache";
-import { createLibraryCache, fetchLibraryPage, libraryFilters, type LibraryFilter, type SavedEntry as Entry } from "../data/libraryCache";
+import { createLibraryCache, fetchLibraryPage, libraryFilters, viewingStatuses, viewingStatusLabels as statusLabels,
+  type LibraryFilter, type SavedEntry as Entry } from "../data/libraryCache";
 
 type Season = { season_number: number; name: string; episode_count: number };
 type Title = { name: string; poster_path: string | null; seasons: Season[] };
@@ -15,15 +16,16 @@ function catalogPath(entry: Entry) {
   return `/api/catalog/${entry.media_type}/${entry.tmdb_id}`;
 }
 
-const statuses = { movie: ["watchlist", "watched"], tv: ["watchlist", "watching", "completed", "paused", "dropped"] };
-const statusLabels = Object.fromEntries(libraryFilters);
 
-export default function Library({ token, cache, version = 0, onOpenTitle, onActivityChange }: {
+export default function Library({ token, cache, version = 0, progressVersion, onOpenTitle, onActivityChange, onBrowse, onSignIn }: {
   token: string | null;
   cache?: ReturnType<typeof createLibraryCache>;
   version?: number;
+  progressVersion?: number;
   onOpenTitle?: (type: "movie" | "tv", id: number) => void;
   onActivityChange?: () => void;
+  onBrowse?: () => void;
+  onSignIn?: () => void;
 }) {
   const libraryCache = useMemo(() => cache ?? createLibraryCache(token), [cache, token]);
   const [filter, setFilter] = useState<LibraryFilter>("all");
@@ -109,7 +111,7 @@ export default function Library({ token, cache, version = 0, onOpenTitle, onActi
 
   const visible: LibraryEntry[] = loadedFilter !== filter ? [] :
     entries.map(entry => ({ ...entry, title: titles[catalogPath(entry)] ?? undefined }));
-  const emptyCopy = filter === "all" ? "Your library is empty" : `No titles marked ${statusLabels[filter].toLowerCase()}`;
+  const emptyCopy = filter === "all" ? "Nothing saved yet" : `No titles marked ${statusLabels[filter].toLowerCase()}`;
   return <section className="library-page">
     <div className="page-heading">
       <div>
@@ -120,7 +122,8 @@ export default function Library({ token, cache, version = 0, onOpenTitle, onActi
         {visible.length}{nextOffset !== null ? "+" : ""} {visible.length === 1 && nextOffset === null ? "title" : "titles"}
       </span>}
     </div>
-    {!token ? <p>Sign in from Account to view your library.</p> : <>
+    {!token ? <div className="empty"><p>Sign in to save titles and track what you watch.</p>
+      {onSignIn && <button className="primary" onClick={onSignIn}>Sign in</button>}</div> : <>
       <div className="library-tabs" role="group" aria-label="Library views">{libraryFilters.map(([value, label]) =>
         <button key={value} aria-pressed={filter === value} className={filter === value ? "active" : ""}
           disabled={busy !== null} onClick={() => { setFilter(value); setExpanded(null); }}>{label}</button>)}</div>
@@ -130,7 +133,10 @@ export default function Library({ token, cache, version = 0, onOpenTitle, onActi
       {(loading || loadedFilter !== filter && !error) && visible.length === 0 && <Skeleton label="Loading library…" variant="rows" />}
       {!loading && !error && loadedFilter === filter && visible.length === 0 && <div className="empty">
         <h2>{emptyCopy}</h2>
-        {filter === "all" && <p>Save a movie or show from Featured, Discover, or Search.</p>}
+        {filter === "all" && <>
+          <p>Save a movie or show from Home or Search.</p>
+          {onBrowse && <button className="primary" onClick={onBrowse}>Browse Home</button>}
+        </>}
       </div>}
       <div className="library-list">{visible.map(item => {
         const mediaLabel = item.media_type === "tv" ? "TV show" : "Movie";
@@ -149,7 +155,7 @@ export default function Library({ token, cache, version = 0, onOpenTitle, onActi
           <div className="library-actions">
             <select className="library-status" aria-label={`Status for ${item.title?.name || item.tmdb_id}`} value={item.status}
               disabled={busy !== null || loading} onChange={event => void update(item, event.target.value)}>
-              {statuses[item.media_type].map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}
+              {viewingStatuses[item.media_type].map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}
             </select>
             {item.media_type === "tv" && <button className="secondary" aria-expanded={isExpanded}
               onClick={() => setExpanded(isExpanded ? null : item.id)}>Episode progress</button>}
@@ -160,7 +166,7 @@ export default function Library({ token, cache, version = 0, onOpenTitle, onActi
         return <article className="library-entry" key={item.id}>
           {item.media_type === "tv" && (showNext || isExpanded)
             ? <ShowProgress entry={item} token={token} expanded={isExpanded} renderRow={renderRow}
-                showNext={showNext} onActivityChange={onActivityChange} />
+                showNext={showNext} onActivityChange={onActivityChange} version={progressVersion} />
             : renderRow()}
         </article>;
       })}</div>

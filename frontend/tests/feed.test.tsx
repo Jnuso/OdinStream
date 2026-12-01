@@ -8,7 +8,7 @@ import { fetchFeed, type Post } from "../src/data/social";
 vi.mock("../src/data/social", async (original) => ({ ...await original<typeof import("../src/data/social")>(), fetchFeed: vi.fn() }));
 const fetchMock = vi.mocked(fetchFeed);
 afterEach(() => { cleanup(); clearCatalogCache(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
-const props = { token: "token", viewerId: "me", scope: "following" as const, onScope: vi.fn(), onOpenProfile: vi.fn(), onOpenTitle: vi.fn(), onEdit: vi.fn(), onNewPost: vi.fn(), reloadKey: 0 };
+const props = { token: "token", viewerId: "me", scope: "following" as const, onScope: vi.fn(), onOpenProfile: vi.fn(), onOpenTitle: vi.fn(), onEdit: vi.fn(), reloadKey: 0 };
 function page(title: string) {
   const post: Post = { id: title, title_name: title, media_type: "movie", tmdb_id: 1, poster_path: null, release_date: null, rating: 4.5, review: "Worth a watch.", created_at: "2026-11-19T12:00:00Z", updated_at: "2026-11-19T12:00:00Z", author: { id: "me", display_name: "Me", handle: "me" } };
   return { items: [post], next_offset: null };
@@ -46,7 +46,7 @@ it("keeps the current feed visible until the next tab is ready", async () => {
   expect(screen.getByRole("button", { name: /^Following$/, pressed: true })).toBeTruthy();
   expect(screen.getByRole("button", { name: /^Following title/ })).toBeTruthy();
   await act(async () => pending.resolve(page("Public title")));
-  expect(screen.getByRole("button", { name: /^Public$/, pressed: true })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Everyone", pressed: true })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Following title/ })).toBeNull();
   expect(screen.getByRole("button", { name: /^Public title/ })).toBeTruthy();
 });

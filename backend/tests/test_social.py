@@ -58,8 +58,12 @@ class FakeStore:
                 if row["author_id"] == profile_id][offset:offset + limit]
 
     def posts_for_title(self, user_id, media_type, tmdb_id, limit):
-        return [shape_post(row) for row in self.posts.values()
-                if row["media_type"] == media_type and row["tmdb_id"] == tmdb_id]
+        items = [{**shape_post(row), "viewer_follows": (user_id, row["author_id"]) in self.follows}
+                 for row in self.posts.values() if row["media_type"] == media_type and row["tmdb_id"] == tmdb_id]
+        ratings = [item["rating"] for item in items if item["viewer_follows"]]
+        return {"items": items[:limit], "following": {
+            "count": len(ratings), "average": sum(ratings) / len(ratings) if ratings else None,
+        }}
 
     def create(self, user_id, media_type, tmdb_id, title, rating, review):
         if any(row["author_id"] == user_id and row["media_type"] == media_type

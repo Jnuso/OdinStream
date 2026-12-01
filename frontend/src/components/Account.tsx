@@ -8,7 +8,7 @@ import StreamingServicePicker from "./StreamingServicePicker";
 import { favoriteKey, type Favorite } from "../data/favorites";
 import { preferenceOptions, type createPreferencesCache, type Preferences } from "../data/preferencesCache";
 
-function AccountFavorites({ token, onChange }: { token: string; onChange?: () => void }) {
+export function AccountFavorites({ token, onChange }: { token: string; onChange?: () => void }) {
   const [items, setItems] = useState<Favorite[] | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -63,7 +63,7 @@ function AccountFavorites({ token, onChange }: { token: string; onChange?: () =>
   </section>;
 }
 
-function AccountPreferences({ token, cache, onChange }: {
+export function AccountPreferences({ token, cache, onChange }: {
   token: string; cache?: ReturnType<typeof createPreferencesCache>; onChange?: () => void;
 }) {
   const [preferences, setPreferences] = useState<Preferences | null>(() => cache?.peekFresh() ?? null);
@@ -130,13 +130,45 @@ function AccountPreferences({ token, cache, onChange }: {
   else content = error
     ? <button className="secondary" onClick={() => setReload(value => value + 1)}>Retry loading preferences</button>
     : <Skeleton label="Loading preferences…" variant="form" />;
-  return <section className="account-preferences preferences"><h2>Account preferences</h2>
+  return <section className="account-preferences preferences"><h2>Genres and services</h2>
     {error && <p className="form-error" role="alert">{error}</p>}
     {content}
   </section>;
 }
 
 type Mode = "signin" | "signup" | "reset" | "recovery";
+
+function ChangeCredential({ field }: { field: "email" | "password" }) {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ kind: "success" | "error"; text: string }>();
+  const isEmail = field === "email";
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || busy) return;
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      const { error } = isEmail
+        ? await supabase.auth.updateUser({ email: value.trim() }, { emailRedirectTo: window.location.origin + "/" })
+        : await supabase.auth.updateUser({ password: value });
+      if (error) throw error;
+      setValue("");
+      setStatus({ kind: "success", text: isEmail ? "Check your inbox for confirmation instructions." : "Password updated." });
+    } catch (error) {
+      setStatus({ kind: "error", text: error instanceof Error ? error.message : `Could not change your ${field}.` });
+    } finally { setBusy(false); }
+  }
+  return <form className="account-form change-credential" onSubmit={submit}>
+    <label htmlFor={`change-${field}`}>New {field}</label>
+    <input id={`change-${field}`} type={field} value={value} required
+      autoComplete={isEmail ? "email" : "new-password"} minLength={isEmail ? undefined : 8}
+      onChange={event => setValue(event.target.value)} />
+    <button className="secondary" type="submit" disabled={busy || !value}>{busy ? "Updating…" : `Change ${field}`}</button>
+    {status && <p className={status.kind === "error" ? "form-error" : undefined}
+      role={status.kind === "error" ? "alert" : "status"}>{status.text}</p>}
+  </form>;
+}
 
 function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => void }) {
   const [password, setPassword] = useState("");
@@ -196,12 +228,11 @@ function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => v
 }
 
 export default function Account({ session, recovery, callbackError, onClearCallbackError, onRecoveryComplete, onDeleted,
-  preferencesCache, onPreferencesChange, onFavoritesChange }: {
+  onSignedIn, embedded = false }: {
   session: Session | null; recovery: boolean; callbackError: string | null;
   onClearCallbackError: () => void; onRecoveryComplete: () => void; onDeleted: () => void;
-  preferencesCache?: ReturnType<typeof createPreferencesCache>;
-  onPreferencesChange?: () => void;
-  onFavoritesChange?: () => void;
+  onSignedIn?: () => void;
+  embedded?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
@@ -221,6 +252,7 @@ export default function Account({ session, recovery, callbackError, onClearCallb
         const { error } = await client.auth.signInWithPassword({ email, password });
         if (error) throw error;
         setMessage("Signed in.");
+        onSignedIn?.();
       } else if (mode === "signup") {
         const { error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + "/" } });
         if (error) throw error;
@@ -249,12 +281,15 @@ export default function Account({ session, recovery, callbackError, onClearCallb
     finally { setBusy(false); }
   }
 
-  if (session && mode !== "recovery") return <section className="account-page"><div className="page-heading"><div><h1>Account</h1><p>Your preferences and sign-in details, all in one place.</p></div></div>{callbackError && <p className="form-error" role="alert">{callbackError}</p>}<div className="account-summary"><div><h2>Signed in</h2><p>{session.user.email}</p></div><button className="secondary" onClick={async () => {
-    const { error } = await client.auth.signOut();
-    if (error) setError(error.message);
-  }}>Sign out</button></div>{error && <p className="form-error" role="alert">{error}</p>}
-    <AccountPreferences key={session.user.id} token={session.access_token} cache={preferencesCache} onChange={onPreferencesChange} />
-    <AccountFavorites key={`favorites-${session.user.id}`} token={session.access_token} onChange={onFavoritesChange} />
+  if (session && !recovery && mode !== "recovery") return <section className="account-page">
+    {embedded ? <h2>Account settings</h2> : <div className="page-heading"><h1>Account settings</h1></div>}
+    {callbackError && <p className="form-error" role="alert">{callbackError}</p>}
+    <section className="account-preferences">
+      <h3>Sign-in details</h3>
+      <p className="muted">{session.user.email}</p>
+      <ChangeCredential field="email" />
+      <ChangeCredential field="password" />
+    </section>
     <DeleteAccount token={session.access_token} onDeleted={onDeleted} />
   </section>;
 

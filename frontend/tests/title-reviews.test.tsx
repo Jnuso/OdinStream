@@ -15,10 +15,11 @@ function fixture(own: boolean, status: string | null = null, laterPage = false) 
     const url = new URL(String(input), "http://localhost");
     const path = url.pathname;
     if (path === "/api/me/saved-titles") {
-      if (init?.method === "POST") return new Response(JSON.stringify({ status: "watchlist" }), { status: 201 });
+      if (init?.method === "POST") return new Response(JSON.stringify({ id: "saved-id", status: "watchlist" }), { status: 201 });
       if (laterPage && url.searchParams.get("offset") === "0") return new Response(JSON.stringify({ items: [], next_offset: 50 }));
-      return new Response(JSON.stringify({ items: status ? [{ media_type: "movie", tmdb_id: 603, status }] : [], next_offset: null }));
+      return new Response(JSON.stringify({ items: status ? [{ id: "saved-id", media_type: "movie", tmdb_id: 603, status }] : [], next_offset: null }));
     }
+    if (path.endsWith("/saved-id")) return Response.json({ id: "saved-id", status: "watched" });
     return new Response(JSON.stringify(path.endsWith("/recommendations") ? { items: [title], basis: "genres" } : path.endsWith("/posts") ? { items: own ? [post] : [] } : title));
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -28,15 +29,15 @@ it("opens a title review with the selected title", async () => {
   fixture(false); const review = vi.fn();
   render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onOpenTitle={vi.fn()} onOpenProfile={vi.fn()} onReview={review} />);
   await screen.findByText("No reviews yet. Share what you thought.");
-  fireEvent.click(screen.getByRole("button", { name: "Write a review" }));
+  fireEvent.click(screen.getByRole("button", { name: "Rate" }));
   expect(review).toHaveBeenCalledWith(title);
 });
 
 it("recognizes a watchlisted title even on a later library page", async () => {
   const fetchMock = fixture(false, "watchlist", true);
   render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onOpenTitle={vi.fn()} onOpenProfile={vi.fn()} />);
-  const button = await screen.findByRole("button", { name: /In your watchlist/ }) as HTMLButtonElement;
-  expect(button.disabled).toBe(true);
+  const status = await screen.findByRole("combobox", { name: "Viewing status" }) as HTMLSelectElement;
+  expect(status.value).toBe("watchlist");
   expect(screen.queryByRole("button", { name: "Add to watchlist" })).toBeNull();
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes("offset=50"))).toBe(true);
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
@@ -46,24 +47,27 @@ it("updates the button immediately after adding a title", async () => {
   const fetchMock = fixture(false);
   render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onOpenTitle={vi.fn()} onOpenProfile={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
-  const button = await screen.findByRole("button", { name: /In your watchlist/ }) as HTMLButtonElement;
-  expect(button.disabled).toBe(true);
-  fireEvent.click(button);
+  const status = await screen.findByRole("combobox", { name: "Viewing status" }) as HTMLSelectElement;
+  expect(status.value).toBe("watchlist");
+  fireEvent.change(status, { target: { value: "watched" } });
+  await screen.findByText("Status changed to Watched.");
+  expect(status.value).toBe("watched");
+  expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/saved-id") && init?.method === "PATCH")).toBe(true);
   await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1));
 });
 
 it("shows the existing watched status without offering a duplicate save", async () => {
   fixture(false, "watched");
   render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onOpenTitle={vi.fn()} onOpenProfile={vi.fn()} />);
-  const button = await screen.findByRole("button", { name: "Watched", exact: true }) as HTMLButtonElement;
-  expect(button.disabled).toBe(true);
+  const status = await screen.findByRole("combobox", { name: "Viewing status" }) as HTMLSelectElement;
+  expect(status.value).toBe("watched");
   expect(screen.queryByRole("button", { name: "Add to watchlist" })).toBeNull();
 });
 it("offers to edit an existing review instead of creating a duplicate", async () => {
   fixture(true); const edit = vi.fn(); const review = vi.fn();
   render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onOpenTitle={vi.fn()} onOpenProfile={vi.fn()} onReview={review} onEdit={edit} viewerId="me" />);
   expect(await screen.findByText("Still holds up.")).toBeTruthy();
-  fireEvent.click(await screen.findByRole("button", { name: "Edit your review" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit rating" }));
   expect(edit).toHaveBeenCalledWith(post);
   expect(review).not.toHaveBeenCalled();
 });

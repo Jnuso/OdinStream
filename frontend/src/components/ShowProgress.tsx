@@ -9,10 +9,12 @@ type Season = { season_number: number; name: string; episode_count: number };
 type Progress = { items: Watched[]; last_watched: Watched | null };
 type Entry = { id: string; tmdb_id: number; status?: string; title?: { seasons: Season[] } };
 
-export default function ShowProgress({ entry, token, expanded, onActivityChange, renderRow, showNext = true }: {
+export default function ShowProgress({ entry, token, expanded, onActivityChange, renderRow, renderPanel, showNext = true, version = 0 }: {
   entry: Entry; token: string; expanded: boolean; onActivityChange?: () => void;
   renderRow?: (nextEpisode?: ReactNode) => ReactNode;
+  renderPanel?: (panel: ReactNode) => ReactNode;
   showNext?: boolean;
+  version?: number;
 }) {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [season, setSeason] = useState<number | null>(null);
@@ -48,7 +50,7 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
       .then(data => { if (active) setProgress(data); })
       .catch(err => { if (active) { setError(err instanceof Error ? err.message : "Could not load progress."); setNext({ label: "Next episode unavailable", detail: "Episode progress could not be loaded." }); } });
     return () => { active = false; mounted.current = false; };
-  }, [entry.id, token]);
+  }, [entry.id, token, version]);
 
   useEffect(() => {
     if (!progress || busy) return;
@@ -146,11 +148,9 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
   if (entry.status === "completed" && !expanded && !renderRow) return null;
 
   const nextEpisode = showNext && entry.status !== "completed"
-    ? <p className="library-next">{next?.label ?? <span className="next-placeholder" aria-label="Finding next episode" />}</p>
+    ? <span className="library-next">{next?.label ?? <span className="next-placeholder" aria-label="Finding next episode" />}</span>
     : undefined;
-  return <>
-    {renderRow ? renderRow(nextEpisode) : nextEpisode}
-    {expanded && <div className="episode-progress" aria-busy={busy}>
+  const panel = expanded && <div className="episode-progress" aria-busy={busy}>
       <h3>Episode progress</h3>
       {progress && <p>{watched.length} episode{watched.length === 1 ? "" : "s"} marked watched. {next?.detail}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -166,6 +166,9 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
           return <li key={ep.episode_number}><label><input type="checkbox" checked={selected} disabled={!progress} aria-disabled={busy} onChange={() => { if (!busy) void change(selected ? "DELETE" : "PUT", ep.episode_number); }} /> {ep.name || `Episode ${ep.episode_number}`} (E{ep.episode_number}){ep.missing && " · saved progress, details unavailable"}</label></li>;
         })}</ol> : episodes && <p>No episode information available.</p>}
       </div>}
-    </div>}
+    </div>;
+  return <>
+    {renderRow ? renderRow(nextEpisode) : nextEpisode}
+    {expanded && (renderPanel ? renderPanel(panel) : panel)}
   </>;
 }

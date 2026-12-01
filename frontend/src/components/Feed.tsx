@@ -13,7 +13,7 @@ export default function Feed({
   onOpenTitle,
   onEdit,
   onPostDeleted,
-  onNewPost,
+  people,
   reloadKey,
   cache,
 }: {
@@ -25,7 +25,7 @@ export default function Feed({
   onOpenTitle: (mediaType: Post["media_type"], tmdbId: number) => void;
   onEdit: (post: Post) => void;
   onPostDeleted?: () => void;
-  onNewPost: () => void;
+  people?: React.ReactNode;
   reloadKey: number;
   cache?: ReturnType<typeof createPageCache<Awaited<ReturnType<typeof fetchFeed>>>>;
 }) {
@@ -72,13 +72,7 @@ export default function Feed({
 
   return (
     <>
-      <section className="share-prompt">
-        <button onClick={onNewPost}>Rate a movie or show…</button>
-        <button className="prompt-plus" aria-label="Create a new post" onClick={onNewPost}>
-          +
-        </button>
-      </section>
-      <div className="feed-tabs" aria-label="Feed selection">
+      <div className="feed-tabs" role="group" aria-label="Activity views">
         <button
           aria-pressed={displayedScope === "following"}
           className={displayedScope === "following" ? "active" : ""}
@@ -91,9 +85,10 @@ export default function Feed({
           className={displayedScope === "public" ? "active" : ""}
           onClick={() => onScope("public")}
         >
-          Public
+          Everyone
         </button>
       </div>
+      {people}
       <div aria-busy={pending && !error} aria-label="Feed posts">
       {error ? (
         <section className="empty">
@@ -120,20 +115,8 @@ export default function Feed({
           }}
           empty={
             <section className="empty">
-              <h2>
-                {displayedScope === "following" ? "Your following feed is empty." : "No ratings yet."}
-              </h2>
-              <p>
-                {displayedScope === "following"
-                  ? "Follow other viewers to see their reviews here, or read the public feed."
-                  : "Be the first to rate a movie or show."}
-              </p>
-              <button
-                className="primary"
-                onClick={() => (displayedScope === "following" ? onScope("public") : onNewPost())}
-              >
-                {displayedScope === "following" ? "Explore the public feed →" : "Write the first post →"}
-              </button>
+              <h2>{displayedScope === "following" ? "Nothing from people you follow yet." : "No ratings yet."}</h2>
+              <p>Follow people or rate a title to get started.</p>
             </section>
           }
         />

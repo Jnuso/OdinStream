@@ -21,7 +21,7 @@ function recommendationReason(item: Recommendation): string {
 }
 
 export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeatured, version = 0,
-  cache, streamingOnly, onStreamingOnlyChange }: {
+  cache, streamingOnly, onStreamingOnlyChange, compact = false }: {
   token: string | null;
   onOpenTitle?: (type: MediaType, id: number) => void;
   onOpenAccount?: () => void;
@@ -30,6 +30,7 @@ export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeat
   cache?: RecommendationCaches;
   streamingOnly?: boolean;
   onStreamingOnlyChange?: (enabled: boolean) => void;
+  compact?: boolean;
 }) {
   const [localFilter, setLocalFilter] = useState(false);
   const serviceFilter = streamingOnly ?? localFilter;
@@ -91,15 +92,22 @@ export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeat
   }}>Show all picks</button>;
 
   return (
-    <section className="discover-page">
-      <div className="page-heading"><div><h1>Discover</h1><p>Movies and shows picked for your tastes.</p></div></div>
+    <section className={compact ? "home-picks" : "discover-page"} aria-label={compact ? "For you" : undefined}>
+      {compact ? <div className="home-section-heading">
+        <h2>For you</h2>
+        <div className="home-picks-actions">
+          <button ref={filterButton} type="button" className="service-chip" aria-pressed={serviceFilter}
+            onClick={() => setServiceFilter(!serviceFilter)}>On my services</button>
+          <button type="button" className="text-button" onClick={onOpenAccount}>Tune picks</button>
+        </div>
+      </div> : <div className="page-heading"><div><h1>Discover</h1><p>Movies and shows picked for your tastes.</p></div></div>}
       {!token ? <div className="empty">
         <h2>Find picks for you</h2>
         <p>Sign in and choose a few favorites to get recommendations.</p>
         <button className="primary" onClick={onOpenAccount}>Sign in</button>
         <button className="secondary" onClick={onOpenFeatured}>Browse Featured</button>
       </div> : <>
-        <div className="discover-services">
+        {!compact && <div className="discover-services">
           <button ref={filterButton} type="button" className="secondary" aria-pressed={serviceFilter}
             onClick={() => setServiceFilter(!serviceFilter)}>
             Filter by my streaming services: {serviceFilter ? "On" : "Off"}
@@ -107,9 +115,9 @@ export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeat
           <button type="button" className="secondary" onClick={onOpenAccount}>
             {needsServices ? "Manage streaming services" : "Manage tastes and services"}
           </button>
-        </div>
+        </div>}
         <section className="recommendations" aria-label="Recommended titles">
-          <div className="section-heading"><h2>{heading}</h2></div>
+          {!compact && <div className="section-heading"><h2>{heading}</h2></div>}
           {(recommendedError || partialAvailability) && <div>
             {recommendedError ? <p className="form-error" role="alert">{recommendedError.message}</p>
               : <p role="status">{retryingAvailability ? "Checking for more picks…" : "Some streaming availability could not be checked."}</p>}
@@ -122,8 +130,8 @@ export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeat
             : recommended.length === 0 ? <div className="empty">
               <h3>{serviceFilter ? "No picks on your saved services" : "No recommendations yet"}</h3>
               {serviceFilter ? showAllPicks : <>
-                <p>Pick genres in Account, or favorite a title or person while browsing.</p>
-                <button type="button" className="secondary" onClick={onOpenFeatured}>Browse Featured</button>
+                <p>{compact ? "Choose genres in Tastes, or favorite a title or person while browsing." : "Pick genres in Account, or favorite a title or person while browsing."}</p>
+                <button type="button" className="secondary" onClick={onOpenFeatured}>{compact ? "See trending" : "Browse Featured"}</button>
               </>}
             </div> : (
             <div className="discover-results recommendation-grid">
@@ -141,8 +149,9 @@ export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeat
                       <small>
                         {item.media_type === "tv" ? "TV show" : "Movie"}
                         {formatYear(item.release_date) ? ` · ${formatYear(item.release_date)}` : ""}
-                        {reason ? ` · ${reason}` : ""}
+                        {!compact && reason ? ` · ${reason}` : ""}
                       </small>
+                      {compact && <span className="recommendation-reason">{reason || (data?.basis === "popular" ? "Popular pick" : "Recommended for you")}</span>}
                     </span>
                   </button>
                 );

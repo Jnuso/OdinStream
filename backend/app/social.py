@@ -136,15 +136,31 @@ class PostgresSocialStore:
             limit %s offset %s""", (scope, scope, user_id, user_id, limit, offset), many=True)
         return [shape_post(row) for row in rows]
 
-    def posts_for_title(self, user_id: str, media_type: str, tmdb_id: int, limit: int) -> list[dict]:
+    def posts_for_title(self, user_id: str, media_type: str, tmdb_id: int, limit: int) -> dict:
         rows = self._run(user_id, f"""
-            select {POST_COLUMNS}
-            from public.posts post
-            join public.profiles author on author.user_id = post.user_id
-            where post.media_type = %s and post.tmdb_id = %s
-            order by post.created_at desc, post.id desc
-            limit %s""", (media_type, tmdb_id, limit), many=True)
-        return [shape_post(row) for row in rows]
+            with title_posts as (
+                select {POST_COLUMNS},
+                    exists(select 1 from public.follows f
+                        where f.follower_id = %s and f.followee_id = post.user_id
+                            and f.status = 'following') as viewer_follows
+                from public.posts post
+                join public.profiles author on author.user_id = post.user_id
+                where post.media_type = %s and post.tmdb_id = %s
+            )
+            select title_posts.*,
+                count(*) filter (where viewer_follows) over () as following_count,
+                avg(rating) filter (where viewer_follows) over () as following_average
+            from title_posts
+            order by (author_id = %s) desc, viewer_follows desc, created_at desc, id desc
+            limit %s""", (user_id, media_type, tmdb_id, user_id, limit), many=True)
+        average = rows[0]["following_average"] if rows else None
+        return {
+            "items": [{**shape_post(row), "viewer_follows": row["viewer_follows"]} for row in rows],
+            "following": {
+                "count": rows[0]["following_count"] if rows else 0,
+                "average": float(average) if average is not None else None,
+            },
+        }
 
     def posts_by_author(self, user_id: str, profile_id: str, limit: int, offset: int) -> list[dict]:
         rows = self._run(user_id, f"""
@@ -490,7 +506,7 @@ def read_title_posts(media_type: MediaType, tmdb_id: int,
                      store: PostgresSocialStore = Depends(social_store)) -> dict:
     if tmdb_id <= 0:
         raise APIError(422, "invalid_title", "Title IDs must be positive.")
-    return {"items": store.posts_for_title(user.id, media_type, tmdb_id, 30)}
+    return store.posts_for_title(user.id, media_type, tmdb_id, 30)
 
 
 @router.post("/titles/{media_type}/{tmdb_id}/posts", status_code=201)

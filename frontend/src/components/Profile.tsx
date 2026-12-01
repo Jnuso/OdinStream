@@ -16,6 +16,7 @@ import ProfileConnections, { type ConnectionDirection } from "./ProfileConnectio
 import "./Profile.css";
 import Skeleton from "./Skeleton";
 import type { createPageCache } from "../data/pageCache";
+import type { ProfileSection } from "../data/navigation";
 
 function canReadPosts(profile: ProfileData, viewerId: string) {
   return profile.can_view_posts ?? (profile.id === viewerId || profile.visibility === "public" || profile.viewer_follows);
@@ -32,7 +33,11 @@ export default function Profile({
   onChanged,
   onPostDeleted,
   onOpenAccount,
-  followRequests,
+  activeSection = "reviews",
+  onSectionChange,
+  tastes,
+  settings,
+  requestCount,
   ownProfile,
 }: {
   token: string;
@@ -45,7 +50,11 @@ export default function Profile({
   onChanged: () => void;
   onPostDeleted?: () => void;
   onOpenAccount: () => void;
-  followRequests?: ReactNode;
+  activeSection?: ProfileSection;
+  onSectionChange?: (section: ProfileSection) => void;
+  tastes?: ReactNode;
+  settings?: ReactNode;
+  requestCount?: ReactNode;
   ownProfile?: {
     summary: ReturnType<typeof createPageCache<ProfileData>>;
     posts: ReturnType<typeof createPageCache<Post[]>>;
@@ -53,6 +62,7 @@ export default function Profile({
 }) {
   const target = profileId === "me" ? viewerId : profileId;
   const isSelf = target === viewerId;
+  const showReviews = !isSelf || activeSection === "reviews";
   const [profile, setProfile] = useState<ProfileData | null>(() => (isSelf && ownProfile?.summary.peek()) || null);
   const [posts, setPosts] = useState<Post[] | null>(() => (isSelf && ownProfile?.posts.peek()) || null);
   const [loadedFor, setLoadedFor] = useState<{ token: string; target: string } | null>(() =>
@@ -70,7 +80,7 @@ export default function Profile({
     let active = true;
     setError("");
     const request = isSelf && ownProfile
-      ? Promise.all([ownProfile.summary.load(), ownProfile.posts.load()])
+      ? Promise.all([ownProfile.summary.load(), showReviews ? ownProfile.posts.load() : Promise.resolve([])])
       : fetchProfile(token, target).then(async data => {
         const items = canReadPosts(data, viewerId) ? await fetchProfilePosts(token, target) : [];
         return [data, items] as const;
@@ -86,7 +96,7 @@ export default function Profile({
     return () => {
       active = false;
     };
-  }, [token, viewerId, target, isSelf, ownProfile, attempt, reloadKey]);
+  }, [token, viewerId, target, isSelf, ownProfile, attempt, reloadKey, showReviews]);
 
   useEffect(() => {
     let active = true;
@@ -172,7 +182,13 @@ export default function Profile({
           </button>
         )}
       </section>
-      {isSelf && followRequests}
+      {isSelf && onSectionChange && <div className="profile-tabs feed-tabs" role="group" aria-label="Profile sections">
+        {([["reviews", "Reviews"], ["tastes", "Tastes"], ["settings", "Settings"]] as const).map(([section, label]) =>
+          <button key={section} className={activeSection === section ? "active" : ""}
+            aria-pressed={activeSection === section} onClick={() => onSectionChange(section)}>
+            {label}{section === "settings" && requestCount}
+          </button>)}
+      </div>}
       {canViewConnections && connections?.target === target && connections.token === token && (
         <ProfileConnections
           token={token}
@@ -199,7 +215,7 @@ export default function Profile({
         />
         </Modal>
       )}
-      <div className="social-layout">
+      {!showReviews ? (activeSection === "tastes" ? tastes : settings) : <div className="profile-reviews">
         <div className="feed-column">
           {canViewPosts ? <><div className="section-heading">
             <h2>{isSelf ? "Your" : `${profile.display_name.split(" ")[0]}’s`} ratings &amp; reviews</h2>
@@ -230,7 +246,7 @@ export default function Profile({
             <p>{profile.viewer_requested ? "Your follow request is pending approval." : "Request to follow to see their ratings and reviews."}</p>
           </section>}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -373,7 +389,7 @@ function ProfileSettings({
           {saving ? "Saving…" : "Save profile"}
         </button>
         <button className="secondary" type="button" onClick={onOpenAccount}>
-          Manage preferences
+          Manage tastes
         </button>
       </form>
       <form className="account-form" onSubmit={async (event) => {

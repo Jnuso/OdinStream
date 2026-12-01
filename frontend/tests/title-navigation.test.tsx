@@ -118,7 +118,7 @@ it("loads an actor profile and persists the favorite toggle across panel visits"
   expect(favorited).toBe(false);
 });
 
-it("waits for Featured and lets Feed join its in-flight preload", async () => {
+it("loads Continue watching on Home and waits to fetch Activity until it opens", async () => {
   let resolveTrending!: (response: Response) => void;
   let resolveLibrary!: (response: Response) => void;
   let resolveFeed!: (response: Response) => void;
@@ -138,20 +138,19 @@ it("waits for Featured and lets Feed join its in-flight preload", async () => {
   }));
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
-  await screen.findByRole("heading", { name: "Featured" });
-  expect(order).toEqual([]);
-  await act(async () => resolveTrending(Response.json({ items: [{ ...title, backdrop_path: "/hero.jpg" }] })));
+  await screen.findByRole("heading", { name: "Home" });
   await waitFor(() => expect(order).toEqual(["library"]));
+  await act(async () => resolveTrending(Response.json({ items: [{ ...title, backdrop_path: "/hero.jpg" }] })));
   await act(async () => resolveLibrary(Response.json({ items: [] })));
-  await waitFor(() => expect(order).toEqual(["library", "feed"]));
-  fireEvent.click(screen.getAllByRole("button", { name: "Feed", exact: true })[0]);
-  await screen.findByRole("heading", { name: "Feed" });
+  expect(order).toEqual(["library"]);
+  fireEvent.click(screen.getByRole("button", { name: "Activity", exact: true }));
+  await screen.findByRole("heading", { name: "Activity" });
   await act(async () => resolveFeed(Response.json({ items: [post], next_offset: null })));
   await screen.findByRole("button", { name: "Open Severance details" });
   expect(order).toEqual(["library", "feed"]);
 });
 
-it("keeps Discover's filter and fresh picks across navigation and reloads both lists after saving preferences", async () => {
+it("defaults Home to saved services, preserves the viewer's choice, and refreshes picks when tastes change", async () => {
   let preferences = { favorite_genres: [], streaming_services: ["Netflix"] };
   const requests: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -175,25 +174,25 @@ it("keeps Discover's filter and fresh picks across navigation and reloads both l
   window.history.replaceState(null, "", "/#/discover");
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
+  await screen.findByText("Streaming original");
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: true }));
   await screen.findByText("Unfiltered original");
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: Off" }));
-  await screen.findByText("Streaming original");
 
-  await visit("account");
+  await visit("profile/me/tastes");
   await screen.findByRole("button", { name: "Save preferences" });
-  await visit("discover");
-  await screen.findByText("Streaming original");
-  expect(requests).toEqual(["Unfiltered original", "Streaming original"]);
+  await visit("home");
+  await screen.findByText("Unfiltered original");
+  expect(requests).toEqual(["Streaming original", "Unfiltered original"]);
 
-  await visit("account");
+  await visit("profile/me/tastes");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Max" }));
   fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
   await screen.findByText("Preferences saved.");
-  await visit("discover");
-  await screen.findByText("Streaming updated");
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: On" }));
+  await visit("home");
   await screen.findByText("Unfiltered updated");
-  expect(requests).toEqual(["Unfiltered original", "Streaming original", "Streaming updated", "Unfiltered updated"]);
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: false }));
+  await screen.findByText("Streaming updated");
+  expect(requests).toEqual(["Streaming original", "Unfiltered original", "Unfiltered updated", "Streaming updated"]);
 });
 
 it("reuses fresh Discover results after following another account", async () => {
@@ -254,6 +253,7 @@ it.each(["feed", "profile/me"])("refreshes Discover after deleting a review from
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
   await screen.findByText("Another show");
   await visit(route);
+  fireEvent.click(await screen.findByText("Review actions"));
   fireEvent.click(await screen.findByRole("button", { name: "Delete", exact: true }));
   fireEvent.click(await screen.findByRole("button", { name: "Delete post" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Open Severance details" })).toBeNull());

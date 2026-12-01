@@ -4,9 +4,8 @@ import { formatYear, type MediaType, type TitleSummary } from "../data/social";
 import Poster from "./Poster";
 import Skeleton from "./Skeleton";
 
-export default function Featured({ onOpenTitle, onReady }: {
+export default function Featured({ onOpenTitle }: {
   onOpenTitle: (type: MediaType, id: number) => void;
-  onReady: (ready: boolean) => void;
 }) {
   const [items, setItems] = useState<TitleSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -20,17 +19,8 @@ export default function Featured({ onOpenTitle, onReady }: {
     return () => { active = false; };
   }, [attempt]);
 
-  useEffect(() => {
-    if (items === null && !failed) return;
-    let afterPaint = 0;
-    const frame = requestAnimationFrame(() => {
-      afterPaint = requestAnimationFrame(() => onReady(true));
-    });
-    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(afterPaint); };
-  }, [failed, items, onReady]);
-
-  return <section className="discover-page">
-    <div className="page-heading"><div><h1>Featured</h1><p>What’s trending this week.</p></div></div>
+  return <section id="trending" className="home-trending" aria-labelledby="trending-heading">
+    <h2 id="trending-heading">Trending</h2>
     {failed ? <div role="alert">
       <p>Trending titles are unavailable.</p>
       <button className="secondary" onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>Try again</button>
@@ -38,7 +28,7 @@ export default function Featured({ onOpenTitle, onReady }: {
       : ([["movie", "Trending movies"], ["tv", "Trending TV"]] as const).map(([type, label]) => {
         const titles = items.filter(item => item.media_type === type);
         return <section className="recommendations" key={type} aria-label={label}>
-          <div className="section-heading"><h2>{label}</h2></div>
+          <h3>{type === "movie" ? "Movies" : "TV shows"}</h3>
           {titles.length === 0 ? <p className="muted">No trending titles this week.</p> : <div className="discover-results recommendation-grid">
             {titles.map(item => <button className="discover-result" key={item.id} onClick={() => onOpenTitle(type, item.id)}>
               <Poster name={item.name} posterPath={item.poster_path} size="w342" />

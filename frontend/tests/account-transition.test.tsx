@@ -50,7 +50,7 @@ it("lets a failed setup check retry and resume onboarding", async () => {
   expect(mocks.api).toHaveBeenCalledTimes(2);
 });
 
-it("keeps the setup step on token refresh and opens Discover after completion", async () => {
+it("keeps the setup step on token refresh and opens Home after completion", async () => {
   window.location.hash = "#/account";
   mocks.api.mockImplementation(async (path, _token, options) => {
     if (path === "/api/me/setup") return { setup_complete: options?.method === "PUT" };
@@ -68,6 +68,6 @@ it("keeps the setup step on token refresh and opens Discover after completion", 
   for (let step = 2; step <= 5; step++) {
     fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
   }
-  await screen.findByRole("heading", { name: "Discover" });
-  expect(window.location.hash).toMatch(/^#\/discover(?:\?|$)/);
+  await screen.findByRole("heading", { name: "Home" });
+  expect(window.location.hash).toMatch(/^#\/home(?:\?|$)/);
 });

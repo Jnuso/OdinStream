@@ -96,10 +96,15 @@ export default function PostCard({
       </div>
       {(isOwn || showProfileLink) && <div className="post-footer">
         {isOwn ? (
-          <div>
-            <button onClick={() => onEdit(post)}>Edit post</button>
+          <details className="review-actions">
+            <summary>Review actions</summary>
+            <button onClick={event => {
+              const menu = event.currentTarget.closest("details");
+              if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
+              onEdit(post);
+            }}>Edit post</button>
             <button onClick={() => onDelete(post)}>Delete</button>
-          </div>
+          </details>
         ) : (
           <button onClick={() => onOpenProfile(post.author.id)}>
             View profile <span>→</span>

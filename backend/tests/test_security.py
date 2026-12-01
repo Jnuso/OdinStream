@@ -170,7 +170,7 @@ class _FakeSocialStore:
         return [shape_post(p) for p in self.posts.values() if p["author_id"] == target_id][offset : offset + limit]
 
     def posts_for_title(self, user_id, media_type, tmdb_id, limit):
-        return []
+        return {"items": [], "following": {"count": 0, "average": None}}
 
     def create(self, user_id, media_type, tmdb_id, title, rating, review):
         post_id = str(uuid4())

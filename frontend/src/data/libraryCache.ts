@@ -14,6 +14,11 @@ export const libraryFilters = [
   ["completed", "Completed"],
 ] as const;
 export type LibraryFilter = typeof libraryFilters[number][0];
+export const viewingStatuses = {
+  movie: ["watchlist", "watched"],
+  tv: ["watchlist", "watching", "completed", "paused", "dropped"],
+} as const;
+export const viewingStatusLabels: Record<string, string> = Object.fromEntries(libraryFilters);
 
 export function fetchLibraryPage(token: string | null, filter: LibraryFilter, offset = 0) {
   const query = new URLSearchParams({ offset: String(offset) });
@@ -22,6 +27,9 @@ export function fetchLibraryPage(token: string | null, filter: LibraryFilter, of
 }
 
 export function createLibraryCache(token: string | null) {
+  const inProgress = createPageCache(() => api<LibraryPage>(
+    "/api/me/saved-titles?group=in-progress&limit=6", token ?? undefined,
+  ));
   const pages = {
     all: createPageCache(() => fetchLibraryPage(token, "all")),
     watching: createPageCache(() => fetchLibraryPage(token, "watching")),
@@ -33,8 +41,10 @@ export function createLibraryCache(token: string | null) {
   };
   return {
     pages,
+    inProgress,
     invalidate() {
       for (const page of Object.values(pages)) page.invalidate();
+      inProgress.invalidate();
     },
   };
 }
