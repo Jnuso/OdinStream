@@ -23,6 +23,13 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); clearCatalogCache(); vi.unstubAllGlobals(); auth.changed = null; window.history.replaceState(null, "", "/"); });
 
+async function visit(page: string) {
+  await act(async () => {
+    window.history.replaceState(null, "", `/#/${page}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+}
+
 it("shows movie director portraits above the cast", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({
     ...title, media_type: "movie",
@@ -142,6 +149,146 @@ it("waits for Featured and lets Feed join its in-flight preload", async () => {
   await act(async () => resolveFeed(Response.json({ items: [post], next_offset: null })));
   await screen.findByRole("button", { name: "Open Severance details" });
   expect(order).toEqual(["library", "feed"]);
+});
+
+it("keeps Discover's filter and fresh picks across navigation and reloads both lists after saving preferences", async () => {
+  let preferences = { favorite_genres: [], streaming_services: ["Netflix"] };
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname === "/api/me/setup") return Response.json({ setup_complete: true });
+    if (url.pathname === "/api/me/profile") return Response.json(profile);
+    if (url.pathname === "/api/catalog/streaming-services") return Response.json({ items: ["Netflix", "Max"] });
+    if (url.pathname === "/api/me/preferences") {
+      if (init?.method === "PUT") preferences = JSON.parse(String(init.body));
+      return Response.json(preferences);
+    }
+    if (url.pathname === "/api/me/recommendations") {
+      const mode = url.searchParams.get("streaming_only") === "true" ? "Streaming" : "Unfiltered";
+      const result = `${mode} ${preferences.streaming_services.includes("Max") ? "updated" : "original"}`;
+      requests.push(result);
+      return Response.json({ basis: "popular", items: [{ ...title, name: result }] });
+    }
+    return Response.json({ items: [], next_offset: null });
+  }));
+
+  window.history.replaceState(null, "", "/#/discover");
+  render(<App />);
+  await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
+  await screen.findByText("Unfiltered original");
+  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: Off" }));
+  await screen.findByText("Streaming original");
+
+  await visit("account");
+  await screen.findByRole("button", { name: "Save preferences" });
+  await visit("discover");
+  await screen.findByText("Streaming original");
+  expect(requests).toEqual(["Unfiltered original", "Streaming original"]);
+
+  await visit("account");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Max" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+  await screen.findByText("Preferences saved.");
+  await visit("discover");
+  await screen.findByText("Streaming updated");
+  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: On" }));
+  await screen.findByText("Unfiltered updated");
+  expect(requests).toEqual(["Unfiltered original", "Streaming original", "Streaming updated", "Unfiltered updated"]);
+});
+
+it("reuses fresh Discover results after following another account", async () => {
+  const other = { ...profile, id: "22222222-2222-4222-8222-222222222222", display_name: "Alex", handle: "alex" };
+  let followed = false;
+  let recommendationRequests = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/me/setup") return Response.json({ setup_complete: true });
+    if (path === "/api/me/profile") return Response.json(profile);
+    if (path === `/api/profiles/${other.id}`) return Response.json({ ...other, viewer_follows: followed });
+    if (path === `/api/profiles/${other.id}/follow` && init?.method === "PUT") {
+      followed = true;
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/api/me/recommendations") {
+      recommendationRequests += 1;
+      return Response.json({ basis: "popular", items: [title] });
+    }
+    return Response.json({ items: [], next_offset: null });
+  }));
+
+  window.history.replaceState(null, "", "/#/discover");
+  render(<App />);
+  await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
+  await screen.findByText("Severance");
+  await visit(`profile/${other.id}`);
+  fireEvent.click(await screen.findByRole("button", { name: "+ Follow" }));
+  await screen.findByRole("button", { name: "Unfollow" });
+  await visit("discover");
+  await screen.findByText("Severance");
+  expect(recommendationRequests).toBe(1);
+});
+
+it.each(["feed", "profile/me"])("refreshes Discover after deleting a review from %s", async route => {
+  let deleted = false;
+  let recommendationRequests = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/me/setup") return Response.json({ setup_complete: true });
+    if (path === "/api/me/profile") return Response.json(profile);
+    if (path === "/api/feed" || path === `/api/profiles/${id}/posts`) {
+      return Response.json({ items: deleted ? [] : [post], next_offset: null });
+    }
+    if (path === "/api/posts/post" && init?.method === "DELETE") {
+      deleted = true;
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/api/me/recommendations") {
+      recommendationRequests += 1;
+      return Response.json({ basis: "popular", items: deleted ? [title] : [{ ...title, id: 43, name: "Another show" }] });
+    }
+    return Response.json({ items: [], next_offset: null });
+  }));
+
+  window.history.replaceState(null, "", "/#/discover");
+  render(<App />);
+  await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
+  await screen.findByText("Another show");
+  await visit(route);
+  fireEvent.click(await screen.findByRole("button", { name: "Delete", exact: true }));
+  fireEvent.click(await screen.findByRole("button", { name: "Delete post" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Open Severance details" })).toBeNull());
+  await visit("discover");
+  await screen.findByText("Severance");
+  expect(recommendationRequests).toBe(2);
+});
+
+it("refreshes Discover when a recommendation is saved from its details", async () => {
+  let saved = false;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/me/setup") return Response.json({ setup_complete: true });
+    if (path === "/api/me/profile") return Response.json(profile);
+    if (path === "/api/me/preferences") return Response.json({ streaming_services: [] });
+    if (path === "/api/me/recommendations") {
+      return Response.json({ basis: "genres", items: saved ? [{ ...title, id: 43, name: "Another title" }] : [title] });
+    }
+    if (path === "/api/catalog/tv/42") return Response.json(title);
+    if (path === "/api/me/saved-titles" && init?.method === "POST") {
+      saved = true;
+      return Response.json({ id: "saved" }, { status: 201 });
+    }
+    return Response.json({ items: [], next_offset: null });
+  }));
+  window.history.replaceState(null, "", "/#/discover");
+  render(<App />);
+  await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
+
+  fireEvent.click(await screen.findByRole("button", { name: /^Severance TV show/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
+  await screen.findByText("Added to your watchlist.");
+  fireEvent.click(screen.getByRole("button", { name: "Close Severance details" }));
+  expect(await screen.findByRole("button", { name: /^Another title TV show/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Severance TV show/ })).toBeNull();
 });
 
 it.each(["library", "feed", "profile/me"])("opens title details over %s without changing tabs", async route => {

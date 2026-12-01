@@ -16,6 +16,7 @@ from app.auth import AuthenticatedUser
 from app.catalog import tmdb_get
 from app.db import user_connection
 from app.errors import APIError
+from app.recommendation_signals import MAX_ACTIVITY_SEEDS
 from app.settings import Settings, get_settings
 
 logger = logging.getLogger(__name__)
@@ -79,15 +80,69 @@ class PostgresLibraryStore:
         if not keys:
             return set()
         kinds, ids = zip(*keys)
+        # Stop at the first match per candidate so PostgreSQL doesn't hash the viewer's full history.
         rows = self.run(user_id, """
             select k.media_type, k.tmdb_id
             from unnest(%s::text[], %s::bigint[]) as k(media_type, tmdb_id)
-            where exists (select 1 from public.saved_titles s where s.user_id = %s
-                          and (s.media_type, s.tmdb_id) = (k.media_type, k.tmdb_id))
-               or exists (select 1 from public.favorite_titles f where f.user_id = %s
-                          and (f.media_type, f.tmdb_id) = (k.media_type, k.tmdb_id))
-            """, (list(kinds), list(ids), user_id, user_id), many=True)
+            cross join lateral (
+                select 1 from public.saved_titles s where s.user_id = %s
+                  and (s.media_type, s.tmdb_id) = (k.media_type, k.tmdb_id)
+                union all
+                select 1 from public.favorite_titles f where f.user_id = %s
+                  and (f.media_type, f.tmdb_id) = (k.media_type, k.tmdb_id)
+                union all
+                select 1 from public.posts p where p.user_id = %s
+                  and (p.media_type, p.tmdb_id) = (k.media_type, k.tmdb_id)
+                limit 1
+            ) matched
+            """, (list(kinds), list(ids), user_id, user_id, user_id), many=True)
         return {(row["media_type"], row["tmdb_id"]) for row in rows}
+
+    def recommendation_titles(self, user_id: str) -> list[dict]:
+        # Only the top titles per status can make the final shortlist.
+        return self.run(user_id, """
+            with eligible_saved as not materialized (
+                select s.user_id, s.media_type, s.tmdb_id, s.status, s.updated_at
+                from public.saved_titles s
+                where s.user_id = %s
+                  and not exists (select 1 from public.favorite_titles f where f.user_id = s.user_id
+                                  and (f.media_type, f.tmdb_id) = (s.media_type, s.tmdb_id))
+                  and not exists (select 1 from public.posts p where p.user_id = s.user_id
+                                  and (p.media_type, p.tmdb_id) = (s.media_type, s.tmdb_id))
+            ), recent_by_status as (
+                select recent.*, null::timestamptz as recent_episode_at
+                from (values ('watched'), ('completed'), ('watchlist'), ('dropped')) as states(status)
+                cross join lateral (
+                    select s.media_type, s.tmdb_id, s.status, s.updated_at
+                    from eligible_saved s
+                    where s.status = states.status and s.status in ('watched', 'completed', 'watchlist', 'dropped')
+                    order by s.updated_at desc, s.media_type desc, s.tmdb_id desc limit %s
+                ) recent
+            ), recent_progress as (
+                select s.media_type, s.tmdb_id, s.status, s.updated_at, progress.recent_episode_at
+                from eligible_saved s
+                cross join lateral (
+                    select max(recent.watched_at) as recent_episode_at
+                    from (
+                        select w.watched_at from public.watched_episodes w
+                        where w.user_id = s.user_id and w.tmdb_id = s.tmdb_id
+                          and w.watched_at >= statement_timestamp() - interval '30 days'
+                        order by w.watched_at desc limit 2
+                    ) recent
+                    having count(*) = 2
+                ) progress
+                where s.media_type = 'tv' and s.status = 'watching'
+                order by progress.recent_episode_at desc, s.media_type desc, s.tmdb_id desc limit %s
+            ), ranked as (
+                select *, row_number() over (
+                    partition by case when status in ('watchlist', 'dropped') then status else 'history' end
+                    order by coalesce(recent_episode_at, updated_at) desc, media_type desc, tmdb_id desc
+                ) as position
+                from (select * from recent_by_status union all select * from recent_progress) as activity
+            )
+            select media_type, tmdb_id, status, updated_at, recent_episode_at
+            from ranked where position <= %s
+            """, (user_id, MAX_ACTIVITY_SEEDS, MAX_ACTIVITY_SEEDS, MAX_ACTIVITY_SEEDS), many=True)
 
     def create(self, user_id: str, media_type: str, tmdb_id: int, status: str):
         return self.run(user_id, f"""insert into public.saved_titles (user_id, media_type, tmdb_id, status)

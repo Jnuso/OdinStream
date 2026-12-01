@@ -4,6 +4,7 @@ import { authCallbackError, supabase } from "./data/auth";
 import { useNavigation, type Page } from "./data/navigation";
 import {
   avatarColor,
+  createRecommendationCaches,
   fetchFeed,
   fetchMyProfile,
   fetchProfilePosts,
@@ -81,7 +82,14 @@ export default function App() {
   }), [token, viewerId, reloadKey]);
   const [libraryVersion, setLibraryVersion] = useState(0);
   const [favoriteVersion, setFavoriteVersion] = useState(0);
+  const [recommendationVersion, setRecommendationVersion] = useState(0);
+  const [discoverFilter, setDiscoverFilter] = useState<{ viewerId: string; enabled: boolean }>();
   const refreshFavorites = () => setFavoriteVersion(value => value + 1);
+  const refreshRecommendations = () => setRecommendationVersion(value => value + 1);
+  const discoverVersion = favoriteVersion + libraryVersion + recommendationVersion;
+  const recommendationViewer = useMemo(() => ({ token, viewerId, discoverVersion }), [token, viewerId, discoverVersion]);
+  const recommendationCache = useMemo(() => recommendationViewer.token
+    ? createRecommendationCaches(recommendationViewer.token) : undefined, [recommendationViewer]);
   const [featuredReady, setFeaturedReady] = useState(false);
   const [person, setPerson] = useState<{ actor: Actor; role: CreditRole } | null>(null);
   const viewingOwnProfile = page === "profile" && (profileId === "me" || profileId === viewerId);
@@ -174,6 +182,10 @@ export default function App() {
     setFocus({ media_type: mediaType, id });
   };
   const refresh = () => setReloadKey((value) => value + 1);
+  const refreshReviews = () => {
+    refresh();
+    refreshRecommendations();
+  };
   const requests = useFollowRequests(token, viewerId, !!token && setup?.id === viewerId && setup.status === "ready", reloadKey, refresh);
 
   function startComposer() {
@@ -312,16 +324,18 @@ export default function App() {
             <Featured onOpenTitle={openTitle} onReady={setFeaturedReady} />
           ) : page === "search" ? null : page === "discover" ? (
             <>
-              <Discover key={viewerId || "guest"} token={token} preferencesCache={preferencesCache}
+              <Discover key={viewerId || "guest"} token={token}
                 onOpenTitle={openTitle} onOpenAccount={() => setPage("account")} onOpenFeatured={() => setPage("featured")}
-                version={favoriteVersion} />
+                cache={recommendationCache} streamingOnly={discoverFilter?.viewerId === viewerId && discoverFilter.enabled}
+                onStreamingOnlyChange={enabled => setDiscoverFilter({ viewerId, enabled })} />
               {token && <details className="discover-favorites">
                 <summary>Favorite people</summary>
                 <FavoritePeople key={viewerId} token={token} version={favoriteVersion} onChange={refreshFavorites} onOpenTitle={openTitle} />
               </details>}
             </>
           ) : page === "library" ? (
-            <Library key={viewerId || "signed-out"} token={token} cache={libraryCache} version={libraryVersion} onOpenTitle={openTitle} />
+            <Library key={viewerId || "signed-out"} token={token} cache={libraryCache} version={libraryVersion}
+              onOpenTitle={openTitle} onActivityChange={refreshRecommendations} />
           ) : page === "account" ? (
             <Account
               session={session}
@@ -330,6 +344,8 @@ export default function App() {
               callbackError={authError}
               onClearCallbackError={() => setAuthError(null)}
               onRecoveryComplete={() => setRecovery(false)}
+              onPreferencesChange={refreshRecommendations}
+              onFavoritesChange={refreshFavorites}
               onDeleted={() => {
                 void supabase?.auth.signOut({ scope: "local" });
                 setSession(null);
@@ -356,6 +372,7 @@ export default function App() {
                     onOpenProfile={openProfile}
                     onOpenTitle={openTitle}
                     onEdit={setComposer}
+                    onPostDeleted={refreshReviews}
                     onNewPost={startComposer}
                     reloadKey={reloadKey}
                   />
@@ -399,6 +416,7 @@ export default function App() {
               onOpenTitle={openTitle}
               onEdit={setComposer}
               onChanged={refresh}
+              onPostDeleted={refreshReviews}
               onOpenAccount={() => setPage("account")}
               followRequests={<FollowRequests model={requests} onOpenProfile={openProfile} />}
             />
@@ -432,7 +450,7 @@ export default function App() {
           onSaved={(message) => {
             setComposer(null);
             setNotice(message);
-            refresh();
+            refreshReviews();
           }}
         />
       )}

@@ -12,6 +12,7 @@ export default function Feed({
   onOpenProfile,
   onOpenTitle,
   onEdit,
+  onPostDeleted,
   onNewPost,
   reloadKey,
   cache,
@@ -23,6 +24,7 @@ export default function Feed({
   onOpenProfile: (id: string) => void;
   onOpenTitle: (mediaType: Post["media_type"], tmdbId: number) => void;
   onEdit: (post: Post) => void;
+  onPostDeleted?: () => void;
   onNewPost: () => void;
   reloadKey: number;
   cache?: ReturnType<typeof createPageCache<Awaited<ReturnType<typeof fetchFeed>>>>;
@@ -111,7 +113,11 @@ export default function Feed({
           onOpenProfile={onOpenProfile}
           onOpenTitle={onOpenTitle}
           onEdit={onEdit}
-          onChanged={() => setAttempt((value) => value + 1)}
+          onDeleted={() => {
+            cache?.invalidate();
+            setAttempt(value => value + 1);
+            onPostDeleted?.();
+          }}
           empty={
             <section className="empty">
               <h2>

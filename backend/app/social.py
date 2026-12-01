@@ -156,6 +156,12 @@ class PostgresSocialStore:
             limit %s offset %s""", (profile_id, limit, offset), many=True)
         return [shape_post(row) for row in rows]
 
+    def own_ratings(self, user_id: str, limit: int) -> list[dict]:
+        return self._run(user_id, """
+            select media_type, tmdb_id, title_name, rating from public.posts
+            where user_id = %s order by updated_at desc, id desc limit %s
+        """, (user_id, limit), many=True)
+
     def create(self, user_id: str, media_type: str, tmdb_id: int, title: dict,
                rating: float, review: str | None) -> dict:
         row = self._run(user_id, f"""

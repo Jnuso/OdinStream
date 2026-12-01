@@ -115,7 +115,8 @@ describe("saved TV episode progress", () => {
 
   it("merges an omitted saved episode into the TMDB list and removes it individually", async () => {
     const state = fixture({ episodes: [{ episode_number: 2, name: "Known episode" }, { episode_number: 3, name: "Third episode" }] });
-    render(<Library token="test-token" />);
+    const onActivityChange = vi.fn();
+    render(<Library token="test-token" onActivityChange={onActivityChange} />);
     await openSeason("Season 1");
     await screen.findByRole("checkbox", { name: "Known episode (E2)" });
     expect(screen.getAllByRole("checkbox").map(item => item.parentElement?.textContent?.trim())).toEqual([
@@ -130,6 +131,7 @@ describe("saved TV episode progress", () => {
     ]);
     expect(state.marks()).toEqual([{ season_number: 1, episode_number: 2 }, { season_number: 2, episode_number: 1 }]);
     expect((screen.getByRole("checkbox", { name: "Known episode (E2)" }) as HTMLInputElement).checked).toBe(true);
+    expect(onActivityChange).toHaveBeenCalledOnce();
   });
 
   it("keeps saved episodes removable when TMDB returns an empty season", async () => {
@@ -143,12 +145,14 @@ describe("saved TV episode progress", () => {
 
   it("retains the saved selection when an individual removal fails", async () => {
     const state = fixture({ episodes: null, failDelete: true });
-    render(<Library token="test-token" />);
+    const onActivityChange = vi.fn();
+    render(<Library token="test-token" onActivityChange={onActivityChange} />);
     await openSeason("Season 1");
     await screen.findByText("Catalog unavailable");
     const checkbox = await screen.findByRole("checkbox", { name: "Episode 1 (E1) · saved progress, details unavailable" }) as HTMLInputElement;
     fireEvent.click(checkbox);
     expect((await screen.findByRole("alert")).textContent).toBe("Could not remove episode");
+    expect(onActivityChange).not.toHaveBeenCalled();
     expect((screen.getByRole("checkbox", { name: "Episode 1 (E1) · saved progress, details unavailable" }) as HTMLInputElement).checked).toBe(true);
     expect(state.marks()).toEqual([
       { season_number: 1, episode_number: 1 },

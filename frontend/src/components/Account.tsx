@@ -8,7 +8,7 @@ import StreamingServicePicker from "./StreamingServicePicker";
 import { favoriteKey, type Favorite } from "../data/favorites";
 import { preferenceOptions, type createPreferencesCache, type Preferences } from "../data/preferencesCache";
 
-function AccountFavorites({ token }: { token: string }) {
+function AccountFavorites({ token, onChange }: { token: string; onChange?: () => void }) {
   const [items, setItems] = useState<Favorite[] | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -36,6 +36,7 @@ function AccountFavorites({ token }: { token: string }) {
     const path = item.media_type ? `favorite-titles/${item.media_type}/${item.id}` : `favorite-people/${item.id}`;
     try {
       await api(`/api/me/${path}`, token, { method });
+      onChange?.();
       setItems(previous => {
         const remaining = (previous ?? []).filter(value => favoriteKey(value) !== favoriteKey(item));
         return method === "PUT" ? [item, ...remaining] : remaining;
@@ -62,7 +63,9 @@ function AccountFavorites({ token }: { token: string }) {
   </section>;
 }
 
-function AccountPreferences({ token, cache }: { token: string; cache?: ReturnType<typeof createPreferencesCache> }) {
+function AccountPreferences({ token, cache, onChange }: {
+  token: string; cache?: ReturnType<typeof createPreferencesCache>; onChange?: () => void;
+}) {
   const [preferences, setPreferences] = useState<Preferences | null>(() => cache?.peekFresh() ?? null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -101,6 +104,7 @@ function AccountPreferences({ token, cache }: { token: string; cache?: ReturnTyp
     try {
       const saved = await api<Preferences>("/api/me/preferences", tokenRef.current, { method: "PUT", body: JSON.stringify(preferences) });
       cacheRef.current?.store(saved);
+      onChange?.();
       setPreferences(saved); setMessage("Preferences saved.");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not save preferences."); }
     finally { setSaving(false); }
@@ -191,10 +195,13 @@ function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => v
   );
 }
 
-export default function Account({ session, recovery, callbackError, onClearCallbackError, onRecoveryComplete, onDeleted, preferencesCache }: {
+export default function Account({ session, recovery, callbackError, onClearCallbackError, onRecoveryComplete, onDeleted,
+  preferencesCache, onPreferencesChange, onFavoritesChange }: {
   session: Session | null; recovery: boolean; callbackError: string | null;
   onClearCallbackError: () => void; onRecoveryComplete: () => void; onDeleted: () => void;
   preferencesCache?: ReturnType<typeof createPreferencesCache>;
+  onPreferencesChange?: () => void;
+  onFavoritesChange?: () => void;
 }) {
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
@@ -245,7 +252,11 @@ export default function Account({ session, recovery, callbackError, onClearCallb
   if (session && mode !== "recovery") return <section className="account-page"><div className="page-heading"><div><h1>Account</h1><p>Your preferences and sign-in details, all in one place.</p></div></div>{callbackError && <p className="form-error" role="alert">{callbackError}</p>}<div className="account-summary"><div><h2>Signed in</h2><p>{session.user.email}</p></div><button className="secondary" onClick={async () => {
     const { error } = await client.auth.signOut();
     if (error) setError(error.message);
-  }}>Sign out</button></div>{error && <p className="form-error" role="alert">{error}</p>}<AccountPreferences key={session.user.id} token={session.access_token} cache={preferencesCache} /><AccountFavorites key={`favorites-${session.user.id}`} token={session.access_token} /><DeleteAccount token={session.access_token} onDeleted={onDeleted} /></section>;
+  }}>Sign out</button></div>{error && <p className="form-error" role="alert">{error}</p>}
+    <AccountPreferences key={session.user.id} token={session.access_token} cache={preferencesCache} onChange={onPreferencesChange} />
+    <AccountFavorites key={`favorites-${session.user.id}`} token={session.access_token} onChange={onFavoritesChange} />
+    <DeleteAccount token={session.access_token} onDeleted={onDeleted} />
+  </section>;
 
   return <section className="account-page account-auth"><span className="eyebrow">Your next watch starts here</span><h1>{mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : mode === "recovery" ? "Choose a new password" : "Welcome back"}</h1><p className="muted">{mode === "signup" ? "Save your favorites and share what’s worth watching." : mode === "signin" ? "Sign in to your library, reviews, and recommendations." : "Let’s get you back into your account."}</p>
     <form className="composer account-form" onSubmit={submit}>

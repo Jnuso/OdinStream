@@ -1,5 +1,7 @@
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -8,7 +10,7 @@ import jwt
 from fastapi.testclient import TestClient
 
 from app.accounts import preference_store
-from app.catalog import clear_tmdb_cache, tmdb_get
+from app.catalog import cached_tmdb_response, clear_tmdb_cache, tmdb_get
 from app.errors import APIError
 from app.main import app
 from app.settings import Settings, get_settings
@@ -38,10 +40,12 @@ class CatalogTest(unittest.TestCase):
             {"provider_id": 8, "provider_name": "Netflix", "display_priority": 20,
              "display_priorities": {"US": 1}},
             {"provider_id": 1899, "provider_name": "HBO Max", "display_priority": 8},
+            {"provider_id": 385, "provider_name": "Peacock Premium", "display_priority": 6},
         ]}
         tv = {"results": [
             {"provider_id": 384, "provider_name": "HBO Max", "display_priority": 3},
-            {"provider_id": 386, "provider_name": "Peacock Premium", "display_priority": 2},
+            {"provider_id": 386, "provider_name": "PEACOCK  PREMIUM", "display_priority": 2,
+             "display_priorities": "invalid"},
         ]}
         with patch("app.catalog.tmdb_get", side_effect=[movie, tv]) as fetch:
             response = self.client.get("/api/catalog/streaming-services")
@@ -199,6 +203,209 @@ class CatalogTest(unittest.TestCase):
                     with self.assertRaises(APIError) as raised:
                         tmdb_get("/movie/1")
                     self.assertEqual(raised.exception.status_code, status)
+
+    def test_only_valid_unscoped_appended_provider_results_are_reused_with_original_expiry(self):
+        valid = {"results": {"US": {"flatrate": [{"provider_id": 8}]}}}
+        invalid = {"results": {"US": {"flatrate": [{"provider_name": "Netflix"}]}}}
+        appended = {"append_to_response": "watch/providers,aggregate_credits"}
+
+        def upstream(request):
+            data = invalid if request.url.path.endswith("/2") else valid
+            return httpx.Response(200, json={"watch/providers": data})
+
+        with (httpx.Client(base_url="https://api.themoviedb.org/3", transport=httpx.MockTransport(upstream)) as client,
+              patch.dict("os.environ", {"TMDB_READ_ACCESS_TOKEN": "fixture-token"}),
+              patch("app.catalog._get_client", return_value=client),
+              patch("app.catalog.time.monotonic", return_value=1.0) as now,
+              patch("app.catalog._TMDB_CACHE_TTL_SECONDS", 10)):
+            tmdb_get("/tv/1", appended)
+            tmdb_get("/tv/2", appended)
+            tmdb_get("/tv/3", {**appended, "language": "en-US"})
+            self.assertEqual(cached_tmdb_response("/tv/1/watch/providers"), valid)
+            self.assertIsNone(cached_tmdb_response("/tv/2/watch/providers"))
+            self.assertIsNone(cached_tmdb_response("/tv/3/watch/providers"))
+            self.assertIsNone(cached_tmdb_response("/movie/1/watch/providers"))
+            now.return_value = 9.0
+            tmdb_get("/tv/1", appended)
+            now.return_value = 11.0
+            self.assertIsNone(cached_tmdb_response("/tv/1/watch/providers"))
+            self.assertIsNone(cached_tmdb_response("/tv/1", appended))
+
+    def test_only_valid_unscoped_appended_audience_ratings_are_reused(self):
+        movie = {"results": [{"iso_3166_1": "US", "release_dates": [{"certification": "PG-13"}]}]}
+        tv = {"results": [{"iso_3166_1": "US", "rating": "TV-MA"}]}
+        malformed_movie = {"results": [{"iso_3166_1": "US", "release_dates": [None]}]}
+        malformed_tv = {"results": [{"iso_3166_1": "US", "rating": ["TV-Y"]}]}
+        requests = []
+
+        def upstream(request):
+            path = request.url.path.removeprefix("/3")
+            requests.append(path)
+            if path.endswith("/release_dates"):
+                return httpx.Response(200, json=movie)
+            if path.endswith("/content_ratings"):
+                return httpx.Response(200, json=tv)
+            if path.startswith("/movie/"):
+                return httpx.Response(200, json={"release_dates": movie if path == "/movie/1" else malformed_movie})
+            return httpx.Response(200, json={"content_ratings": malformed_tv if path == "/tv/2" else tv})
+
+        appended = {"append_to_response": "watch/providers,content_ratings"}
+        with (httpx.Client(base_url="https://api.themoviedb.org/3", transport=httpx.MockTransport(upstream)) as client,
+              patch.dict("os.environ", {"TMDB_READ_ACCESS_TOKEN": "fixture-token"}),
+              patch("app.catalog._get_client", return_value=client),
+              patch("app.catalog.time.monotonic", return_value=1.0) as now,
+              patch("app.catalog._TMDB_CACHE_TTL_SECONDS", 10)):
+            movie_append = {"append_to_response": "recommendations,release_dates"}
+            tmdb_get("/movie/1", movie_append)
+            tmdb_get("/movie/2", movie_append)
+            tmdb_get("/tv/1", appended)
+            tmdb_get("/tv/2", appended)
+            tmdb_get("/tv/3", {**appended, "language": "en-US"})
+            self.assertEqual(tmdb_get("/movie/1/release_dates"), movie)
+            self.assertEqual(tmdb_get("/tv/1/content_ratings"), tv)
+            self.assertIsNone(cached_tmdb_response("/movie/2/release_dates"))
+            self.assertIsNone(cached_tmdb_response("/tv/2/content_ratings"))
+            self.assertIsNone(cached_tmdb_response("/tv/3/content_ratings"))
+            self.assertIsNone(cached_tmdb_response("/tv/1/release_dates"))
+            now.return_value = 9.0
+            tmdb_get("/tv/1", appended)
+            now.return_value = 11.0
+            self.assertIsNone(cached_tmdb_response("/tv/1/content_ratings"))
+        self.assertEqual(requests, ["/movie/1", "/movie/2", "/tv/1", "/tv/2", "/tv/3"])
+
+    def test_unscoped_appended_recommendations_share_the_original_cache_expiry(self):
+        populated = {"page": 1, "results": [{"id": 42, "title": "Related movie"}]}
+        empty = {"results": []}
+        pages = {"/movie/1": populated, "/movie/2": empty, "/movie/3": {"results": [None]},
+                 "/movie/4": populated, "/movie/5": {"results": {}}, "/movie/6": {**populated, "page": 2}}
+        requests = []
+
+        def upstream(request):
+            path = request.url.path.removeprefix("/3")
+            requests.append(path)
+            if path == "/movie/1/recommendations":
+                return httpx.Response(200, json=populated)
+            return httpx.Response(200, json={"recommendations": pages[path]})
+
+        appended = {"append_to_response": "recommendations,release_dates"}
+        with (httpx.Client(base_url="https://api.themoviedb.org/3", transport=httpx.MockTransport(upstream)) as client,
+              patch.dict("os.environ", {"TMDB_READ_ACCESS_TOKEN": "fixture-token"}),
+              patch("app.catalog._get_client", return_value=client),
+              patch("app.catalog.time.monotonic", return_value=1.0) as now,
+              patch("app.catalog._TMDB_CACHE_TTL_SECONDS", 10)):
+            for title_id in (1, 2, 3, 5, 6):
+                tmdb_get(f"/movie/{title_id}", appended)
+            tmdb_get("/movie/4", {**appended, "language": "en-US"})
+            now.return_value = 8.0
+            self.assertEqual(tmdb_get("/movie/1/recommendations"), populated)
+            self.assertEqual(cached_tmdb_response("/movie/2/recommendations"), empty)
+            for title_id in (3, 4, 5, 6):
+                self.assertIsNone(cached_tmdb_response(f"/movie/{title_id}/recommendations"))
+            self.assertIsNone(cached_tmdb_response("/tv/1/recommendations"))
+            now.return_value = 11.0
+            self.assertIsNone(cached_tmdb_response("/movie/1/recommendations"))
+            self.assertIsNone(cached_tmdb_response("/movie/1", appended))
+        self.assertEqual(requests, ["/movie/1", "/movie/2", "/movie/3", "/movie/5", "/movie/6", "/movie/4"])
+
+    def test_simultaneous_public_lookups_share_one_identical_tmdb_request(self):
+        entered, release, shared = Event(), Event(), Event()
+        regions = []
+
+        def transport(request):
+            region = request.url.params.get("region")
+            regions.append(region)
+            if region == "US":
+                entered.set()
+                if not release.wait(5):
+                    raise AssertionError("TMDB fixture did not receive its release signal")
+            return httpx.Response(200, json={"region": region, "results": []})
+
+        def on_event(event):
+            if event == "shared":
+                shared.set()
+
+        with (httpx.Client(base_url="https://api.themoviedb.org/3", transport=httpx.MockTransport(transport)) as client,
+              patch.dict("os.environ", {"TMDB_READ_ACCESS_TOKEN": "fixture-token"}),
+              patch("app.catalog._get_client", return_value=client), ThreadPoolExecutor(max_workers=2) as workers):
+            leader = workers.submit(tmdb_get, "/discover/movie", {"region": "US", "page": 1})
+            try:
+                self.assertTrue(entered.wait(5))
+                follower = workers.submit(tmdb_get, "/discover/movie", {"page": 1, "region": "US"}, on_event=on_event)
+                self.assertTrue(shared.wait(5))
+                self.assertEqual(tmdb_get("/discover/movie", {"region": "GB", "page": 1}), {"region": "GB", "results": []})
+            finally:
+                release.set()
+            self.assertEqual(leader.result(5), {"region": "US", "results": []})
+            self.assertEqual(follower.result(5), {"region": "US", "results": []})
+            self.assertEqual(tmdb_get("/discover/movie", {"region": "US", "page": 1}), {"region": "US", "results": []})
+
+        self.assertEqual(regions, ["US", "GB"])
+
+    def test_shared_lookup_respects_a_shorter_waiter_deadline(self):
+        entered, release = Event(), Event()
+        upstream = []
+
+        def transport(request):
+            upstream.append(request.url.path)
+            entered.set()
+            if not release.wait(5):
+                raise AssertionError("TMDB fixture did not receive its release signal")
+            return httpx.Response(200, json={"id": 1})
+
+        events = []
+        with (httpx.Client(base_url="https://api.themoviedb.org/3", transport=httpx.MockTransport(transport)) as client,
+              patch.dict("os.environ", {"TMDB_READ_ACCESS_TOKEN": "fixture-token"}),
+              patch("app.catalog._get_client", return_value=client), ThreadPoolExecutor(max_workers=1) as workers):
+            leader = workers.submit(tmdb_get, "/movie/1")
+            try:
+                self.assertTrue(entered.wait(5))
+                with self.assertRaises(APIError) as caught:
+                    tmdb_get("/movie/1", timeout=0.05, on_event=events.append)
+                self.assertEqual(caught.exception.status_code, 503)
+                self.assertFalse(leader.done())
+            finally:
+                release.set()
+            self.assertEqual(leader.result(5), {"id": 1})
+            self.assertEqual(tmdb_get("/movie/1"), {"id": 1})
+
+        self.assertEqual(events, ["shared", "shared_timeout"])
+        self.assertEqual(upstream, ["/3/movie/1"])
+
+    def test_longer_waiter_can_retry_after_a_short_upstream_timeout(self):
+        entered, release, shared = Event(), Event(), Event()
+        upstream = []
+        events = []
+
+        def transport(request):
+            upstream.append(request.url.path)
+            if len(upstream) == 1:
+                entered.set()
+                if not release.wait(5):
+                    raise AssertionError("TMDB fixture did not receive its release signal")
+                raise httpx.ReadTimeout("short lookup expired", request=request)
+            return httpx.Response(200, json={"id": 1})
+
+        def on_event(event):
+            events.append(event)
+            if event == "shared":
+                shared.set()
+
+        with (httpx.Client(base_url="https://api.themoviedb.org/3", transport=httpx.MockTransport(transport)) as client,
+              patch.dict("os.environ", {"TMDB_READ_ACCESS_TOKEN": "fixture-token"}),
+              patch("app.catalog._get_client", return_value=client), ThreadPoolExecutor(max_workers=2) as workers):
+            leader = workers.submit(tmdb_get, "/movie/1", timeout=0.1)
+            try:
+                self.assertTrue(entered.wait(5))
+                follower = workers.submit(tmdb_get, "/movie/1", timeout=5, on_event=on_event)
+                self.assertTrue(shared.wait(5))
+            finally:
+                release.set()
+            with self.assertRaises(APIError):
+                leader.result(5)
+            self.assertEqual(follower.result(5), {"id": 1})
+
+        self.assertEqual(events, ["shared", "upstream"])
+        self.assertEqual(upstream, ["/3/movie/1", "/3/movie/1"])
 
     def test_season_route(self):
         data = {"name": "Season 1", "episodes": [

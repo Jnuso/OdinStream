@@ -1,46 +1,94 @@
-import { useEffect, useState } from "react";
-import { fetchRecommendations, formatYear, type MediaType, type Recommendation } from "../data/social";
-import type { createPreferencesCache } from "../data/preferencesCache";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ApiError } from "../data/api";
+import { createRecommendationCaches, formatYear, type fetchRecommendations, type MediaType, type Recommendation } from "../data/social";
 import Poster from "./Poster";
 import Skeleton from "./Skeleton";
 
-export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeatured, preferencesCache, version = 0 }: {
+type RecommendationData = Awaited<ReturnType<typeof fetchRecommendations>>;
+type RecommendationCaches = ReturnType<typeof createRecommendationCaches>;
+type RecommendationRequest = { cache: RecommendationCaches["all"] | undefined; retry: number };
+type RecommendationResult = {
+  request: RecommendationRequest;
+  data?: RecommendationData;
+  error?: { message: string; code?: string };
+};
+
+function recommendationReason(item: Recommendation): string {
+  if (item.reason_type === "high_rating" && item.reason) return `because you rated ${item.reason} highly`;
+  if (item.reason_type === "viewing_history") return "based on what you watched";
+  if (item.reason_type === "watchlist") return "related to your watchlist";
+  return item.reason ? `because you like ${item.reason}` : "";
+}
+
+export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeatured, version = 0,
+  cache, streamingOnly, onStreamingOnlyChange }: {
   token: string | null;
   onOpenTitle?: (type: MediaType, id: number) => void;
   onOpenAccount?: () => void;
   onOpenFeatured?: () => void;
-  preferencesCache?: ReturnType<typeof createPreferencesCache>;
   version?: number;
+  cache?: RecommendationCaches;
+  streamingOnly?: boolean;
+  onStreamingOnlyChange?: (enabled: boolean) => void;
 }) {
-  const [serviceFilter, setServiceFilter] = useState(false);
-  const [services, setServices] = useState<string[]>([]);
-  const [recommended, setRecommended] = useState<Recommendation[] | null>(null);
-  const [recommendedError, setRecommendedError] = useState("");
+  const [localFilter, setLocalFilter] = useState(false);
+  const serviceFilter = streamingOnly ?? localFilter;
+  const setServiceFilter = onStreamingOnlyChange ?? setLocalFilter;
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const [result, setResult] = useState<RecommendationResult>();
   const [retry, setRetry] = useState(0);
+  const viewer = useMemo(() => ({ token, version }), [token, version]);
+  const caches = useMemo(() => {
+    if (cache) return cache;
+    return viewer.token ? createRecommendationCaches(viewer.token) : undefined;
+  }, [viewer, cache]);
+  const activeCache = serviceFilter ? caches?.streaming : caches?.all;
+  const request = useMemo(() => ({ cache: activeCache, retry }), [activeCache, retry]);
+  const activeResult = result?.request === request ? result : undefined;
+  const previousPartial = result?.request.cache === activeCache && result?.data?.availability_incomplete
+    ? result.data : undefined;
+  const data = activeResult?.data ?? activeCache?.peekFresh() ?? previousPartial;
+  const recommended = data?.items;
+  const recommendedError = activeResult?.error;
+  const partialAvailability = serviceFilter && data?.availability_incomplete;
+  const retryingAvailability = partialAvailability && !activeResult && previousPartial !== undefined;
+  const needsServices = serviceFilter && recommendedError?.code === "no_streaming_services";
+  const heading = serviceFilter ? "On your streaming services"
+    : data?.basis === "popular" ? "Popular picks" : "For you";
 
   useEffect(() => {
-    if (!token) return;
+    if (!request.cache) return;
     let active = true;
-    setRecommended(null);
-    setRecommendedError("");
-    fetchRecommendations(token, serviceFilter)
+    request.cache.load()
       .then(data => {
-        if (active) setRecommended(data.basis === "popular" ? [] : data.items);
+        if (active) setResult({ request, data });
       })
       .catch(error => {
-        if (active) setRecommendedError(error instanceof Error ? error.message : "Recommendations are unavailable.");
+        if (!active) return;
+        const code = error instanceof ApiError ? error.code : undefined;
+        const canKeepPicks = !code || code === "recommendations_unavailable";
+        setResult(previous => ({
+          request,
+          data: canKeepPicks && previous?.request.cache === request.cache && previous?.data?.availability_incomplete
+            ? previous.data : undefined,
+          error: {
+            message: error instanceof Error ? error.message : "Recommendations are unavailable.",
+            code,
+          },
+        }));
       });
     return () => { active = false; };
-  }, [token, serviceFilter, version, retry]);
+  }, [request]);
 
-  useEffect(() => {
-    if (!token || !preferencesCache) return;
-    let active = true;
-    preferencesCache.load()
-      .then(data => { if (active) setServices(data.streaming_services ?? []); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [token, preferencesCache]);
+  const retryPicks = () => {
+    activeCache?.invalidate();
+    setRetry(value => value + 1);
+  };
+
+  const showAllPicks = <button type="button" className="secondary" onClick={() => {
+    setServiceFilter(false);
+    filterButton.current?.focus();
+  }}>Show all picks</button>;
 
   return (
     <section className="discover-page">
@@ -52,41 +100,53 @@ export default function Discover({ token, onOpenTitle, onOpenAccount, onOpenFeat
         <button className="secondary" onClick={onOpenFeatured}>Browse Featured</button>
       </div> : <>
         <div className="discover-services">
-          <button type="button" className="secondary" aria-pressed={serviceFilter}
-            disabled={Boolean(preferencesCache) && services.length === 0} onClick={() => setServiceFilter(value => !value)}>
+          <button ref={filterButton} type="button" className="secondary" aria-pressed={serviceFilter}
+            onClick={() => setServiceFilter(!serviceFilter)}>
             Filter by my streaming services: {serviceFilter ? "On" : "Off"}
           </button>
-          <button className="secondary" onClick={onOpenAccount}>Manage tastes and services</button>
+          <button type="button" className="secondary" onClick={onOpenAccount}>
+            {needsServices ? "Manage streaming services" : "Manage tastes and services"}
+          </button>
         </div>
         <section className="recommendations" aria-label="Recommended titles">
-          <div className="section-heading"><h2>For you</h2></div>
-          {recommendedError ? <div role="alert">
-            <p className="form-error">{recommendedError}</p>
-            <button className="secondary" onClick={() => setRetry(value => value + 1)}>Try again</button>
-          </div> : recommended === null ? <Skeleton label="Loading recommendations…" variant="posters" />
+          <div className="section-heading"><h2>{heading}</h2></div>
+          {(recommendedError || partialAvailability) && <div>
+            {recommendedError ? <p className="form-error" role="alert">{recommendedError.message}</p>
+              : <p role="status">{retryingAvailability ? "Checking for more picks…" : "Some streaming availability could not be checked."}</p>}
+            <div className="discover-services">
+              {!needsServices && <button type="button" className="secondary" disabled={retryingAvailability} onClick={retryPicks}>Try again</button>}
+              {serviceFilter && showAllPicks}
+            </div>
+          </div>}
+          {!recommended ? !recommendedError && <Skeleton label="Loading recommendations…" variant="posters" />
             : recommended.length === 0 ? <div className="empty">
-              <h3>{serviceFilter ? "No picks on your saved services" : "Add a few favorites"}</h3>
-              <p>{serviceFilter ? "Turn off the service filter to see more picks." : "Pick genres in Account, or favorite a title or person while browsing."}</p>
-              <button className="secondary" onClick={onOpenFeatured}>Browse Featured</button>
+              <h3>{serviceFilter ? "No picks on your saved services" : "No recommendations yet"}</h3>
+              {serviceFilter ? showAllPicks : <>
+                <p>Pick genres in Account, or favorite a title or person while browsing.</p>
+                <button type="button" className="secondary" onClick={onOpenFeatured}>Browse Featured</button>
+              </>}
             </div> : (
             <div className="discover-results recommendation-grid">
-              {recommended.map((item) => (
-                <button
-                  key={`${item.media_type}-${item.id}`}
-                  className="discover-result"
-                  onClick={() => onOpenTitle?.(item.media_type, item.id)}
-                >
-                  <Poster name={item.name} posterPath={item.poster_path} size="w185" />
-                  <span>
-                    <strong>{item.name}</strong>
-                    <small>
-                      {item.media_type === "tv" ? "TV show" : "Movie"}
-                      {formatYear(item.release_date) ? ` · ${formatYear(item.release_date)}` : ""}
-                      {item.reason ? ` · because you like ${item.reason}` : ""}
-                    </small>
-                  </span>
-                </button>
-              ))}
+              {recommended.map((item) => {
+                const reason = recommendationReason(item);
+                return (
+                  <button
+                    key={`${item.media_type}-${item.id}`}
+                    className="discover-result"
+                    onClick={() => onOpenTitle?.(item.media_type, item.id)}
+                  >
+                    <Poster name={item.name} posterPath={item.poster_path} size="w185" />
+                    <span>
+                      <strong>{item.name}</strong>
+                      <small>
+                        {item.media_type === "tv" ? "TV show" : "Movie"}
+                        {formatYear(item.release_date) ? ` · ${formatYear(item.release_date)}` : ""}
+                        {reason ? ` · ${reason}` : ""}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </section>

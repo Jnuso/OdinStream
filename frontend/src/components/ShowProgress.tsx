@@ -9,7 +9,9 @@ type Season = { season_number: number; name: string; episode_count: number };
 type Progress = { items: Watched[]; last_watched: Watched | null };
 type Entry = { id: string; tmdb_id: number; status?: string; title?: { seasons: Season[] } };
 
-export default function ShowProgress({ entry, token, expanded }: { entry: Entry; token: string; expanded: boolean }) {
+export default function ShowProgress({ entry, token, expanded, onActivityChange }: {
+  entry: Entry; token: string; expanded: boolean; onActivityChange?: () => void;
+}) {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [season, setSeason] = useState<number | null>(null);
   const [episodes, setEpisodes] = useState<Episode[] | null>(null);
@@ -114,6 +116,7 @@ export default function ShowProgress({ entry, token, expanded }: { entry: Entry;
       const path = `/api/me/saved-titles/${entry.id}/seasons/${season}/episodes${episode === undefined ? "" : `/${episode}`}`;
       await api(path, token, { method });
       saved = true;
+      onActivityChange?.();
       const data = await api<Progress>(`/api/me/saved-titles/${entry.id}/episodes`, token);
       if (mounted.current) setProgress(data);
     } catch (err) {

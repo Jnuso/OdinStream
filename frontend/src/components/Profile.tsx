@@ -30,6 +30,7 @@ export default function Profile({
   onOpenTitle,
   onEdit,
   onChanged,
+  onPostDeleted,
   onOpenAccount,
   followRequests,
   ownProfile,
@@ -42,6 +43,7 @@ export default function Profile({
   onOpenTitle: (mediaType: Post["media_type"], tmdbId: number) => void;
   onEdit: (post: Post) => void;
   onChanged: () => void;
+  onPostDeleted?: () => void;
   onOpenAccount: () => void;
   followRequests?: ReactNode;
   ownProfile?: {
@@ -210,9 +212,10 @@ export default function Profile({
             onOpenProfile={onOpenProfile}
             onOpenTitle={onOpenTitle}
             onEdit={onEdit}
-            onChanged={() => {
+            onDeleted={() => {
+              ownProfile?.posts.invalidate();
               setAttempt((value) => value + 1);
-              onChanged();
+              (onPostDeleted ?? onChanged)();
             }}
             empty={
               <section className="empty">

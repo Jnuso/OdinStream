@@ -17,11 +17,12 @@ function catalogPath(entry: Entry) {
 
 const statuses = { movie: ["watchlist", "watched"], tv: ["watchlist", "watching", "completed", "paused", "dropped"] };
 
-export default function Library({ token, cache, version = 0, onOpenTitle }: {
+export default function Library({ token, cache, version = 0, onOpenTitle, onActivityChange }: {
   token: string | null;
   cache?: ReturnType<typeof createLibraryCache>;
   version?: number;
   onOpenTitle?: (type: "movie" | "tv", id: number) => void;
+  onActivityChange?: () => void;
 }) {
   const libraryCache = useMemo(() => cache ?? createLibraryCache(token), [cache, token]);
   const [group, setGroup] = useState<LibraryGroup>("in-progress");
@@ -82,6 +83,7 @@ export default function Library({ token, cache, version = 0, onOpenTitle }: {
     setBusy(entry.id); setError("");
     try {
       await api(`/api/me/saved-titles/${entry.id}`, token, { method: "PATCH", body: JSON.stringify({ status }) });
+      onActivityChange?.();
       setItems(previous => previous.map(item => item.id === entry.id ? { ...item, status } : item));
       libraryCache.invalidate();
       setActions(null);
@@ -96,6 +98,7 @@ export default function Library({ token, cache, version = 0, onOpenTitle }: {
     setBusy(entry.id); setError("");
     try {
       await api(`/api/me/saved-titles/${entry.id}`, token, { method: "DELETE" });
+      onActivityChange?.();
       libraryCache.invalidate();
       setActions(null);
       setRevision(value => value + 1);
@@ -146,7 +149,7 @@ export default function Library({ token, cache, version = 0, onOpenTitle }: {
           <button className="library-remove" disabled={busy !== null || loading} onClick={() => setRemoving(item)}>Remove</button>
         </div>}
         {item.media_type === "tv" && (activeStatus(item.status) || expanded === item.id) && (
-          <ShowProgress entry={item} token={token} expanded={expanded === item.id} />
+          <ShowProgress entry={item} token={token} expanded={expanded === item.id} onActivityChange={onActivityChange} />
         )}
       </article>)}</div>
       {loadedGroup === group && nextOffset !== null && <button className="secondary" disabled={loading || busy !== null}

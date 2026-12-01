@@ -57,6 +57,9 @@ class _EdgeLibraryStore:
         ]
         return rows[offset : offset + limit] if limit is not None else rows[offset:]
 
+    def recommendation_titles(self, user_id):
+        return self.list(user_id, None, None)
+
     def create(self, user_id, media_type, tmdb_id, status):
         if any(
             owner == user_id and row["media_type"] == media_type and row["tmdb_id"] == tmdb_id
@@ -277,7 +280,7 @@ class EdgeCasesAndAbuseTest(unittest.TestCase):
     def test_partial_tmdb_failure_still_returns_recommendations(self) -> None:
         headers = _headers(self.user_a)
 
-        def flaky_tmdb(path, params=None):
+        def flaky_tmdb(path, params=None, **_):
             if path == "/discover/movie":
                 raise APIError(503, "catalog_rate_limited", "busy")
             return {

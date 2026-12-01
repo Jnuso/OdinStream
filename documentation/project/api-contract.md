@@ -57,7 +57,33 @@ Adding watched marks verifies the episodes with TMDB; removing marks works witho
 
 ## Recommendations and health
 
-`GET /api/me/recommendations?limit=12` returns `{"items":[...], "basis":"genres"|"popular"}`. The current simple rules use favorite genres and exclude watched movies and completed/dropped shows; without favorite genres, popular titles are used. This endpoint does **not** yet account for selected services. The optional search filter above is separate.
+`GET /api/me/recommendations?limit=12&streaming_only=false` returns `items` and a `basis` of `genres`, `favorites`, or `popular`. The signed-in viewer gets up to 20 movie and TV summaries. Each item includes a nullable `reason` and `reason_type`. `reason_type` can be `genre`, `favorite_title`, `favorite_person`, `high_rating`, `viewing_history`, or `watchlist`. History and watchlist matches can have a reason type with no title label. `favorites` also covers recommendations based on the viewer's ratings or library.
+
+Viewing history can include a TV show set to Watching when the viewer marked at least two episodes watched in the past 30 days. The engine uses the latest qualifying mark to order that signal alongside watched and completed titles. A rating from the viewer takes precedence over their episode progress for the same show.
+
+The database returns only the seed rows needed for ranking. Discover checks each batch of candidate IDs against the viewer's full saved-title, favorite, and review history. A rating still excludes that title after it falls out of the 20 recent ratings used for ranking.
+
+The response derives `basis` from its returned items. A favorite, rating, or activity explanation gives `favorites`. If the explanations are all genre matches, the basis is `genres`. Results with no explanations use `popular`.
+
+When scores tie, a direct match from a viewer's title signal takes precedence over popularity. A known audience conflict can remove that match from consideration.
+
+When the same movie or show appears in multiple sources, Discover can fill in a missing poster, date, or synopsis using data already fetched for that title.
+
+Recommendations exclude all library titles, favorites, and titles the viewer has rated. The engine uses up to the 20 most recently updated ratings to look for related titles to promote or demote. A rating of two stars or below also prevents the same title from serving as a positive favorite signal, regardless of when the rating was updated. When the streaming filter is off and the personalized list is short, the engine can try a second page from up to two genre searches, followed by genres found in up to two positive title signals. Weekly trending fills any remaining slots, followed by general catalog picks when needed. Trending and general catalog entries carry a null `reason` and `reason_type`. If the catalog sources are unavailable and there are no personalized picks, the endpoint returns `503 recommendations_unavailable`. Setting `streaming_only=true` restricts picks to titles TMDB reports as available by U.S. subscription on the viewer's saved services. An account without configured services receives `422 no_streaming_services`. No eligible subscription picks yields an empty result after successful lookup. If availability cannot be checked and there are no verified results, the endpoint returns `503 recommendations_unavailable`.
+
+Discover considers one negative title per media type, preferring a recent low rating to a dropped title of the same type. It checks for eligible alternatives when demoted matches would fill otherwise open slots. The unfiltered list checks again when audience scoring leaves a candidate with a negative score. Streaming alternatives must satisfy the same subscription filter. Demoted titles stay eligible if suitable alternatives are unavailable.
+
+If a filtered response contains some verified picks, falls short of the requested limit, and has incomplete availability checks, it also includes `availability_incomplete: true`. Discover keeps those picks visible during a retry. This field is omitted for full lists and for shorter lists backed by completed availability checks.
+
+If Discover temporarily cannot read favorites or ratings, it returns `503 recommendations_unavailable` before looking up candidates. The viewer can retry once the activity data is available.
+
+When the unfiltered list is still short after the first genre searches for positive title signals, Discover can try one genre it has yet to search before falling back to trending. It gives priority to a title signal whose first genre yielded no usable picks. This search uses the existing call and time budget.
+
+The unfiltered general catalog fallback can try one additional page per media type if the earlier picks leave open slots and TMDB reports another page. A failure on the next page preserves any eligible picks already found.
+
+In streaming mode, Discover can rank verified picks using genres from the title details already fetched for the viewer's ratings and viewing history.
+
+If a known audience mismatch removes a title's only positive match, Discover prefers other eligible picks. The unfiltered list can look for alternatives within the remaining budget. The streaming verifier checks mismatched candidates only to fill open slots. A mismatched title can still fill a slot when alternatives are scarce.
 
 `GET /health` returns `{"status":"ok"}` and verifies only the API process, not database, Auth, or TMDB connectivity.
 
@@ -65,6 +91,6 @@ Adding watched marks verifies the episodes with TMDB; removing marks works witho
 
 - Review these choices with the team and update both frontend and backend together if interfaces change. The frontend still needs follow-request management and account-deletion screens.
 - Cursor pagination from the original proposal is not implemented. Feed, profile posts, saved titles, and incoming follow requests use offset pagination and return `next_offset` (or null). Offsets are simple for this MVP but concurrent inserts or deletions can shift later pages. The frontend currently exposes page navigation for search, library and feed; profile post and follow-request navigation still need UI work.
-- The original proposal's standalone genre/provider endpoints, rich `/progress` summary, direct single-post GET, follower listing, and provider-aware recommendations are not implemented. The current episode endpoint returns raw marks and the frontend computes the next episode.
+- The original proposal's standalone genre endpoint, rich `/progress` summary, and direct single-post GET are pending. The current episode endpoint returns raw marks and the frontend computes the next episode.
 - Availability lookup currently uses saved service mappings and US data only. Review mappings and test against live TMDB/JustWatch before relying on them.
 - Full hosted authentication, migrations, role permissions, deletion, failures, and cross-user behavior remain to be verified with disposable accounts. The development migration workflow applies changes on qualifying merges to main.

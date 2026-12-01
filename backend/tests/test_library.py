@@ -119,6 +119,48 @@ class LibraryTest(unittest.TestCase):
         self.assertLess(query.index("status = any"), query.index("limit"))
         self.assertEqual(params[-5:], (GROUP_STATUSES["history"], GROUP_STATUSES["history"], "history", 2, 1))
 
+    def test_excluded_candidates_only_checks_the_requested_keys_for_the_viewer(self):
+        store = PostgresLibraryStore("test")
+        keys = {("movie", 42), ("tv", 42), ("tv", 44)}
+        with patch("app.library.user_connection") as connect:
+            self.assertEqual(store.excluded_candidates(self.user_a, set()), set())
+            connect.assert_not_called()
+
+            conn = connect.return_value.__enter__.return_value
+            conn.execute.return_value.fetchall.return_value = [{"media_type": "tv", "tmdb_id": 42}]
+            self.assertEqual(store.excluded_candidates(self.user_a, keys), {("tv", 42)})
+
+        connect.assert_called_once()
+        self.assertEqual(connect.call_args.args, ("test", self.user_a))
+        conn.execute.assert_called_once()
+        sql, (media_types, ids, *owners) = conn.execute.call_args.args
+        self.assertEqual(set(zip(media_types, ids)), keys)
+        self.assertEqual(owners, [self.user_a] * 3)
+        self.assertIn("cross join lateral", sql)
+        self.assertIn("limit 1", sql)
+
+    def test_recommendation_titles_read_owner_progress_in_one_query(self):
+        store = PostgresLibraryStore("test")
+        rows = [{"media_type": "tv", "tmdb_id": 42, "status": "watching", "recent_episode_at": "2026-11-28"}]
+        with patch("app.library.user_connection") as connect:
+            conn = connect.return_value.__enter__.return_value
+            conn.execute.return_value.fetchall.return_value = rows
+            self.assertEqual(store.recommendation_titles(self.user_a), rows)
+
+        self.assertEqual(connect.call_args.args, ("test", self.user_a))
+        conn.execute.assert_called_once()
+        sql, params = conn.execute.call_args.args
+        self.assertEqual(params, (self.user_a, 2, 2, 2))
+        self.assertIn("where s.user_id = %s", sql)
+        self.assertIn("w.user_id = s.user_id and w.tmdb_id = s.tmdb_id", sql)
+        self.assertIn("s.media_type = 'tv' and s.status = 'watching'", sql)
+        self.assertIn("having count(*) = 2", sql)
+        self.assertIn("interval '30 days'", sql)
+        self.assertIn("order by s.updated_at desc, s.media_type desc, s.tmdb_id desc limit %s", sql)
+        self.assertIn("from ranked where position <= %s", sql)
+        self.assertIn("from public.favorite_titles", sql)
+        self.assertIn("from public.posts", sql)
+
     def test_owner_isolation_duplicate_and_statuses(self):
         a, b = self.headers(self.user_a), self.headers(self.user_b)
         body = {"media_type": "movie", "tmdb_id": 42, "status": "watchlist"}

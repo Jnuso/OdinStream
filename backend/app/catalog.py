@@ -4,7 +4,9 @@ import logging
 import os
 import time
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Iterable
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+from dataclasses import dataclass
 from threading import Lock
 from typing import Literal
 
@@ -23,9 +25,13 @@ filtered_router = APIRouter(prefix="/api/me/catalog", tags=["catalog"])
 SERVICE_IDS = {"Netflix": {8}, "Hulu": {15}, "Disney+": {337}, "Apple TV+": {350}, "Max": {384, 1899}}
 SERVICE_NAMES = {"Netflix": {"netflix"}, "Hulu": {"hulu"}, "Disney+": {"disney plus", "disney+"},
                  "Apple TV+": {"apple tv plus", "apple tv+"}, "Max": {"max", "hbo max"}}
+_SERVICE_NAMES_BY_KEY = {name.casefold(): name for name in SERVICE_IDS}
+_SERVICE_NAMES_BY_KEY.update((alias, name) for name, aliases in SERVICE_NAMES.items() for alias in aliases)
 TMDB_BASE = "https://api.themoviedb.org/3"
 MediaType = Literal["movie", "tv"]
+TMDBEvent = Literal["cache", "upstream", "timeout", "rate_limited", "shared", "shared_timeout"]
 
+_TMDB_HTTP_TIMEOUT_SECONDS = 10.0
 _TMDB_CACHE_TTL_SECONDS = 600.0
 _TMDB_CACHE_MAX_ENTRIES = 512
 _tmdb_cache: OrderedDict[tuple, tuple[float, dict]] = OrderedDict()
@@ -34,13 +40,22 @@ _tmdb_client_lock = Lock()
 _tmdb_client: httpx.Client | None = None
 
 
+@dataclass(frozen=True)
+class PendingTMDBLookup:
+    deadline: float
+    future: Future[dict]
+
+
+_tmdb_pending: dict[tuple, PendingTMDBLookup] = {}
+
+
 def _get_client() -> httpx.Client:
     global _tmdb_client
     with _tmdb_client_lock:
         if _tmdb_client is None or _tmdb_client.is_closed:
             _tmdb_client = httpx.Client(
                 base_url=TMDB_BASE,
-                timeout=10.0,
+                timeout=_TMDB_HTTP_TIMEOUT_SECONDS,
                 headers={"Accept": "application/json"},
             )
         return _tmdb_client
@@ -64,27 +79,174 @@ def _cache_key(path: str, params: dict | None) -> tuple:
     return (path, items)
 
 
-def tmdb_get(path: str, params: dict | None = None) -> dict:
+def _cached_tmdb_response_locked(key: tuple) -> dict | None:
+    cached = _tmdb_cache.get(key)
+    if cached is not None:
+        expires_at, payload = cached
+        if expires_at > time.monotonic():
+            _tmdb_cache.move_to_end(key)
+            return payload
+        _tmdb_cache.pop(key, None)
+    return None
+
+
+def cached_tmdb_response(path: str, params: dict | None = None) -> dict | None:
+    """Return fresh public catalog data without making an upstream request."""
+    if not os.environ.get("TMDB_READ_ACCESS_TOKEN", "").strip():
+        return None
+    key = _cache_key(path, params)
+    with _tmdb_cache_lock:
+        return _cached_tmdb_response_locked(key)
+
+
+def _shareable_watch_providers(payload: object) -> bool:
+    if not isinstance(payload, dict) or not isinstance(payload.get("results"), dict):
+        return False
+    region = payload["results"].get("US", {})
+    if not isinstance(region, dict):
+        return False
+    for category in ("flatrate", "rent", "buy"):
+        offers = region.get(category, [])
+        if not isinstance(offers, list) or any(not isinstance(offer, dict) for offer in offers):
+            return False
+    return all(type(offer.get("provider_id")) is int and offer["provider_id"] > 0
+               for offer in region.get("flatrate", []))
+
+
+def _shareable_audience_ratings(payload: object, resource: str) -> bool:
+    if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+        return False
+    for region in payload["results"]:
+        if not isinstance(region, dict) or not isinstance(region.get("iso_3166_1"), str):
+            return False
+        if resource == "content_ratings":
+            if not isinstance(region.get("rating"), str):
+                return False
+        else:
+            releases = region.get("release_dates")
+            if not isinstance(releases, list) or any(
+                not isinstance(release, dict) or not isinstance(release.get("certification"), str)
+                for release in releases
+            ):
+                return False
+    return True
+
+
+def _shareable_related_titles(payload: object) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    page = payload.get("page", 1)
+    rows = payload.get("results")
+    return type(page) is int and page == 1 and isinstance(rows, list) and all(isinstance(row, dict) for row in rows)
+
+
+def cached_title_seed_sections(path: str, rating_resource: str) -> dict | None:
+    """Reuse both seed sections when the caller already knows the title's genres."""
+    related = cached_tmdb_response(f"{path}/recommendations")
+    if not _shareable_related_titles(related):
+        return None
+    ratings = cached_tmdb_response(f"{path}/{rating_resource}")
+    if not _shareable_audience_ratings(ratings, rating_resource):
+        return None
+    return {"recommendations": related, rating_resource: ratings}
+
+
+def _shareable_title_appends(path: str, params: dict, data: dict) -> Iterable[tuple[str, dict]]:
+    append = params.get("append_to_response")
+    if (len(params) != 1 or not isinstance(append, str) or not path.startswith(("/movie/", "/tv/"))
+            or path.count("/") != 2 or not path.rsplit("/", 1)[-1].isdigit()):
+        return
+
+    requested = set(append.split(","))
+    providers = data.get("watch/providers")
+    if "watch/providers" in requested and _shareable_watch_providers(providers):
+        yield "watch/providers", providers
+
+    resource = "content_ratings" if path.startswith("/tv/") else "release_dates"
+    ratings = data.get(resource)
+    if resource in requested and _shareable_audience_ratings(ratings, resource):
+        yield resource, ratings
+
+    related = data.get("recommendations")
+    if "recommendations" in requested and _shareable_related_titles(related):
+        yield "recommendations", related
+
+
+def tmdb_get(path: str, params: dict | None = None, *, timeout: float | None = None,
+             on_event: Callable[[TMDBEvent], None] | None = None) -> dict:
     token = os.environ.get("TMDB_READ_ACCESS_TOKEN", "").strip()
     if not token:
         raise APIError(503, "catalog_unavailable", "Movie and TV discovery is not configured.")
 
     key = _cache_key(path, params)
-    now = time.monotonic()
-    with _tmdb_cache_lock:
-        cached = _tmdb_cache.get(key)
+    deadline = time.monotonic() + (timeout if timeout is not None else _TMDB_HTTP_TIMEOUT_SECONDS)
+    can_retry_shared_timeout = True
+    while True:
+        with _tmdb_cache_lock:
+            cached = _cached_tmdb_response_locked(key)
+            pending = _tmdb_pending.get(key)
+            if cached is None and pending is None:
+                pending = PendingTMDBLookup(deadline, Future())
+                _tmdb_pending[key] = pending
+                break
         if cached is not None:
-            expires_at, payload = cached
-            if expires_at > now:
-                _tmdb_cache.move_to_end(key)
-                return payload
-            _tmdb_cache.pop(key, None)
+            if on_event is not None:
+                on_event("cache")
+            return cached
+
+        if on_event is not None:
+            on_event("shared")
+        try:
+            return pending.future.result(timeout=max(0.0, deadline - time.monotonic()))
+        except FutureTimeoutError as exc:
+            if on_event is not None:
+                on_event("shared_timeout")
+            raise APIError(503, "catalog_unavailable", "Movie and TV data is unavailable. Please try again.") from exc
+        except APIError as exc:
+            if (can_retry_shared_timeout and isinstance(exc.__cause__, httpx.TimeoutException)
+                    and pending.deadline < deadline and time.monotonic() < deadline):
+                can_retry_shared_timeout = False
+                continue
+            raise APIError(exc.status_code, exc.error, exc.message) from exc
 
     try:
-        response = _get_client().get(
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise APIError(503, "catalog_unavailable", "Movie and TV data is unavailable. Please try again.")
+        data = _request_tmdb(path, params, token, remaining, on_event)
+    except BaseException as exc:
+        with _tmdb_cache_lock:
+            _tmdb_pending.pop(key)
+        pending.future.set_exception(exc)
+        raise
+
+    appended = list(_shareable_title_appends(path, params or {}, data))
+    with _tmdb_cache_lock:
+        expires_at = time.monotonic() + _TMDB_CACHE_TTL_SECONDS
+        for resource, payload in appended:
+            resource_key = _cache_key(f"{path}/{resource}", None)
+            _tmdb_cache[resource_key] = (expires_at, payload)
+            _tmdb_cache.move_to_end(resource_key)
+        _tmdb_cache[key] = (expires_at, data)
+        _tmdb_cache.move_to_end(key)
+        while len(_tmdb_cache) > _TMDB_CACHE_MAX_ENTRIES:
+            _tmdb_cache.popitem(last=False)
+        _tmdb_pending.pop(key)
+    pending.future.set_result(data)
+    return data
+
+
+def _request_tmdb(path: str, params: dict | None, token: str, timeout: float,
+                  on_event: Callable[[TMDBEvent], None] | None) -> dict:
+    try:
+        client = _get_client()
+        if on_event is not None:
+            on_event("upstream")
+        response = client.get(
             path,
             params=params,
             headers={"Authorization": f"Bearer {token}"},
+            timeout=timeout,
         )
         response.raise_for_status()
         data = response.json()
@@ -93,22 +255,26 @@ def tmdb_get(path: str, params: dict | None = None) -> dict:
         if status_code == 404:
             raise APIError(404, "title_not_found", "This title could not be found.") from exc
         if status_code == 429:
+            if on_event is not None:
+                on_event("rate_limited")
             logger.warning("TMDB rate limit hit on %s", path)
             raise APIError(503, "catalog_rate_limited", "Movie and TV data is busy. Please try again later.") from exc
         logger.warning("TMDB upstream HTTP %s on %s", status_code, path)
         raise APIError(502, "catalog_upstream_error", "Movie and TV data is unavailable. Please try again.") from exc
     except (httpx.HTTPError, ValueError) as exc:
+        if on_event is not None and isinstance(exc, httpx.TimeoutException):
+            on_event("timeout")
         logger.exception("TMDB request failed for %s", path)
         raise APIError(503, "catalog_unavailable", "Movie and TV data is unavailable. Please try again.") from exc
 
-    if not isinstance(data, dict):
+    result_type: type | None = None
+    if path.startswith(("/discover/", "/trending/", "/watch/providers/")) or path.endswith("/recommendations"):
+        result_type = list
+    elif path.endswith("/watch/providers"):
+        result_type = dict
+    if not isinstance(data, dict) or (result_type is not None and not isinstance(data.get("results"), result_type)):
         raise APIError(502, "catalog_upstream_error", "Movie and TV data could not be read.")
 
-    with _tmdb_cache_lock:
-        _tmdb_cache[key] = (now + _TMDB_CACHE_TTL_SECONDS, data)
-        _tmdb_cache.move_to_end(key)
-        while len(_tmdb_cache) > _TMDB_CACHE_MAX_ENTRIES:
-            _tmdb_cache.popitem(last=False)
     return data
 
 
@@ -123,33 +289,53 @@ def summarize(item: dict, media_type: str) -> dict:
     }
 
 
-def streaming_providers() -> list[dict]:
+def service_name_key(name: str) -> str:
+    normalized = " ".join(name.split()).casefold()
+    return _SERVICE_NAMES_BY_KEY.get(normalized, normalized)
+
+
+def merge_streaming_providers(pages: Iterable[dict]) -> list[dict]:
     """Merge the US movie and TV provider lists using each service's best TMDB rank."""
     legacy_names = {provider_id: name for name, ids in SERVICE_IDS.items() for provider_id in ids}
     providers: dict[str, dict] = {}
-    for media_type in ("movie", "tv"):
-        data = tmdb_get(f"/watch/providers/{media_type}", {"watch_region": "US"})
-        for item in data.get("results", []):
+    for data in pages:
+        for item in data.get("results") or []:
             if not isinstance(item, dict):
                 continue
             provider_id = item.get("provider_id")
-            if not isinstance(provider_id, int):
+            if type(provider_id) is not int or provider_id <= 0:
                 continue
-            name = legacy_names.get(provider_id) or str(item.get("provider_name") or "").strip()
-            if not name:
+            name = legacy_names.get(provider_id) or item.get("provider_name")
+            if not isinstance(name, str) or not name.strip():
                 continue
-            rank = (item.get("display_priorities") or {}).get("US", item.get("display_priority"))
+            key = service_name_key(name)
+            display_priorities = item.get("display_priorities")
+            rank = item.get("display_priority")
+            if isinstance(display_priorities, dict):
+                rank = display_priorities.get("US", rank)
             rank = rank if isinstance(rank, int) and rank >= 0 else float("inf")
-            provider = providers.setdefault(name, {"name": name, "ids": set(), "rank": rank})
+            display_name = key if key in SERVICE_IDS else " ".join(name.split())
+            provider = providers.setdefault(key, {"name": display_name, "ids": set(), "rank": rank})
             provider["ids"].add(provider_id)
             provider["rank"] = min(provider["rank"], rank)
     return sorted(providers.values(), key=lambda item: (item["rank"], item["name"].casefold()))
 
 
-def streaming_provider_ids(selected: list[str]) -> set[int]:
-    ids = {provider_id for name in selected for provider_id in SERVICE_IDS.get(name, ())}
-    if any(name not in SERVICE_IDS for name in selected):
-        ids.update(provider_id for item in streaming_providers() if item["name"] in selected
+def streaming_providers() -> list[dict]:
+    return merge_streaming_providers(tmdb_get(f"/watch/providers/{kind}", {"watch_region": "US"}) for kind in ("movie", "tv"))
+
+
+def needs_provider_catalog(selected: list[str]) -> bool:
+    return any(service_name_key(name) not in SERVICE_IDS for name in selected)
+
+
+def streaming_provider_ids(selected: list[str], *, catalog: list[dict] | None = None) -> set[int]:
+    names = {service_name_key(name) for name in selected}
+    ids = {provider_id for name in names for provider_id in SERVICE_IDS.get(name, ())}
+    unmapped = names - SERVICE_IDS.keys()
+    if unmapped:
+        providers = streaming_providers() if catalog is None else catalog
+        ids.update(provider_id for item in providers if service_name_key(item["name"]) in unmapped
                    for provider_id in item["ids"])
     return ids
 

@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { createPageCache } from "./pageCache";
 
 export type MediaType = "movie" | "tv";
 
@@ -40,7 +41,10 @@ export type TitleSummary = {
   poster_path: string | null;
 };
 
-export type Recommendation = TitleSummary & { reason: string | null };
+export type Recommendation = TitleSummary & {
+  reason: string | null;
+  reason_type?: "genre" | "favorite_title" | "favorite_person" | "high_rating" | "viewing_history" | "watchlist" | null;
+};
 
 export function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -109,9 +113,18 @@ export async function setFollow(token: string, profileId: string, follow: boolea
   await api<void>(`/api/profiles/${profileId}/follow`, token, { method: follow ? "PUT" : "DELETE" });
 }
 
-export async function fetchRecommendations(token: string, streamingOnly = false): Promise<{ items: Recommendation[]; basis: string }> {
+type RecommendationPage = { items: Recommendation[]; basis: string; availability_incomplete?: true };
+
+export async function fetchRecommendations(token: string, streamingOnly = false): Promise<RecommendationPage> {
   const query = streamingOnly ? "?streaming_only=true" : "";
-  return api<{ items: Recommendation[]; basis: string }>(`/api/me/recommendations${query}`, token);
+  return api<RecommendationPage>(`/api/me/recommendations${query}`, token);
+}
+
+export function createRecommendationCaches(token: string) {
+  return {
+    all: createPageCache(() => fetchRecommendations(token)),
+    streaming: createPageCache(() => fetchRecommendations(token, true)),
+  };
 }
 
 
