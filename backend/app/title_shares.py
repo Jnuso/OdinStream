@@ -21,6 +21,7 @@ from app.settings import Settings, get_settings
 
 router = APIRouter()
 TitleId = Annotated[int, Path(ge=1, le=2147483647)]
+_PROFILE_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE | re.ASCII)
 _POSTER_PATH = re.compile(r"/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)", re.IGNORECASE)
 _MUTUAL_FRIENDS = """
     from public.follows outgoing
@@ -182,7 +183,8 @@ def dismiss_share(share_id: UUID, user: AuthenticatedUser = Depends(current_user
 
 
 @router.get("/s/{media_type}/{tmdb_id}", response_class=HTMLResponse)
-def public_share(media_type: MediaType, tmdb_id: TitleId, settings: Settings = Depends(get_settings)) -> HTMLResponse:
+def public_share(media_type: MediaType, tmdb_id: TitleId, settings: Settings = Depends(get_settings),
+                 profile: str | None = None) -> HTMLResponse:
     # The first configured frontend origin is canonical, including when several hosts can use the API.
     origin = next(iter(settings.cors_origins), "")
     url = urlsplit(origin)
@@ -190,7 +192,9 @@ def public_share(media_type: MediaType, tmdb_id: TitleId, settings: Settings = D
             or (url.scheme != "https" and not (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}))):
         raise APIError(503, "share_preview_unavailable", "The share preview is not configured.")
     title = _title_snapshot(media_type, tmdb_id)
-    destination = escape(f"{origin.rstrip('/')}/#/title/{media_type}/{tmdb_id}", quote=True)
+    # The profile is a navigation hint. The profile route still checks viewer permissions.
+    profile_query = f"?profile={profile.lower()}" if profile and _PROFILE_ID.fullmatch(profile) else ""
+    destination = escape(f"{origin.rstrip('/')}/#/title/{media_type}/{tmdb_id}{profile_query}", quote=True)
     name = escape(title["name"], quote=True)
     overview = escape(title["overview"] or f"View {title['name']} on OdinStream.", quote=True)
     poster = title["poster_path"]

@@ -45,6 +45,17 @@ class TitleSharesTests(unittest.TestCase):
         self.assertNotIn("untrusted.example", response.text)
         lookup.assert_called_once_with("/movie/42")
 
+    def test_preview_passes_a_valid_profile_to_the_title_without_reading_account_data(self):
+        with patch("app.title_shares.tmdb_get", return_value=MOVIE):
+            response = self.client.get("/s/movie/42", params={"profile": str(SENDER).upper()})
+            invalid = self.client.get("/s/movie/42", params={"profile": '"><img src=x>'})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(f'0;url=https://odin.example/#/title/movie/42?profile={SENDER}', response.text)
+        self.assertEqual(invalid.status_code, 200)
+        self.assertIn('0;url=https://odin.example/#/title/movie/42"', invalid.text)
+        self.assertNotIn("<img src=x>", invalid.text)
+        self.assertEqual(self.store.mock_calls, [])
+
     def test_public_preview_handles_a_missing_poster_and_invalid_title(self):
         with patch("app.title_shares.tmdb_get", return_value={"id": 42, "name": "A show", "poster_path": "//untrusted.example"}):
             response = self.client.get("/s/tv/42")
