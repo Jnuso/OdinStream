@@ -119,7 +119,7 @@ it("imports a ZIP from the empty Library, confirms a remake, fixes a missing fil
 }, 10000);
 
 it("opens the importer from the signed-in profile settings", async () => {
-  window.history.replaceState(null, "", "/#/profile/me/settings");
+  window.history.replaceState(null, "", "/#/profile/me/settings/data");
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const path = new URL(String(input)).pathname;
     if (path.endsWith("/setup")) return Response.json({ setup_complete: true });
