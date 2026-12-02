@@ -49,7 +49,7 @@ function ViewerPosts({
       setDeleting(null);
       onDeleted();
     } catch (err) {
-      if (started === lifecycle.current) setError(err instanceof Error ? err.message : "The post could not be deleted.");
+      if (started === lifecycle.current) setError(err instanceof Error ? err.message : "The review could not be deleted.");
     } finally {
       if (started === lifecycle.current) {
         pending.current = false;
@@ -77,8 +77,8 @@ function ViewerPosts({
         ))}
       </div>
       {deleting && (
-        <Modal label="Delete post" onClose={() => setDeleting(null)} closeDisabled={busy}>
-          <h2>Delete this post?</h2>
+        <Modal label="Delete review" onClose={() => setDeleting(null)} closeDisabled={busy}>
+          <h2>Delete this review?</h2>
           <p className="muted">
             Your review for {deleting.title_name} will be removed from your profile and the
             feeds.
@@ -89,7 +89,7 @@ function ViewerPosts({
               Keep review
             </button>
             <button className="primary" onClick={confirmDelete} aria-disabled={busy}>
-              {busy ? "Deleting…" : "Delete post"}
+              {busy ? "Deleting…" : "Delete review"}
             </button>
           </div>
         </Modal>

@@ -73,12 +73,12 @@ export default function ReviewComposer({
     event.preventDefault();
     if (submitting.current) return;
     if (!choice) {
-      setError("Choose a title to share your post.");
+      setError("Choose a title to publish your review.");
       searchInput.current?.focus();
       return;
     }
     if (!rating) {
-      setError("Choose a rating to share your post.");
+      setError("Choose a rating to publish your review.");
       firstRating.current?.focus();
       return;
     }
@@ -89,13 +89,13 @@ export default function ReviewComposer({
       const values = { rating, review: review.trim() || null, spoiler: spoiler && !!review.trim() };
       if (post) {
         await editPost(token, post.id, values);
-        if (mounted.current) onSaved("Your post has been updated.");
+        if (mounted.current) onSaved("Your review has been updated.");
       } else {
         await publishPost(token, { media_type: choice.media_type, id: choice.id }, values);
-        if (mounted.current) onSaved("Your post is live in the feed.");
+        if (mounted.current) onSaved("Your review is live in Activity.");
       }
     } catch (err) {
-      if (mounted.current) setError(err instanceof Error ? err.message : "The post could not be saved.");
+      if (mounted.current) setError(err instanceof Error ? err.message : "The review could not be saved.");
     } finally {
       submitting.current = false;
       if (mounted.current) setBusy(false);
@@ -103,8 +103,8 @@ export default function ReviewComposer({
   }
 
   return (
-    <Modal label={post ? "Edit post" : "New post"} onClose={onClose} closeDisabled={busy}>
-      <h2>{post ? "Edit post" : "New post"}</h2>
+    <Modal label={post ? "Edit review" : "Write review"} onClose={onClose} closeDisabled={busy}>
+      <h2>{post ? "Edit review" : "Write review"}</h2>
       <p className="muted">Choose a title, add a rating, and optionally write a review.</p>
       <form onSubmit={submit} className="composer">
         {!post && choosingTitle && (
@@ -246,7 +246,7 @@ export default function ReviewComposer({
         <div className="composer-footer">
           <p>Your profile visibility determines who can see this post. You can edit or delete it later.</p>
           <button type="submit" className="primary" aria-disabled={busy}>
-            {busy ? "Saving…" : post ? "Save changes" : "Publish post"} <span>↗</span>
+            {busy ? "Saving…" : post ? "Save changes" : "Publish review"} <span>↗</span>
           </button>
         </div>
       </form>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import PostComposer from "../src/components/ReviewComposer";
+import ReviewComposer from "../src/components/ReviewComposer";
 
 const title = { id: 603, media_type: "movie" as const, name: "The Matrix", poster_path: null, release_date: "1999-03-31", overview: "" };
 beforeEach(() => {
@@ -64,17 +64,17 @@ it("keeps the pending draft open and submits it only once", async () => {
   vi.stubGlobal("fetch", request);
   const close = vi.fn();
   const saved = vi.fn();
-  render(<PostComposer token="token" initialTitle={title} onClose={close} onSaved={saved} />);
+  render(<ReviewComposer token="token" initialTitle={title} onClose={close} onSaved={saved} />);
   fireEvent.click(screen.getByRole("radio", { name: "4 stars" }));
   fireEvent.change(screen.getByLabelText(/Your review/), { target: { value: "Keep this spoiler choice." } });
   const spoiler = screen.getByRole("checkbox", { name: /This review contains spoilers/ }) as HTMLInputElement;
   fireEvent.click(spoiler);
-  const publish = screen.getByRole("button", { name: /Publish post/ });
+  const publish = screen.getByRole("button", { name: /Publish review/ });
   publish.focus();
   const form = publish.closest("form")!;
   fireEvent.submit(form);
   fireEvent.submit(form);
-  fireEvent.click(screen.getByRole("button", { name: "Close New post" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close Write review" }));
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
   expect(close).not.toHaveBeenCalled();
   expect(request).toHaveBeenCalledOnce();
@@ -92,9 +92,9 @@ it("ignores a completed publish after its composer was unmounted", async () => {
   let finish!: (response: Response) => void;
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
   const saved = vi.fn();
-  const view = render(<PostComposer token="token" initialTitle={title} onClose={vi.fn()} onSaved={saved} />);
+  const view = render(<ReviewComposer token="token" initialTitle={title} onClose={vi.fn()} onSaved={saved} />);
   fireEvent.click(screen.getByRole("radio", { name: "4 stars" }));
-  fireEvent.click(screen.getByRole("button", { name: /Publish post/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Publish review/ }));
   view.unmount();
   await act(async () => finish(Response.json({ id: "created" }, { status: 201 })));
   expect(saved).not.toHaveBeenCalled();
@@ -104,8 +104,8 @@ it("ignores a completed publish after its composer was unmounted", async () => {
 it.each([false, true])("focuses the first missing post field (title selected: %s)", async hasTitle => {
   const request = vi.fn();
   vi.stubGlobal("fetch", request);
-  render(<PostComposer token="token" initialTitle={hasTitle ? title : null} onClose={() => {}} onSaved={() => {}} />);
-  fireEvent.click(screen.getByRole("button", { name: /Publish post/ }));
+  render(<ReviewComposer token="token" initialTitle={hasTitle ? title : null} onClose={() => {}} onSaved={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Publish review/ }));
   const alert = screen.getByRole("alert");
   expect(alert.textContent).toContain(hasTitle ? "Choose a rating" : "Choose a title");
   const field = hasTitle ? screen.getByRole("radiogroup", { name: "Your rating" })

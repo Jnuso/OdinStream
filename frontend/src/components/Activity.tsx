@@ -81,8 +81,8 @@ export default function Activity({
         const known = new Set(previous.items.map(post => post.id));
         return { ...previous, items: [...previous.items, ...page.items.filter(post => !known.has(post.id))], next_offset: page.next_offset };
       });
-      setPageMessage(page.next_offset === null ? "All posts loaded." : "More posts loaded.");
-    } catch (err) { if (started === generation.current) setMoreError(err instanceof Error ? err.message : "Could not load more posts."); }
+      setPageMessage(page.next_offset === null ? "All reviews loaded." : "More reviews loaded.");
+    } catch (err) { if (started === generation.current) setMoreError(err instanceof Error ? err.message : "Could not load more reviews."); }
     finally {
       if (started === generation.current) {
         morePending.current = false;
@@ -141,7 +141,7 @@ export default function Activity({
       <span className="sr-only" role="status">{pageMessage}</span>
       {posts && (nextOffset !== null || pageMessage) && <button type="button" className="secondary"
         aria-disabled={loadingMore || pending || nextOffset === null} onClick={() => void loadMore()}>
-        {loadingMore ? "Loading posts…" : nextOffset === null ? "All posts loaded" : moreError ? "Retry loading posts" : "Load more posts"}
+        {loadingMore ? "Loading reviews…" : nextOffset === null ? "All reviews loaded" : moreError ? "Retry loading reviews" : "Load more reviews"}
       </button>}
       </div>
       </>}

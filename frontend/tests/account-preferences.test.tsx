@@ -28,11 +28,11 @@ it("caches a completed save for its original account and prevents duplicate subm
   const cache = createPreferencesCache("a");
   const store = vi.spyOn(cache, "store");
   const view = render(<AccountPreferences key="a" token="a" cache={cache} onChange={changed} />);
-  const form = (await screen.findByRole("button", { name: "Save preferences" })).closest("form")!;
+  const form = (await screen.findByRole("button", { name: "Save taste" })).closest("form")!;
   act(() => { fireEvent.submit(form); fireEvent.submit(form); });
   expect(request.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
   view.rerender(<AccountPreferences key="b" token="b" onChange={changed} />);
-  await screen.findByRole("button", { name: "Save preferences" });
+  await screen.findByRole("button", { name: "Save taste" });
   await act(async () => finish(response({ favorite_genres: ["Drama"], streaming_services: [] })));
   expect(changed).not.toHaveBeenCalled();
   expect(store).toHaveBeenCalledWith({ favorite_genres: ["Drama"], streaming_services: [] });
@@ -225,7 +225,7 @@ it("keeps a confirmed save when the panel closes before the response", async () 
   const persisted = vi.fn();
   const view = render(<AccountPreferences token="a" cache={cache} onPersisted={persisted} />);
   fireEvent.click(screen.getByRole("checkbox", { name: "Comedy" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save taste" }));
   view.unmount();
   await act(async () => finish(response(saved)));
   expect(persisted).toHaveBeenCalledOnce();
@@ -246,7 +246,7 @@ it("updates the renewed token cache when a pending preference save completes", a
     : Promise.resolve(response({}, 503))));
   const view = render(<AccountPreferences token="a" cache={cache} />);
   fireEvent.click(screen.getByRole("checkbox", { name: "Comedy" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save taste" }));
   view.rerender(<AccountPreferences token="renewed-a" cache={renewed} />);
   await act(async () => finish(response(saved)));
   expect(cache.peekFresh()).toEqual(saved);
@@ -263,7 +263,7 @@ it.each([200, 503])("preserves preference save focus through HTTP %s", async sta
     ? new Promise<Response>(resolve => { finish = resolve; })
     : Promise.resolve(response({}, 503))));
   render(<AccountPreferences token="a" cache={cache} />);
-  const save = screen.getByRole("button", { name: "Save preferences" });
+  const save = screen.getByRole("button", { name: "Save taste" });
   save.focus();
   fireEvent.click(save);
   expect(document.activeElement).toBe(save);
@@ -273,7 +273,7 @@ it.each([200, 503])("preserves preference save focus through HTTP %s", async sta
   expect(document.activeElement).toBe(save);
   expect(save.getAttribute("aria-disabled")).toBe("false");
   if (status === 503) expect(screen.getByRole("alert").textContent).toContain("Try saving again.");
-  else expect(screen.getByRole("status").textContent).toContain("Preferences saved.");
+  else expect(screen.getByRole("status").textContent).toContain("Taste saved.");
 });
 
 

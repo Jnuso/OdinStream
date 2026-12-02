@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ReviewCard from "../src/components/ReviewCard";
 import ReviewComposer from "../src/components/ReviewComposer";
 import type { Review } from "../src/data/social";
@@ -36,7 +36,7 @@ it.each([false, true])("hides spoiler reviews from other readers until revealed 
 });
 
 it("does not pull focus back when the reader moves away during a spoiler reveal", () => {
-  render(<><PostCard post={post} isOwn={false} onOpenProfile={vi.fn()} onOpenTitle={vi.fn()}
+  render(<><ReviewCard post={post} isOwn={false} onOpenProfile={vi.fn()} onOpenTitle={vi.fn()}
     onEdit={vi.fn()} onDelete={vi.fn()} /><button>Other action</button></>);
   const reveal = screen.getByRole("button", { name: "Reveal spoiler review by Ada" });
   const other = screen.getByRole("button", { name: "Other action" });
