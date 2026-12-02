@@ -1,5 +1,13 @@
 # Odin Stream project handoff
 
+## December 2 sharing and CI review
+
+The review branch now includes develop `d054bb0` (text sharing and optional profile links) and [PR #26](https://github.com/Jnuso/OdinStream/pull/26) (CI coverage and dependency audits). The combined branch passes **280 frontend tests**, **260 backend tests**, TypeScript, the production build, and lint with **13 existing warnings**. Both frontend and backend dependency audits report no known vulnerabilities.
+
+Sharing checks cover public preview URLs, malformed profile hints, SMS links, and returning to the shared profile after sign-in. PR #26 adds pooled-connection rollback/row-factory restoration, readiness-log redaction, and import retry/token-renewal/cancellation checks. No additional application defect was confirmed in this batch.
+
+GitHub independently passed PR #25's frontend, backend, database-migration, and real local Auth/database integration checks at `2528acf`. Later commits still need their own remote checks. The development post-deploy smoke run for `d054bb0` passed its public probe but could not run the required viewer probe because its four `SMOKE_*` account configuration secrets were unset. A project administrator must configure the documented disposable viewer directly in GitHub; do not put its credentials in repository files or chat. This is a hosted acceptance gap, not evidence of a failed public deployment. The previous history-scroll follow-up remains open.
+
 ## December 2 pull request integration review
 
 [Draft PR #25](https://github.com/Jnuso/OdinStream/pull/25) targets develop. Review covered the navigation/branding promotion in PR #23, the main-to-develop adaptation in PR #24, and the subsequent `380d9ff` Library redesign. Their code is reconciled on the feature branch; no shared branch was merged or deployed.
