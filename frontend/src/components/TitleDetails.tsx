@@ -10,6 +10,7 @@ import { api } from "../data/api";
 import { cachedCatalog } from "../data/catalogCache";
 import { viewingStatuses, viewingStatusLabels, type SavedEntry } from "../data/libraryCache";
 import { formatYear, type MediaType, type Post, type TitleSummary } from "../data/social";
+import { countryName, regionOptions, saveRegion, savedRegion } from "../data/region";
 
 const CAST_PAGE_SIZE = 7;
 
@@ -25,10 +26,13 @@ type Details = Title & {
   runtime: number | null;
   genres: string[];
   seasons: { season_number: number; name: string; episode_count: number }[];
-  availability: { link: string | null; flatrate: string[]; rent: string[]; buy: string[] };
+  availability: Availability;
   cast?: { id: number; name: string; profile_path: string | null; characters: string[] }[];
   creators?: Actor[];
   directors?: Actor[];
+};
+type Availability = {
+  region?: string; link: string | null; flatrate: string[]; rent: string[]; buy: string[]; available_regions?: string[];
 };
 type Episode = { episode_number: number; name: string; overview: string; air_date: string | null; directors?: Actor[] };
 type LibraryCheck = { token: string; mediaType: MediaType; id: number; entry: SavedEntry | null; error?: string };
@@ -66,6 +70,10 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
   onFavoriteChange?: () => void;
 }) {
   const [detail, setDetail] = useState<Details | null>(null);
+  const [region, setRegion] = useState(savedRegion);
+  const [regional, setRegional] = useState<{ title: string; data: Availability } | null>(null);
+  const [availabilityError, setAvailabilityError] = useState("");
+  const [availabilityRetry, setAvailabilityRetry] = useState(0);
   const [detailError, setDetailError] = useState("");
   const [detailRetry, setDetailRetry] = useState(0);
   const [episodes, setEpisodes] = useState<Episode[] | null>(null);
@@ -93,11 +101,33 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
 
   useEffect(() => {
     const request = ++detailRequest.current;
-    cachedCatalog<Details>(`/api/catalog/${selection.media_type}/${selection.id}`)
+    const initialRegion = savedRegion();
+    cachedCatalog<Details>(`/api/catalog/${selection.media_type}/${selection.id}${initialRegion === "US" ? "" : `?region=${initialRegion}`}`)
       .then(data => { if (request === detailRequest.current) setDetail(data); })
       .catch(err => { if (request === detailRequest.current) setDetailError(err instanceof Error ? err.message : "Could not load title details."); });
     return () => { detailRequest.current += 1; seasonRequest.current += 1; };
   }, [selection.media_type, selection.id, detailRetry]);
+
+  const titleKey = detail ? `${detail.media_type}/${detail.id}` : "";
+  const regionalAvailability = regional?.title === titleKey ? regional.data : null;
+  const availability = [regionalAvailability, detail?.availability]
+    .find(option => option && (option.region ?? "US") === region) ?? null;
+  const availableRegions = regionalAvailability?.available_regions ?? detail?.availability?.available_regions ?? [];
+
+  useEffect(() => {
+    if (!detail || (detail.availability?.region ?? "US") === region) return;
+    let active = true;
+    api<Availability>(`/api/catalog/${detail.media_type}/${detail.id}/availability?region=${region}`)
+      .then(data => { if (active) setRegional({ title: `${detail.media_type}/${detail.id}`, data }); })
+      .catch(err => { if (active) setAvailabilityError(err instanceof Error ? err.message : "Could not load watch options."); });
+    return () => { active = false; };
+  }, [detail, region, availabilityRetry]);
+
+  function chooseRegion(value: string) {
+    saveRegion(value);
+    setAvailabilityError("");
+    setRegion(value);
+  }
 
   async function openSeason(season: number) {
     if (!detail) return;
@@ -223,30 +253,45 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
           {progressOpen && token && savedEntry?.id && <ShowProgress key={savedEntry.id} token={token}
             entry={{ ...savedEntry, title: detail }} expanded onActivityChange={onProgressChange} showNext={false} />}
           <div className="title-detail-panels">
-            <section className="discover-watch">
-              <h3>Where to watch in the United States</h3>
-              {([
-                ["flatrate", "Stream"],
-                ["rent", "Rent"],
-                ["buy", "Buy"],
-              ] as const).map(
-                ([key, label]) =>
-                  detail.availability[key].length > 0 && (
-                    <p className="title-provider-row" key={key}>
-                      <strong>{label}</strong> <span>{detail.availability[key].join(", ")}</span>
-                    </p>
-                  ),
-              )}
-              {!detail.availability.flatrate.length &&
-                !detail.availability.rent.length &&
-                !detail.availability.buy.length && (
-                  <p>Availability information is not available for this country.</p>
-                )}
-              {detail.availability.link && (
-                <a href={detail.availability.link} target="_blank" rel="noreferrer">
-                  View watch options on TMDB
-                </a>
-              )}
+            <section className="discover-watch" aria-busy={!availability && !availabilityError}>
+              <div className="watch-heading">
+                <h3 id="where-to-watch">Where to watch in {countryName(region)}</h3>
+                <label className="watch-region">
+                  <span>Country</span>
+                  <select value={region} onChange={event => chooseRegion(event.target.value)}>
+                    {regionOptions(availableRegions, region).map(option => (
+                      <option key={option.code} value={option.code}>{option.name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {availabilityError ? <div role="alert">
+                  <p className="form-error">{availabilityError}</p>
+                  <button className="text-button" onClick={() => { setAvailabilityError(""); setAvailabilityRetry(value => value + 1); }}>Retry watch options</button>
+                </div>
+                : !availability ? <Skeleton label="Loading watch options…" variant="rows" count={2} />
+                : <>
+                  {([
+                    ["flatrate", "Stream"],
+                    ["rent", "Rent"],
+                    ["buy", "Buy"],
+                  ] as const).map(
+                    ([key, label]) =>
+                      availability[key].length > 0 && (
+                        <p className="title-provider-row" key={key}>
+                          <strong>{label}</strong> <span>{availability[key].join(", ")}</span>
+                        </p>
+                      ),
+                  )}
+                  {!availability.flatrate.length && !availability.rent.length && !availability.buy.length && (
+                    <p>Availability information is not available for this country.</p>
+                  )}
+                  {availability.link && (
+                    <a href={availability.link} target="_blank" rel="noreferrer">
+                      View watch options on TMDB
+                    </a>
+                  )}
+                </>}
               <p className="muted">Availability data provided by JustWatch.</p>
             </section>
             <section className="title-reviews">

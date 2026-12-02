@@ -31,7 +31,7 @@ it("publishes the preselected title with a numeric half-star rating", async () =
   fireEvent.click(screen.getByRole("button", { name: /Publish post/ }));
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   expect(fetchMock.mock.calls[0][0]).toContain("/api/titles/movie/603/posts");
-  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ rating: 4.5, review: "Still great." });
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ rating: 4.5, review: "Still great.", spoiler: false });
 });
 
 it("can change the preselected title without losing the review draft", async () => {
