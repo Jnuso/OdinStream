@@ -32,6 +32,15 @@ def prepare() -> Path:
     config = re.sub(r'^project_id\s*=\s*"[^"]+"', f'project_id = "{PROJECT}"', config, flags=re.MULTILINE)
     config = re.sub(r"5432([0-9])", r"5632\1", config)
     config = re.sub(r"^inspector_port\s*=\s*8083", "inspector_port = 8183", config, flags=re.MULTILINE)
+    # Analytics is not used by Auth/API checks and must not gate their startup.
+    analytics = re.search(r"(?ms)^\[analytics\]\s*\n(?P<body>.*?)(?=^\[|\Z)", config)
+    if analytics:
+        body, replacements = re.subn(r"(?m)^enabled[ \t]*=[^\n]*$", "enabled = false", analytics["body"])
+        if not replacements:
+            body = "enabled = false\n" + body
+        config = config[:analytics.start("body")] + body + config[analytics.end("body"):]
+    else:
+        config += "\n[analytics]\nenabled = false\n"
     parsed = tomllib.loads(config)
     if (parsed["project_id"] != PROJECT or parsed["api"]["port"] != 56321
             or parsed["db"]["port"] != 56322):

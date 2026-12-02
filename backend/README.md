@@ -42,7 +42,7 @@ cd backend
 .\.venv\Scripts\python -m unittest discover -s integration -v
 ```
 
-The preparation script copies migrations and database tests into ignored `.secrets/mvp-qa`, uses project `odin-mvp-qa`, and maps ports to 56320–56329. It leaves the normal local project intact. Refresh the copied configuration before testing new migrations. No database reset is needed. Keep the CLI's generated local keys out of logs and chat; CI captures startup output in an ignored file.
+The preparation script copies migrations and database tests into ignored `.secrets/mvp-qa`, uses project `odin-mvp-qa`, disables unused analytics, and maps ports to 56320–56329. It leaves the normal local project intact. Refresh the copied configuration before testing new migrations. No database reset is needed. Keep the CLI's generated local keys out of logs and chat; CI captures startup output in an ignored file.
 
 The suite refuses non-loopback Auth/database targets and projects that are not named `odin-*-qa`. It generates temporary accounts and a runtime login and removes them after each check. With no `ODIN_LOCAL_STACK_DIR`, the integration tests are skipped. Hosted configuration, email delivery, browser rendering, and live TMDB behavior still require separate acceptance checks. GitHub Actions runs this suite in **Local Auth and database integration** using an ephemeral runner with no hosted secrets.
 

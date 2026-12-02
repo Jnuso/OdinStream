@@ -1,6 +1,7 @@
 import tempfile
 from pathlib import Path
 import unittest
+import tomllib
 from unittest.mock import patch
 
 from scripts import prepare_local_qa
@@ -23,6 +24,21 @@ class PrepareLocalQATest(unittest.TestCase):
         replacement = patch.multiple(prepare_local_qa, ROOT=self.root, WORKDIR=self.workdir)
         replacement.start()
         self.addCleanup(replacement.stop)
+
+    def test_disables_unused_analytics_in_the_copy_and_preserves_the_source(self):
+        original = self.config.read_text(encoding="utf-8")
+        for section in ("", '\n[analytics]\nenabled = true\nport = 54327\nbackend = "postgres"\n'):
+            with self.subTest(analytics_present=bool(section)):
+                source = original + section
+                self.config.write_text(source, encoding="utf-8")
+                destination = prepare_local_qa.prepare()
+                copied = tomllib.loads((destination / "supabase/config.toml").read_text(encoding="utf-8"))
+                self.assertFalse(copied["analytics"]["enabled"])
+                self.assertEqual(copied["api"]["port"], 56321)
+                self.assertEqual(copied["db"]["port"], 56322)
+                self.assertEqual(copied["project_id"], prepare_local_qa.PROJECT)
+                self.assertEqual(self.config.read_text(encoding="utf-8"), source)
+                self.assertTrue((destination / "supabase/migrations/fixture.sql").exists())
 
     def test_refuses_to_overwrite_another_projects_configuration(self):
         target = self.workdir / "supabase" / "config.toml"
