@@ -7,6 +7,46 @@ import ShowProgress from "../src/components/ShowProgress";
 afterEach(() => { clearCatalogCache(); cleanup(); vi.unstubAllGlobals(); });
 const entry = { id: "show", tmdb_id: 42, title: { seasons: [{ season_number: 1, name: "Season 1", episode_count: 3 }] } };
 
+it.each(["PUT", "DELETE"])("does not refresh or notify after an obsolete episode %s completes", async method => {
+  let finish!: (response: Response) => void;
+  const watched = { season_number: 1, episode_number: 1 };
+  const request = vi.fn((path: string, options?: RequestInit) => {
+    if (options?.method) return new Promise<Response>(resolve => { finish = resolve; });
+    return Promise.resolve(Response.json(path.includes("/api/catalog/")
+      ? { episodes: [{ episode_number: 1, name: "Pilot" }] }
+      : { items: method === "DELETE" ? [watched] : [], last_watched: method === "DELETE" ? watched : null }));
+  });
+  vi.stubGlobal("fetch", request);
+  const changed = vi.fn();
+  const view = render(<ShowProgress entry={entry} token="token" expanded showNext={false} onActivityChange={changed} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Season 1", exact: true }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Pilot (E1)", exact: true }));
+  expect(request.mock.calls.find(([, options]) => options?.method)?.[1]?.method).toBe(method);
+  const callsBeforeUnmount = request.mock.calls.length;
+  view.unmount();
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(changed).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(callsBeforeUnmount);
+});
+
+it("serializes synchronous quick-mark clicks before React updates the button", async () => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn((path: string, options?: RequestInit) => options?.method === "PUT"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json(path.includes("/api/catalog/")
+      ? { episodes: [{ episode_number: 1, name: "Pilot" }] }
+      : { items: [], last_watched: null })));
+  vi.stubGlobal("fetch", request);
+  const changed = vi.fn();
+  render(<ShowProgress entry={entry} token="token" expanded={false} quickMark onActivityChange={changed}
+    renderRow={(next, action) => <>{next}{action}</>} />);
+  const mark = await screen.findByRole("button", { name: "Mark next episode watched" });
+  act(() => { mark.click(); mark.click(); });
+  expect(request.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(changed).toHaveBeenCalledOnce();
+});
+
 it("retries a failed next-episode lookup without reloading saved progress", async () => {
   let catalogReads = 0;
   let progressReads = 0;
