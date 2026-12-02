@@ -5,7 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import App from "../src/App";
 import TitleDetails from "../src/components/TitleDetails";
 import ShareTitle from "../src/components/ShareTitle";
-import { SentToYou } from "../src/components/ShareInbox";
+import ShareInbox, { SentToYou } from "../src/components/ShareInbox";
 import { clearCatalogCache } from "../src/data/catalogCache";
 import type { TitleShare } from "../src/data/titleShares";
 
@@ -99,6 +99,29 @@ it.each(["Open", "Add to watchlist", "Dismiss"])("ignores obsolete %s share comp
   await act(async () => finish(new Response(null, { status: 204 })));
   expect(changed).not.toHaveBeenCalled();
   expect(saved).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("keeps a dismissal pending and restores inbox focus unless the viewer moved away (%s)", async moveAway => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === "DELETE"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json({ items: [incoming], next_cursor: null, unseen_count: 1 })));
+  vi.stubGlobal("fetch", request);
+  const changed = vi.fn();
+  render(<><ShareInbox token="token" onOpenTitle={vi.fn()} onSharesChanged={changed} onSaved={vi.fn()} /><button>Other action</button></>);
+  const dismiss = await screen.findByRole("button", { name: "Dismiss Severance" });
+  dismiss.focus();
+  act(() => { dismiss.click(); dismiss.click(); });
+  expect(document.activeElement).toBe(dismiss);
+  expect(dismiss.getAttribute("aria-disabled")).toBe("true");
+  expect(request.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+  const other = screen.getByRole("button", { name: "Other action" });
+  if (moveAway) other.focus();
+  await act(async () => finish(new Response(null, { status: 204 })));
+  await screen.findByText("No titles have been sent to you yet.");
+  expect(document.activeElement).toBe(moveAway ? other : screen.getByRole("region", { name: "Shared titles" }));
+  expect(screen.getByRole("status").textContent).toBe("No titles have been sent to you yet.");
+  expect(changed).toHaveBeenCalledOnce();
 });
 
 it("keeps focus and the friend dialog open while one send is pending", async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { api, ApiError } from "../data/api";
 import { formatYear, type MediaType } from "../data/social";
 import { dismissShare, fetchShares, markShareSeen, type InboxCursor, type TitleShare } from "../data/titleShares";
@@ -31,6 +31,7 @@ export function SentToYou({ items, onInbox, ...actions }: ShareActions & { items
 }
 
 export default function ShareInbox(actions: ShareActions) {
+  const inbox = useRef<HTMLElement>(null);
   const { token, onSharesChanged } = actions;
   const [items, setItems] = useState<TitleShare[] | null>(null);
   const [next, setNext] = useState<InboxCursor | null>(null);
@@ -65,12 +66,12 @@ export default function ShareInbox(actions: ShareActions) {
     onSharesChanged();
   }
 
-  return <section className="share-inbox" aria-label="Shared titles" aria-busy={loading}>
+  return <section ref={inbox} tabIndex={-1} className="share-inbox" aria-label="Shared titles" aria-busy={loading}>
     {error && <p className="form-error" role="alert">{error}</p>}
     {!items && !error && <Skeleton label="Loading your inbox…" variant="rows" />}
     {items && (items.length > 0 ? <ul className="title-share-list">
-      {items.map(item => <ShareCard key={item.id} item={item} {...actions} onItemChanged={dismissed => updateItem(item.id, dismissed)} />)}
-    </ul> : <p className="empty">{next ? "More shares are available." : "No titles have been sent to you yet."}</p>)}
+      {items.map(item => <ShareCard key={item.id} item={item} {...actions} dismissFocus={inbox} onItemChanged={dismissed => updateItem(item.id, dismissed)} />)}
+    </ul> : <p className="empty" role="status">{next ? "More shares are available." : "No titles have been sent to you yet."}</p>)}
     {(next || error) && <button className="secondary" disabled={loading} onClick={() => {
       if (!controller.current) return;
       setLoading(true);
@@ -80,8 +81,8 @@ export default function ShareInbox(actions: ShareActions) {
   </section>;
 }
 
-function ShareCard({ item, token, onOpenTitle, onSharesChanged, onSaved, onItemChanged }: ShareActions & {
-  item: TitleShare; onItemChanged?: (dismissed: boolean) => void;
+function ShareCard({ item, token, onOpenTitle, onSharesChanged, onSaved, onItemChanged, dismissFocus }: ShareActions & {
+  item: TitleShare; onItemChanged?: (dismissed: boolean) => void; dismissFocus?: RefObject<HTMLElement | null>;
 }) {
   const mounted = useRef(true);
   const pending = useRef(false);
@@ -147,7 +148,7 @@ function ShareCard({ item, token, onOpenTitle, onSharesChanged, onSaved, onItemC
     }
   }
 
-  async function dismiss() {
+  async function dismiss(trigger: HTMLButtonElement) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
@@ -155,6 +156,7 @@ function ShareCard({ item, token, onOpenTitle, onSharesChanged, onSaved, onItemC
     try {
       await dismissShare(token, item.id);
       if (!mounted.current) return;
+      if (document.activeElement === trigger) dismissFocus?.current?.focus();
       setDismissed(true);
       changed(true);
     } catch (err) {
@@ -174,10 +176,10 @@ function ShareCard({ item, token, onOpenTitle, onSharesChanged, onSaved, onItemC
       <p className="muted">From {item.sender_name}{!seen && !item.seen_at && <span className="share-unseen"> · New</span>}</p>
       {item.note && <p className="title-share-note">{item.note}</p>}
       <div className="share-buttons">
-        <button className="secondary" aria-label={`Open ${item.title_name}`} disabled={busy} onClick={() => void open()}>Open</button>
-        <button className="secondary" aria-label={`Add ${item.title_name} to watchlist`} disabled={busy || Boolean(saved)}
+        <button className="secondary" aria-label={`Open ${item.title_name}`} aria-disabled={busy} onClick={() => void open()}>Open</button>
+        <button className="secondary" aria-label={`Add ${item.title_name} to watchlist`} aria-disabled={busy || Boolean(saved)}
           onClick={() => void save()}>Add to watchlist</button>
-        <button className="text-button" aria-label={`Dismiss ${item.title_name}`} disabled={busy} onClick={() => void dismiss()}>Dismiss</button>
+        <button className="text-button" aria-label={`Dismiss ${item.title_name}`} aria-disabled={busy} onClick={event => void dismiss(event.currentTarget)}>Dismiss</button>
       </div>
       {saved && <p role="status">{saved}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
