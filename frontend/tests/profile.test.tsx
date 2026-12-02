@@ -197,7 +197,7 @@ it("keeps focus on block confirmation after a failed request so it can be retrie
   await waitFor(() => expect(onBlocked).toHaveBeenCalledOnce());
 });
 
-it("does not redirect or refresh after leaving a profile with a block still pending", async () => {
+it("refreshes safety caches without redirecting after leaving a pending block", async () => {
   let finish!: (response: Response) => void;
   vi.stubGlobal("fetch", vi.fn(async (_url: string, options?: RequestInit) => options?.method === "PUT"
     ? new Promise<Response>(resolve => { finish = resolve; }) : Response.json({ items: [] })));
@@ -210,7 +210,7 @@ it("does not redirect or refresh after leaving a profile with a block still pend
   view.unmount();
   await act(async () => finish(new Response(null, { status: 204 })));
   expect(onBlocked).not.toHaveBeenCalled();
-  expect(onChanged).not.toHaveBeenCalled();
+  expect(onChanged).toHaveBeenCalledOnce();
 });
 
 it("retains the safety list when refreshing fails and lets viewers retry", async () => {
@@ -229,7 +229,7 @@ it("retains the safety list when refreshing fails and lets viewers retry", async
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it.each(["block", "mute"] as const)("ignores a completed %s removal after settings unmount", async kind => {
+it.each(["block", "mute"] as const)("refreshes safety caches when %s removal finishes after settings closes", async kind => {
   let finish!: (response: Response) => void;
   const changed = vi.fn();
   const request = vi.fn((_url: string, options?: RequestInit) => options?.method === "DELETE"
@@ -242,7 +242,7 @@ it.each(["block", "mute"] as const)("ignores a completed %s removal after settin
   expect(request.mock.calls.filter(([, options]) => options?.method === "DELETE")).toHaveLength(1);
   view.unmount();
   await act(async () => finish(new Response(null, { status: 204 })));
-  expect(changed).not.toHaveBeenCalled();
+  expect(changed).toHaveBeenCalledOnce();
 });
 
 it("aborts an obsolete mute lookup when the account token changes", async () => {
