@@ -1,6 +1,6 @@
 # OdinStream
 
-OdinStream is a movie and TV tracker built with React, TypeScript, FastAPI, PostgreSQL, Supabase Auth, and TMDB. Visitors can browse titles and U.S. watch options. Signed-in viewers can maintain a library, track episodes, publish reviews, follow public or private profiles, share titles with friends, and get personalized recommendations.
+OdinStream is a movie and TV tracker built with React, TypeScript, FastAPI, PostgreSQL, Supabase Auth, and TMDB. Visitors can browse titles and select a country for watch options. Signed-in viewers can maintain a library, track episodes, publish spoiler-marked reviews, follow public or private profiles, share titles with friends, and get personalized recommendations.
 
 ## Run locally
 
@@ -28,4 +28,4 @@ The backend unit tests use mocked integrations. The [opt-in local integration su
 
 The original proposal and draft backlog are planning history. Use the current work document and API contract to distinguish implemented behavior from outstanding acceptance work. Changes belong on feature branches; promotion to `main` requires a teammate's review. Deployment and secret configuration follow the runbook.
 
-Catalog metadata and images come from TMDB; U.S. watch availability is provided by JustWatch via TMDB. Availability can change and is not guaranteed.
+Catalog metadata and images come from TMDB; regional watch availability is provided by JustWatch via TMDB. Discover’s service filter and recommendations use U.S. availability. Availability can change and is not guaranteed.

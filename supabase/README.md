@@ -11,7 +11,7 @@ npx --yes supabase@2.95.3 test db
 
 Tests run inside a transaction and roll back their changes. `supabase db reset` recreates the local database and deletes its local data; never use it against a hosted database. The local config uses PostgreSQL 17, matching the OdinStream development project's reported major version. Confirm the target and version again before connecting or deploying elsewhere.
 
-For a separate QA stack with real Auth/API/SQL checks, see [local integration instructions](../backend/README.md#local-auth-and-database-integration). It copies the repository configuration to `.secrets/mvp-qa`, uses a distinct project name and ports, creates temporary accounts and a least-privilege login, and cleans up its fixtures. On December 1, 2026, all 215 database assertions and all three Auth/API integration paths passed against this isolated PostgreSQL 17 stack. These local results do not verify hosted configuration.
+For a separate QA stack with real Auth/API/SQL checks, see [local integration instructions](../backend/README.md#local-auth-and-database-integration). It copies the repository configuration to `.secrets/mvp-qa`, uses a distinct project name and ports, creates temporary accounts and a least-privilege login, and cleans up its fixtures. On December 1, 2026, all 220 database assertions and all three Auth/API integration paths passed against this isolated PostgreSQL 17 stack. These local results do not verify hosted configuration.
 
 ## GitHub Actions migrations
 
