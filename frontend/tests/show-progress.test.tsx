@@ -7,7 +7,7 @@ import ShowProgress from "../src/components/ShowProgress";
 afterEach(() => { clearCatalogCache(); cleanup(); vi.unstubAllGlobals(); });
 const entry = { id: "show", tmdb_id: 42, title: { seasons: [{ season_number: 1, name: "Season 1", episode_count: 3 }] } };
 
-it.each(["PUT", "DELETE"])("does not refresh or notify after an obsolete episode %s completes", async method => {
+it.each(["PUT", "DELETE"])("invalidates cached progress without reading a closed page after episode %s completes", async method => {
   let finish!: (response: Response) => void;
   const watched = { season_number: 1, episode_number: 1 };
   const request = vi.fn((path: string, options?: RequestInit) => {
@@ -25,7 +25,7 @@ it.each(["PUT", "DELETE"])("does not refresh or notify after an obsolete episode
   const callsBeforeUnmount = request.mock.calls.length;
   view.unmount();
   await act(async () => finish(new Response(null, { status: 204 })));
-  expect(changed).not.toHaveBeenCalled();
+  expect(changed).toHaveBeenCalledOnce();
   expect(request).toHaveBeenCalledTimes(callsBeforeUnmount);
 });
 

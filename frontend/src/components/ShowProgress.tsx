@@ -134,8 +134,8 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
     try {
       const path = `/api/me/saved-titles/${entry.id}/seasons/${targetSeason}/episodes${episode === undefined ? "" : `/${episode}`}`;
       await api(path, token, { method });
-      if (!mounted.current) return;
       saved = true;
+      if (!mounted.current) return;
       if (fromCard && mounted.current) setQuickNotice(`Marked S${targetSeason} E${episode} watched.`);
       const data = await api<Progress>(`/api/me/saved-titles/${entry.id}/episodes`, token);
       if (mounted.current) setProgress(data);
