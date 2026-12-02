@@ -19,6 +19,7 @@ export type Availability = {
 };
 export type Details = Title & {
   runtime: number | null;
+  series_status?: string;
   genres: string[];
   seasons: { season_number: number; name: string; episode_count: number }[];
   availability: Availability;

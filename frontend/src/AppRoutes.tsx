@@ -1,3 +1,6 @@
+import { useLayoutEffect, useRef } from "react";
+import { api } from "./data/api";
+import type { Review } from "./data/social";
 import { useAppContext } from "./AppContext";
 import { goBack, navigateRoute, type ProfileSection, type ProfileSettingsSection } from "./data/navigation";
 import type { Route } from "./data/routes";
@@ -24,6 +27,8 @@ function openProfile(id: string, section: ProfileSection = "overview", settingsS
 export default function AppRoutes({ route }: { route: Route }) {
   const { token, viewerId, signedIn, caches, unseenShares, requests, shareToken, openLibraryImport,
     editReview, writeReview, refreshShares, account } = useAppContext();
+  const activeScreen = useRef({ viewerId, route: route.name });
+  useLayoutEffect(() => { activeScreen.current = { viewerId, route: route.name }; }, [viewerId, route.name]);
   const setPage = (name: "home" | "library" | "stats" | "account") => navigateRoute({ name });
   const signIn = () => setPage("account");
   const openInbox = () => navigateRoute({ name: "activity", tab: "inbox" });
@@ -37,14 +42,21 @@ export default function AppRoutes({ route }: { route: Route }) {
         recommendations={caches.recommendations}
         onOpenLibrary={() => setPage("library")}
         sentToYou={shareActions && <InboxTeaser {...shareActions} items={unseenShares.items} />}
-        onSignIn={signIn} onProgressChange={caches.refreshPicks} />;
+        onSignIn={signIn} onProgressChange={() => { caches.refreshProgress(); caches.refreshLibrary(); }} />;
     case "library":
       return <Library key={viewerId || "guest"} token={token} cache={caches.library} version={caches.libraryVersion}
         progressVersion={caches.progressVersion}
-        routeFilter={route.status ?? "all"}
-        onFilter={status => navigateRoute({ name: "library", status: status === "all" ? undefined : status })}
-        onActivityChange={caches.refreshPicks} onSignIn={signIn} onBrowse={() => setPage("home")}
-        onImport={signedIn ? openLibraryImport : undefined} onStats={() => setPage("stats")} />;
+        routeFilter={route.status ?? "watchlist"} routeMedia={route.media} routeHidden={route.hidden}
+        onFilter={(status, media, hidden) => navigateRoute({ name: "library", status, media, hidden })}
+        onActivityChange={() => { caches.refreshProgress(); caches.refreshLibrary(); }} onReview={async title => {
+          if (!token) return;
+          const reviews = await api<{ items: Review[] }>(`/api/titles/${title.media_type}/${title.id}/posts`, token);
+          if (activeScreen.current.viewerId !== viewerId || activeScreen.current.route !== "library") return;
+          const own = reviews.items.find(review => review.author.id === viewerId);
+          if (own) editReview(own);
+          else writeReview(title);
+        }} onSignIn={signIn} onBrowse={() => setPage("home")}
+        onImport={signedIn ? openLibraryImport : undefined} />;
     case "stats":
       return token ? <ViewingStats key={viewerId} token={token} cache={caches.stats} onLibrary={() => setPage("library")} />
         : <section><div className="page-heading"><h1>Viewing stats</h1></div>
@@ -104,7 +116,7 @@ export default function AppRoutes({ route }: { route: Route }) {
         selection={{ media_type: route.mediaType, id: route.id }} progressAnchor={route.section === "progress"}
         token={token} viewerId={viewerId} reloadKey={caches.socialVersion} onClose={goBack}
         onReview={writeReview} onEdit={editReview}
-        onSaved={caches.refreshLibrary} onProgressChange={caches.refreshProgress} />;
+        onSaved={caches.refreshLibrary} onProgressChange={() => { caches.refreshProgress(); caches.refreshLibrary(); }} />;
     case "cast-crew":
       return <CastCrewPage key={`${viewerId}:${route.id}:${route.role}`} id={route.id} role={route.role}
         token={token} onFavoriteChange={caches.refreshFavorites} />;

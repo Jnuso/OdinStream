@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { hashToRoute, routeToHash } from "../src/data/routes";
 
 it.each([
-  "#/home", "#/library", "#/library/paused", "#/stats", "#/account",
+  "#/home", "#/library", "#/library/watching", "#/stats", "#/account",
   "#/search?q=Buffy+%26+Angel", "#/search?q=Buffy&type=tv&page=2", "#/activity", "#/activity/everyone", "#/activity/inbox",
   "#/title/movie/123", "#/title/tv/456", "#/title/tv/456/progress",
   "#/cast-crew/12/acting", "#/cast-crew/12/director", "#/cast-crew/12/creator",
@@ -13,6 +13,9 @@ it.each([
 });
 
 it.each([
+  ["#/library/paused", "#/library/watching"],
+  ["#/library/completed", "#/library/watched"],
+  ["#/library/dropped", "#/library/watched?hidden=1"],
   ["#/feed", "#/activity"],
   ["#/feed?feed=public", "#/activity/everyone"],
   ["#/activity?feed=inbox", "#/activity/inbox"],

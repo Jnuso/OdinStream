@@ -14,7 +14,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
 
-it.each(["PATCH", "DELETE"])("invalidates the originating cache without refreshing another view after an obsolete library %s", async method => {
+it.each(["PATCH", "DELETE"])("invalidates the originating cache after a closed library %s", async method => {
   let finish!: (response: Response) => void;
   const request = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method) return new Promise<Response>(resolve => { finish = resolve; });
@@ -26,23 +26,19 @@ it.each(["PATCH", "DELETE"])("invalidates the originating cache without refreshi
   const changed = vi.fn();
   const cache = createLibraryCache("token");
   const view = render(<Library token="token" cache={cache} onActivityChange={changed} />);
-  const status = await screen.findByRole("combobox", { name: "Status for The Matrix" });
-  if (method === "PATCH") {
-    act(() => {
-      fireEvent.change(status, { target: { value: "watched" } });
-      fireEvent.change(status, { target: { value: "watchlist" } });
-    });
-  } else {
-    fireEvent.click(screen.getByRole("button", { name: "Remove", exact: true }));
-    const confirm = screen.getByRole("button", { name: "Remove title", exact: true });
-    act(() => { confirm.click(); confirm.click(); });
+  const mark = await screen.findByRole("button", { name: "Mark watched" });
+  if (method === "PATCH") act(() => { mark.click(); mark.click(); });
+  else {
+    (await screen.findByLabelText("Actions for The Matrix")).closest("details")!.open = true;
+    const remove = screen.getByRole("button", { name: "Remove", exact: true });
+    act(() => { remove.click(); remove.click(); });
   }
   expect(request.mock.calls.filter(([, init]) => init?.method === method)).toHaveLength(1);
   const callsBeforeUnmount = request.mock.calls.length;
   view.unmount();
   await act(async () => finish(method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({ id: "saved" })));
-  expect(changed).not.toHaveBeenCalled();
-  expect(cache.pages.all.peekFresh()).toBeUndefined();
+  expect(changed).toHaveBeenCalledOnce();
+  expect(cache.page("watchlist").peekFresh()).toBeUndefined();
   expect(request).toHaveBeenCalledTimes(callsBeforeUnmount);
 });
 
@@ -50,12 +46,12 @@ it("shows wake-up feedback for a slow first page and clears it when the library 
   vi.useFakeTimers();
   let finish!: (response: Response) => void;
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
-  render(<Library token="test-token" />);
+  render(<Library routeFilter="watching" token="test-token" />);
   expect(screen.getByRole("status", { name: "Loading library…" })).toBeTruthy();
   act(() => vi.advanceTimersByTime(4_000));
   expect(screen.getByRole("status", { name: "Waking up the server…" })).toBeTruthy();
   await act(async () => finish(Response.json({ items: [] })));
-  expect(screen.getByRole("heading", { name: "Nothing saved yet" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Nothing in progress yet" })).toBeTruthy();
   expect(screen.queryByRole("status", { name: "Waking up the server…" })).toBeNull();
 });
 
@@ -77,7 +73,7 @@ it("labels upcoming episodes by the local calendar and ignores past or invalid d
     return show ? Response.json({ name: show[1], poster_path: null, seasons: [], next_episode_air_date: show[2] })
       : Response.json({ items: [], last_watched: null });
   }));
-  const { container } = render(<Library token="test-token" />);
+  const { container } = render(<Library routeFilter="watching" token="test-token" />);
   await screen.findByText("Invalid date show");
   expect(screen.getByText("New episode today").getAttribute("datetime")).toBe("2026-12-01");
   expect(screen.getByText("New episode Friday").getAttribute("datetime")).toBe("2026-12-04");
@@ -97,11 +93,11 @@ it("renders a preloaded library row before catalog details arrive", async () => 
   });
   vi.stubGlobal("fetch", fetchMock);
   const cache = createLibraryCache("test-token");
-  const preload = cache.pages.all.load();
-  expect(cache.pages.all.load()).toBe(preload);
+  const preload = cache.page("watching").load();
+  expect(cache.page("watching").load()).toBe(preload);
   await preload;
 
-  render(<Library token="test-token" cache={cache} />);
+  render(<Library routeFilter="watching" token="test-token" cache={cache} />);
   expect(screen.getByText("Loading title details…")).toBeTruthy();
   expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/me/saved-titles?offset=0"))).toHaveLength(1);
   finishCatalog(Response.json({ name: "Ready to watch", poster_path: null, seasons: [] }));
@@ -127,7 +123,7 @@ it("keeps loaded titles visible and retries a failed first-page refresh", async 
   const retry = await screen.findByRole("button", { name: "Try again" });
   expect(screen.getByText("Saved movie")).toBeTruthy();
   fireEvent.click(retry);
-  await screen.findByRole("heading", { name: "Nothing saved yet" });
+  await screen.findByRole("heading", { name: "Your watchlist is empty" });
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -156,16 +152,16 @@ it("discards a pre-mutation response and keeps separate account caches", async (
     .mockResolvedValueOnce(Response.json({ items: [] }));
   vi.stubGlobal("fetch", fetchMock);
   const cache = createLibraryCache("first-token");
-  const previous = cache.pages.all.load();
+  const previous = cache.page("watchlist").load();
   cache.invalidate();
-  await cache.pages.all.load();
+  await cache.page("watchlist").load();
   finishPrevious(Response.json({ items: [], next_offset: 1 }));
   await previous;
-  expect(cache.pages.all.peek()?.next_offset).toBe(2);
+  expect(cache.page("watchlist").peek()?.next_offset).toBe(2);
 
   const other = createLibraryCache("second-token");
-  expect(other.pages.all.peek()).toBeUndefined();
-  await other.pages.all.load();
+  expect(other.page("watchlist").peek()).toBeUndefined();
+  await other.page("watchlist").load();
   expect(new Headers(fetchMock.mock.calls[2][1].headers).get("Authorization")).toBe("Bearer second-token");
 });
 
@@ -203,7 +199,7 @@ function fixture(options: { episodes: Episode[] | null; missingSeason?: boolean;
 }
 
 async function openSeason(name: string) {
-  fireEvent.click(await screen.findByRole("button", { name: "Episode progress" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Episode progress for/ }));
   fireEvent.click(await screen.findByRole("button", { name }));
 }
 
@@ -223,15 +219,15 @@ async function removeOnlyEpisodeOne(state: ReturnType<typeof fixture>) {
 describe("saved TV episode progress", () => {
   it("uses the most recently marked episode rather than the furthest episode", async () => {
     fixture({ episodes: [{ episode_number: 1, name: "First" }, { episode_number: 2, name: "Second" }, { episode_number: 3, name: "Third" }], lastWatched: { season_number: 1, episode_number: 1 } });
-    render(<Library token="test-token" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Episode progress" }));
+    render(<Library routeFilter="watching" token="test-token" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Episode progress for/ }));
     expect((await screen.findByText(/Last watched: S1 E1\. Next: S1 E2/)).textContent).toContain("Second");
   });
 
   it("merges an omitted saved episode into the TMDB list and removes it individually", async () => {
     const state = fixture({ episodes: [{ episode_number: 2, name: "Known episode" }, { episode_number: 3, name: "Third episode" }] });
     const onActivityChange = vi.fn();
-    render(<Library token="test-token" onActivityChange={onActivityChange} />);
+    render(<Library routeFilter="watching" token="test-token" onActivityChange={onActivityChange} />);
     await openSeason("Season 1");
     await screen.findByRole("checkbox", { name: "Known episode (E2)" });
     expect(screen.getAllByRole("checkbox").map(item => item.parentElement?.textContent?.trim())).toEqual([
@@ -251,7 +247,7 @@ describe("saved TV episode progress", () => {
 
   it("keeps saved episodes removable when TMDB returns an empty season", async () => {
     const state = fixture({ episodes: [] });
-    render(<Library token="test-token" />);
+    render(<Library routeFilter="watching" token="test-token" />);
     await openSeason("Season 1");
     await screen.findByText("Season 1 · 0 of 0 listed episodes watched");
     expect((screen.getByRole("button", { name: "Mark season watched" }) as HTMLButtonElement).disabled).toBe(true);
@@ -261,7 +257,7 @@ describe("saved TV episode progress", () => {
   it("retains the saved selection when an individual removal fails", async () => {
     const state = fixture({ episodes: null, failDelete: true });
     const onActivityChange = vi.fn();
-    render(<Library token="test-token" onActivityChange={onActivityChange} />);
+    render(<Library routeFilter="watching" token="test-token" onActivityChange={onActivityChange} />);
     await openSeason("Season 1");
     await screen.findByText("Catalog unavailable");
     const checkbox = await screen.findByRole("checkbox", { name: "Episode 1 (E1) · saved progress, details unavailable" }) as HTMLInputElement;
@@ -282,7 +278,7 @@ describe("saved TV episode progress", () => {
     { missingTitle: true, missingSeason: false, label: "unavailable title metadata", season: "Season 1 (saved progress)" },
   ])("keeps saved episodes removable with $label", async ({ missingTitle, missingSeason, season }) => {
     const state = fixture({ episodes: null, missingTitle, missingSeason });
-    render(<Library token="test-token" />);
+    render(<Library routeFilter="watching" token="test-token" />);
     await openSeason(season);
     expect((await screen.findByRole("alert")).textContent).toBe("Catalog unavailable");
     await removeOnlyEpisodeOne(state);

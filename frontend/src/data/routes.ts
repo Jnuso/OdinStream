@@ -1,4 +1,4 @@
-import { libraryFilters, type LibraryFilter } from "./libraryCache";
+import { libraryFilters, type LibraryFilter, type LibraryMedia } from "./libraryCache";
 import type { MediaType } from "./social";
 
 export const settingsSections = ["profile", "taste", "people", "data", "account"] as const;
@@ -8,7 +8,7 @@ export type CreditRole = "acting" | "director" | "creator";
 
 export type Route =
   | { name: "home" | "stats" | "account" | "title-not-found" }
-  | { name: "library"; status?: LibraryFilter }
+  | { name: "library"; status?: LibraryFilter; media?: LibraryMedia; hidden?: boolean }
   | { name: "search"; query: string; filter?: SearchFilter; page?: number }
   | { name: "activity"; tab: "following" | "everyone" | "inbox" }
   | { name: "title"; mediaType: MediaType; id: number; section?: "progress" }
@@ -18,7 +18,12 @@ export type Route =
 export function routeToHash(route: Route): string {
   switch (route.name) {
     case "title-not-found": return "#/title/not-found";
-    case "library": return route.status ? `#/library/${route.status}` : "#/library";
+    case "library": {
+      const query = new URLSearchParams();
+      if (route.media && route.status !== "watching") query.set("type", route.media);
+      if (route.hidden && route.status === "watched") query.set("hidden", "1");
+      return `#/library${route.status ? `/${route.status}` : ""}${query.size ? `?${query}` : ""}`;
+    }
     case "search": {
       if (!route.query) return "#/search";
       const params = new URLSearchParams({ q: route.query });
@@ -46,7 +51,13 @@ export function hashToRoute(hash: string): Route {
   const [, name, first, second, third, ...rest] = path.replace(/\/$/, "").split("/");
   const params = new URLSearchParams(query);
   switch (name) {
-    case "library": return { name, status: libraryFilters.find(([value]) => value === first)?.[0] };
+    case "library": {
+      const status = first === "paused" ? "watching" : first === "completed" || first === "dropped" ? "watched"
+        : libraryFilters.find(([value]) => value === first)?.[0];
+      const type = params.get("type");
+      return { name, status, media: status !== "watching" && (type === "movie" || type === "tv") ? type : undefined,
+        hidden: status === "watched" && (first === "dropped" || params.get("hidden") === "1") || undefined };
+    }
     case "stats":
     case "account": return { name };
     case "search": {

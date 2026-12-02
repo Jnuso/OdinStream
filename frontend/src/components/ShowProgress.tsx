@@ -7,7 +7,7 @@ type Watched = { season_number: number; episode_number: number };
 type Episode = { episode_number: number; name: string; air_date?: string | null };
 type Season = { season_number: number; name: string; episode_count: number };
 type Progress = { items: Watched[]; last_watched: Watched | null };
-type Entry = { id: string; tmdb_id: number; status?: string; title?: { seasons: Season[] } };
+type Entry = { id: string; tmdb_id: number; status?: string; title?: { seasons: Season[]; series_status?: string } };
 type Next = { label: string; detail: string; progress?: Progress; target?: Watched; retry?: boolean };
 
 export default function ShowProgress({ entry, token, expanded, onActivityChange, renderRow, renderPanel,
@@ -137,9 +137,23 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
       if (!mounted.current) return;
       saved = true;
       if (fromCard && mounted.current) setQuickNotice(`Marked S${targetSeason} E${episode} watched.`);
-      onActivityChange?.();
       const data = await api<Progress>(`/api/me/saved-titles/${entry.id}/episodes`, token);
       if (mounted.current) setProgress(data);
+      if (method === "PUT" && ["watchlist", "watching", "paused", "dropped"].includes(entry.status ?? "")) {
+        const regularSeasons = entry.title?.seasons.filter(item => item.season_number > 0) ?? [];
+        const finished = ["Ended", "Canceled"].includes(entry.title?.series_status ?? "") &&
+          regularSeasons.length > 0 && regularSeasons.every(item => item.episode_count > 0 &&
+            new Set(data.items.filter(watched => watched.season_number === item.season_number &&
+              watched.episode_number <= item.episode_count).map(watched => watched.episode_number)).size === item.episode_count);
+        const status = finished ? "completed" : "watching";
+        if (entry.status !== status) {
+          try {
+            await api(`/api/me/saved-titles/${entry.id}`, token, { method: "PATCH", body: JSON.stringify({ status }) });
+          } catch {
+            if (mounted.current) setError("Episode saved. Couldn’t update the show’s status.");
+          }
+        }
+      }
     } catch (err) {
       if (mounted.current) {
         if (saved) {
@@ -151,7 +165,11 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
           setError(err instanceof Error ? err.message : "Could not update progress.");
         }
       }
-    } finally { pending.current = false; if (mounted.current) setBusy(false); }
+    } finally {
+      pending.current = false;
+      if (saved) onActivityChange?.();
+      if (mounted.current) setBusy(false);
+    }
   }
 
   const seasons = entry.title?.seasons ?? [];
