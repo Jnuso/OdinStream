@@ -6,7 +6,21 @@
 
 GitHub now shows PRs #18/#19 merged, with [PR #21](https://github.com/Jnuso/OdinStream/pull/21) adding spoilers and country selection to main afterward. `main` is at `b1756e7`, while develop remains at this branch's base. Main's latest frontend, backend, and migration workflows passed. Reconcile that difference before promoting this branch; its API documentation and local checks cover the develop implementation.
 
-Local checks passed 180 frontend tests, 253 backend unit tests, 215 database assertions, three real local Auth/API integration paths, nine smoke-logic tests, and the offline recommendation scorecard. Browser visitor paths passed on desktop and mobile, and public post-deploy checks passed against the development Render frontend/API. Signed-in hosted smoke was skipped because disposable-account credentials were not configured. The backend dependency audit found no known advisories across 29 installed packages. The new local integration CI workflow awaits its first GitHub run; the hosted smoke workflow still has zero runs and was not dispatched. The reviewed frontend fixes and local integration suite are committed on `codex/mvp-completion`. No hosted database migrations, deployments, pushes, or merges were performed as part of this branch review. The temporary QA stack and preview were stopped; the existing local Supabase project was preserved.
+Local checks passed 195 frontend tests, 253 backend unit tests, 215 database assertions, three real local Auth/API integration paths, nine smoke-logic tests, and the offline recommendation scorecard. Browser visitor paths passed on desktop and mobile, and public post-deploy checks passed against the development Render frontend/API. Signed-in hosted smoke was skipped because disposable-account credentials were not configured. The backend dependency audit found no known advisories across 29 installed packages. The new local integration CI workflow awaits its first GitHub run; the hosted smoke workflow still has zero runs and was not dispatched. The reviewed frontend fixes and local integration suite are committed on `codex/mvp-completion`. No hosted database migrations, deployments, pushes, or merges were performed as part of this branch review. The temporary QA stack and preview were stopped; the existing local Supabase project was preserved.
+
+## Signed-in local browser acceptance on December 1, 2026
+
+The browser ran against temporary accounts on the isolated QA Auth/PostgreSQL stack and a generated least-privilege API login. Catalog responses were fixtures; these results do not verify hosted configuration or live TMDB availability.
+
+- A saved movie persisted after reload, and the signed-in library rendered at 390px.
+- A private profile hid its reviews before approval. The owner approved a request in Settings, and the follower then saw its reviews in the following feed and profile. Both owner and follower loaded 30 then 35 reviews. An injected older-page HTTP 503 preserved the 30 visible reviews and Retry focus; retry loaded all 35 and cleared the error.
+- Mutual followers sent and received a title share. The receiver saw the note, handled an already-saved title, marked the share seen by opening it, and dismissed it. The final dismissal retained focus on Shared titles.
+- Marking a season persisted after reload. Undoing episode two left episode one watched and selected episode two as next.
+- Mute, block confirmation, and Settings unblock/unmute completed. Blocking removed both follow relationships. Removing the final safety entry retained focus on its heading.
+
+Browser-discovered fixes now preserve focus after title saves, final follow approvals, and inbox dismissals. Settings sections have distinct account-scoped React keys. Regression tests additionally cover obsolete episode/library writes, duplicate submissions, and people-favorite token renewal. The complete frontend suite passed 195 tests, TypeScript, the production build, and lint with 14 existing warnings. The scratch compatibility snapshot on main `b1756e7` passed 204 frontend tests, TypeScript, and its build; the actual branch retains its develop base.
+
+The temporary accounts and API login were removed, browser/Vite/API processes closed, and only the isolated QA Supabase project stopped. The existing local project remained running. No hosted account, database, or deployment was changed.
 
 ## Develop verification on December 1, 2026
 
