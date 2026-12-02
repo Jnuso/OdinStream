@@ -100,6 +100,24 @@ it("can retry a failed report from the same focused button", async () => {
   expect(report).toHaveBeenCalledTimes(2);
 });
 
+it("submits only one report while synchronous clicks are pending", async () => {
+  const post = { ...page("Their review").items[0], poster_path: "/poster.jpg",
+    author: { id: "other", display_name: "Other", handle: "other" } };
+  fetchMock.mockResolvedValue({ items: [post], next_offset: null });
+  let finish!: (response: Response) => void;
+  const report = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+  vi.stubGlobal("fetch", report);
+  render(<Feed {...props} />);
+  const button = await screen.findByRole("button", { name: "Report post" });
+  button.focus();
+  act(() => { button.click(); button.click(); });
+  expect(report).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Sending report…" })).toBe(button);
+  expect(document.activeElement).toBe(button);
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(screen.getByRole("button", { name: "Report sent" })).toBe(button);
+});
+
 it("fills in missing posters from the catalog without duplicate title requests", async () => {
   const first = page("First review").items[0];
   const second = { ...first, id: "second", author: { id: "other", display_name: "Other", handle: "other" } };

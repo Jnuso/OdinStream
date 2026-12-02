@@ -33,6 +33,7 @@ export default function PostCard({
   const reviewText = useRef<HTMLParagraphElement>(null);
   const revealTrigger = useRef<HTMLButtonElement | null>(null);
   const [reportState, setReportState] = useState<"idle" | "saving" | "sent" | "error">("idle");
+  const reportPending = useRef(false);
   const posterPath = post.poster_path || (catalogPoster?.path === catalogPath ? catalogPoster.posterPath : null);
 
   useEffect(() => {
@@ -78,13 +79,16 @@ export default function PostCard({
   );
   const canReport = Boolean(token) && !isOwn;
   async function report() {
-    if (!token || !canReport || reportState === "saving" || reportState === "sent") return;
+    if (!token || !canReport || reportPending.current || reportState === "sent") return;
+    reportPending.current = true;
     setReportState("saving");
     try {
       await api(`/api/posts/${post.id}/report`, token, { method: "PUT" });
       setReportState("sent");
     } catch {
       setReportState("error");
+    } finally {
+      reportPending.current = false;
     }
   }
   const reportAction = canReport && <div className="post-report">
