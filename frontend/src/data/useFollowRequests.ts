@@ -38,7 +38,14 @@ export function useFollowRequests(token: string | null, owner: string, enabled: 
 
   useEffect(() => {
     lifecycle.current += 1;
-    const kickoff = window.setTimeout(() => void refresh(), 0);
+    mutation.current = false;
+    const kickoff = window.setTimeout(() => {
+      if (!mutation.current) {
+        setBusy(null);
+        setLoadingMore(false);
+      }
+      void refresh();
+    }, 0);
     const check = () => { if (document.visibilityState === "visible" && !mutation.current) void refresh(); };
     const timer = enabled ? window.setInterval(check, 30000) : undefined;
     window.addEventListener("focus", check);
@@ -68,8 +75,10 @@ export function useFollowRequests(token: string | null, owner: string, enabled: 
     } catch (err) {
       if (current === lifecycle.current) setSnapshot(previous => previous?.owner === owner ? { ...previous, error: err instanceof Error ? err.message : "Could not update follow request." } : previous);
     } finally {
-      mutation.current = false;
-      setBusy(null);
+      if (current === lifecycle.current) {
+        mutation.current = false;
+        setBusy(null);
+      }
     }
   }
 
@@ -88,7 +97,12 @@ export function useFollowRequests(token: string | null, owner: string, enabled: 
       }
     } catch (err) {
       if (current === lifecycle.current) setSnapshot(previous => previous?.owner === owner ? { ...previous, error: err instanceof Error ? err.message : "Could not load more requests." } : previous);
-    } finally { mutation.current = false; setLoadingMore(false); }
+    } finally {
+      if (current === lifecycle.current) {
+        mutation.current = false;
+        setLoadingMore(false);
+      }
+    }
   }
 
   return { items: visible?.items ?? [], hasMore: visible?.next_offset != null, loading: enabled && !visible, error: visible?.error ?? "", busy, loadingMore, refresh, resolve, loadMore };
