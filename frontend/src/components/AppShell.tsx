@@ -4,6 +4,7 @@ import { avatarColor, initials, type Profile } from "../data/social";
 import { RequestBadge } from "./FollowRequests";
 import { UnseenShareBadge } from "./ShareInbox";
 import NavIcon from "./NavIcon";
+import BrandWordmark from "./BrandWordmark";
 
 const tabs = [
   { page: "home", label: "Home", icon: "home" },
@@ -54,10 +55,10 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
       document.getElementById("main")?.focus();
     }}>Skip to content</a>
     <header className="app-topbar">
-      <a className="app-brand" href="#/home" onClick={event => {
+      <a className="app-brand" href="#/home" aria-label="OdinStream" onClick={event => {
         event.preventDefault();
         onNavigate("home");
-      }}>OdinStream</a>
+      }}><BrandWordmark /></a>
       <form className="app-search" role="search" onSubmit={event => {
         event.preventDefault();
         if (draft.trim()) onSearch(draft.trim());

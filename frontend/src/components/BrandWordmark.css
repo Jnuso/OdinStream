@@ -1,0 +1,22 @@
+.brand-wordmark {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  color: var(--ink);
+  font: 400 var(--type-section)/1.2 var(--font-display);
+  white-space: nowrap;
+}
+
+.brand-wordmark img {
+  flex: none;
+  margin-inline-end: -2.2px;
+}
+
+.brand-wordmark-large {
+  font-size: var(--type-display);
+  line-height: 1.05;
+}
+
+.brand-wordmark-large img {
+  margin-inline-end: -5.6px;
+}

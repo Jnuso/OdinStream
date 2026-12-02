@@ -30,7 +30,7 @@ it("shows a branded status while the verification session and setup status load"
   mocks.api.mockReturnValue(new Promise(resolve => { resolveSetup = resolve; }));
   render(<App />);
   expect(screen.getByRole("status").textContent).toContain("Getting your account ready");
-  expect(screen.getByText("Odin", { exact: false })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "OdinStream" })).toBeTruthy();
   act(() => mocks.authChanged!("SIGNED_IN", session));
   expect(screen.getByRole("status").textContent).toContain("Getting your account ready");
   await act(async () => resolveSetup({ setup_complete: false }));
