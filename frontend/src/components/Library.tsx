@@ -63,6 +63,13 @@ export default function Library({ token, cache, version = 0, progressVersion, on
   const cancelRemoval = useRef<HTMLButtonElement>(null);
   const libraryHeading = useRef<HTMLHeadingElement>(null);
   const focusAfterRemoval = useRef(false);
+  const mounted = useRef(true);
+  const writePending = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!removing && focusAfterRemoval.current) {
@@ -117,35 +124,40 @@ export default function Library({ token, cache, version = 0, progressVersion, on
     }
   }
 
-  async function update(entry: Entry, status: string) {
-    if (!token || busy || loading) return;
+  async function update(entry: Entry, status: string, trigger: HTMLSelectElement) {
+    if (!token || writePending.current || loading) return;
+    writePending.current = true;
     setBusy(entry.id); setError("");
     try {
       await api(`/api/me/saved-titles/${entry.id}`, token, { method: "PATCH", body: JSON.stringify({ status }) });
+      libraryCache.invalidate();
+      if (!mounted.current) return;
       onActivityChange?.();
+      if (filter !== "all" && filter !== status && document.activeElement === trigger) libraryHeading.current?.focus();
       setItems(previous => previous.flatMap(item => item.id !== entry.id ? [item]
         : filter === "all" || filter === status ? [{ ...item, status }] : []));
-      libraryCache.invalidate();
       setRevision(value => value + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update title.");
+      if (mounted.current) setError(err instanceof Error ? err.message : "Could not update title.");
     }
-    finally { setBusy(null); }
+    finally { writePending.current = false; if (mounted.current) setBusy(null); }
   }
   async function remove(entry: LibraryEntry) {
-    if (!token || busy || loading) return;
+    if (!token || writePending.current || loading) return;
+    writePending.current = true;
     setBusy(entry.id); setError("");
     try {
       await api(`/api/me/saved-titles/${entry.id}`, token, { method: "DELETE" });
-      onActivityChange?.();
       libraryCache.invalidate();
+      if (!mounted.current) return;
+      onActivityChange?.();
       setRevision(value => value + 1);
       setItems(previous => previous.filter(item => item.id !== entry.id));
       setRemovalNotice(entry.title?.name ? `Removed ${entry.title.name} from your library.` : "Removed the title from your library.");
       focusAfterRemoval.current = true;
       setRemoving(null);
-    } catch (err) { setError(err instanceof Error ? err.message : "Could not remove title."); }
-    finally { setBusy(null); }
+    } catch (err) { if (mounted.current) setError(err instanceof Error ? err.message : "Could not remove title."); }
+    finally { writePending.current = false; if (mounted.current) setBusy(null); }
   }
 
   const visible: LibraryEntry[] = loadedFilter !== filter ? [] :
@@ -202,7 +214,7 @@ export default function Library({ token, cache, version = 0, progressVersion, on
           </div>
           <div className="library-actions">
             <select className="library-status" aria-label={`Status for ${item.title?.name || item.tmdb_id}`} value={item.status}
-              disabled={busy !== null || loading} onChange={event => void update(item, event.target.value)}>
+              aria-disabled={busy !== null || loading} onChange={event => void update(item, event.target.value, event.currentTarget)}>
               {viewingStatuses[item.media_type].map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}
             </select>
             {item.media_type === "tv" && <button className="secondary" aria-expanded={isExpanded}

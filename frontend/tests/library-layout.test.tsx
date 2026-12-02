@@ -127,11 +127,24 @@ it("keeps the original status on failure and moves the title on success", async 
   render(<Library token="token" />);
   selectView("Watchlist");
   const status = await screen.findByRole("combobox", { name: "Status for Dune" }) as HTMLSelectElement;
+  status.focus();
   fireEvent.change(status, { target: { value: "watched" } });
   expect((await screen.findByRole("alert")).textContent).toContain("Could not save status");
   expect(status.value).toBe("watchlist");
+  expect(document.activeElement).toBe(status);
   fireEvent.change(status, { target: { value: "watched" } });
   await screen.findByText("No titles marked watchlist");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "My Library" }));
   selectView("Watched");
   await screen.findByText("Dune");
+});
+
+it("retains status-selector focus when the updated row stays in All titles", async () => {
+  fixture();
+  render(<Library token="token" />);
+  const status = await screen.findByRole("combobox", { name: "Status for Dune" }) as HTMLSelectElement;
+  status.focus();
+  fireEvent.change(status, { target: { value: "watched" } });
+  await waitFor(() => expect(status.value).toBe("watched"));
+  expect(document.activeElement).toBe(status);
 });

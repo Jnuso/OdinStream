@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { clearCatalogCache } from "../src/data/catalogCache";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Library from "../src/components/Library";
 import { createLibraryCache } from "../src/data/libraryCache";
@@ -9,6 +9,42 @@ type Mark = { season_number: number; episode_number: number };
 type Episode = { episode_number: number; name: string };
 
 afterEach(() => { clearCatalogCache(); cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+});
+
+it.each(["PATCH", "DELETE"])("invalidates the originating cache without refreshing another view after an obsolete library %s", async method => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method) return new Promise<Response>(resolve => { finish = resolve; });
+    return Promise.resolve(Response.json(String(input).includes("/api/catalog/")
+      ? { name: "The Matrix", poster_path: null, seasons: [] }
+      : { items: [{ id: "saved", media_type: "movie", tmdb_id: 603, status: "watchlist" }], next_offset: null }));
+  });
+  vi.stubGlobal("fetch", request);
+  const changed = vi.fn();
+  const cache = createLibraryCache("token");
+  const view = render(<Library token="token" cache={cache} onActivityChange={changed} />);
+  const status = await screen.findByRole("combobox", { name: "Status for The Matrix" });
+  if (method === "PATCH") {
+    act(() => {
+      fireEvent.change(status, { target: { value: "watched" } });
+      fireEvent.change(status, { target: { value: "watchlist" } });
+    });
+  } else {
+    fireEvent.click(screen.getByRole("button", { name: "Remove", exact: true }));
+    const confirm = screen.getByRole("button", { name: "Remove title", exact: true });
+    act(() => { confirm.click(); confirm.click(); });
+  }
+  expect(request.mock.calls.filter(([, init]) => init?.method === method)).toHaveLength(1);
+  const callsBeforeUnmount = request.mock.calls.length;
+  view.unmount();
+  await act(async () => finish(method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({ id: "saved" })));
+  expect(changed).not.toHaveBeenCalled();
+  expect(cache.pages.all.peekFresh()).toBeUndefined();
+  expect(request).toHaveBeenCalledTimes(callsBeforeUnmount);
+});
 
 it("shows wake-up feedback for a slow first page and clears it when the library loads", async () => {
   vi.useFakeTimers();
