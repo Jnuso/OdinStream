@@ -153,13 +153,22 @@ export function AccountPreferences({ token, cache, onChange }: {
 type Mode = "signin" | "signup" | "reset" | "recovery";
 
 function ChangeCredential({ field }: { field: "email" | "password" }) {
+  const mounted = useRef(true);
+  const pending = useRef(false);
+  const submitButton = useRef<HTMLButtonElement>(null);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ kind: "success" | "error"; text: string }>();
   const isEmail = field === "email";
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!supabase || busy) return;
+    if (!supabase || pending.current) return;
+    pending.current = true;
+    if (document.activeElement instanceof HTMLInputElement && event.currentTarget.contains(document.activeElement)) submitButton.current?.focus();
     setBusy(true);
     setStatus(undefined);
     try {
@@ -167,18 +176,19 @@ function ChangeCredential({ field }: { field: "email" | "password" }) {
         ? await supabase.auth.updateUser({ email: value.trim() }, { emailRedirectTo: window.location.origin + "/" })
         : await supabase.auth.updateUser({ password: value });
       if (error) throw error;
+      if (!mounted.current) return;
       setValue("");
       setStatus({ kind: "success", text: isEmail ? "Check your inbox for confirmation instructions." : "Password updated." });
     } catch (error) {
-      setStatus({ kind: "error", text: error instanceof Error ? error.message : `Could not change your ${field}.` });
-    } finally { setBusy(false); }
+      if (mounted.current) setStatus({ kind: "error", text: error instanceof Error ? error.message : `Could not change your ${field}.` });
+    } finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
   return <form className="account-form change-credential" onSubmit={submit}>
     <label htmlFor={`change-${field}`}>New {field}</label>
-    <input id={`change-${field}`} type={field} value={value} required
+    <input id={`change-${field}`} type={field} value={value} required disabled={busy}
       autoComplete={isEmail ? "email" : "new-password"} minLength={isEmail ? undefined : 8}
       onChange={event => setValue(event.target.value)} />
-    <button className="secondary" type="submit" disabled={busy || !value}>{busy ? "Updating…" : `Change ${field}`}</button>
+    <button ref={submitButton} className="secondary" type="submit" disabled={!value} aria-disabled={busy}>{busy ? "Updating…" : `Change ${field}`}</button>
     {status && <p className={status.kind === "error" ? "form-error" : undefined}
       role={status.kind === "error" ? "alert" : "status"}>{status.text}</p>}
   </form>;
@@ -258,50 +268,65 @@ export default function Account({ session, recovery, callbackError, onClearCallb
   embedded?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("signin");
+  const submitButton = useRef<HTMLButtonElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => { if (recovery) setMode("recovery"); }, [recovery]);
   if (!supabase) return <p>Account access is not configured. Set the public Supabase URL and publishable key for the frontend.</p>;
   const client = supabase;
 
   async function submit(event: FormEvent) {
-    event.preventDefault(); setError(""); setMessage(""); onClearCallbackError(); setBusy(true);
+    event.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
+    if (document.activeElement instanceof HTMLInputElement && event.currentTarget.contains(document.activeElement)) submitButton.current?.focus();
+    setError(""); setMessage(""); onClearCallbackError(); setBusy(true);
     try {
       if (mode === "signin") {
         const { error } = await client.auth.signInWithPassword({ email, password });
         if (error) throw error;
-        setMessage("Signed in.");
+        if (mounted.current) setMessage("Signed in.");
         onSignedIn?.();
       } else if (mode === "signup") {
         const { error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + "/" } });
         if (error) throw error;
-        setMessage("If registration is available for this address, check your email for a confirmation link.");
+        if (mounted.current) setMessage("If registration is available for this address, check your email for a confirmation link.");
       } else if (mode === "reset") {
         const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + "/" });
         if (error) throw error;
-        setMessage("If the account exists, check your email for a password reset link.");
+        if (mounted.current) setMessage("If the account exists, check your email for a password reset link.");
       } else {
         const { error } = await client.auth.updateUser({ password });
         if (error) throw error;
+        if (!mounted.current) return;
         setMessage("Password updated."); setMode("signin"); onRecoveryComplete();
       }
-      setPassword("");
-    } catch (err) { setError(err instanceof Error ? err.message : "Account request failed."); }
-    finally { setBusy(false); }
+      if (mounted.current) setPassword("");
+    } catch (err) { if (mounted.current) setError(err instanceof Error ? err.message : "Account request failed."); }
+    finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
 
   async function resend() {
+    if (pending.current || !email) return;
+    pending.current = true;
     setBusy(true); setError(""); setMessage(""); onClearCallbackError();
     try {
       const { error } = await client.auth.resend({ type: "signup", email, options: { emailRedirectTo: window.location.origin + "/" } });
       if (error) throw error;
-      setMessage("If confirmation is pending, check your email for a new link.");
-    } catch (err) { setError(err instanceof Error ? err.message : "Could not resend confirmation."); }
-    finally { setBusy(false); }
+      if (mounted.current) setMessage("If confirmation is pending, check your email for a new link.");
+    } catch (err) { if (mounted.current) setError(err instanceof Error ? err.message : "Could not resend confirmation."); }
+    finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
 
   if (session && !recovery && mode !== "recovery") return <section className="account-page">
@@ -320,15 +345,15 @@ export default function Account({ session, recovery, callbackError, onClearCallb
 
   return <section className="account-page account-auth"><span className="eyebrow">Your next watch starts here</span><h1>{mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : mode === "recovery" ? "Choose a new password" : "Welcome back"}</h1><p className="muted">{mode === "signup" ? "Save your favorites and share what’s worth watching." : mode === "signin" ? "Sign in to your library, reviews, and recommendations." : "Let’s get you back into your account."}</p>
     <form className="composer account-form" onSubmit={submit}>
-      {mode !== "recovery" && <><label htmlFor="account-email">Email</label><input id="account-email" type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" /></>}
-      {mode !== "reset" && <><label htmlFor="account-password">Password</label><input id="account-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={mode === "signin" ? 1 : 8} autoComplete={mode === "signin" ? "current-password" : "new-password"} /></>}
+      {mode !== "recovery" && <><label htmlFor="account-email">Email</label><input id="account-email" type="email" value={email} onChange={e => setEmail(e.target.value)} required disabled={busy} autoComplete="email" /></>}
+      {mode !== "reset" && <><label htmlFor="account-password">Password</label><input id="account-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required disabled={busy} minLength={mode === "signin" ? 1 : 8} autoComplete={mode === "signin" ? "current-password" : "new-password"} /></>}
       {(error || callbackError) && <p className="form-error" role="alert">{error || callbackError}</p>}{message && <p role="status">{message}</p>}
-      <button className="primary" disabled={busy} type="submit">{mode === "signup" ? "Create account" : mode === "reset" ? "Send reset link" : mode === "recovery" ? "Update password" : "Sign in"}</button>
+      <button ref={submitButton} className="primary" aria-disabled={busy} type="submit">{mode === "signup" ? "Create account" : mode === "reset" ? "Send reset link" : mode === "recovery" ? "Update password" : "Sign in"}</button>
     </form>
     {mode !== "recovery" && <div className="account-actions">
-      <button className="secondary" onClick={() => { setMode(mode === "signup" ? "signin" : "signup"); setError(""); setMessage(""); }}>{mode === "signup" ? "Sign in" : "Create account"}</button>
-      <button className="secondary" onClick={() => { setMode(mode === "reset" ? "signin" : "reset"); setError(""); setMessage(""); }}>{mode === "reset" ? "Back to sign in" : "Forgot password?"}</button>
-      <button className="secondary" disabled={!email || busy} onClick={resend}>Resend confirmation</button>
+      <button className="secondary" disabled={busy} onClick={() => { setMode(mode === "signup" ? "signin" : "signup"); setError(""); setMessage(""); }}>{mode === "signup" ? "Sign in" : "Create account"}</button>
+      <button className="secondary" disabled={busy} onClick={() => { setMode(mode === "reset" ? "signin" : "reset"); setError(""); setMessage(""); }}>{mode === "reset" ? "Back to sign in" : "Forgot password?"}</button>
+      <button className="secondary" disabled={!email} aria-disabled={busy} onClick={resend}>Resend confirmation</button>
     </div>}
   </section>;
 }
