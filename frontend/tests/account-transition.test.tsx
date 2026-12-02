@@ -79,3 +79,40 @@ it("keeps the setup step on token refresh and opens Home after completion", asyn
   await screen.findByRole("heading", { name: "Home" });
   expect(window.location.hash).toMatch(/^#\/home(?:\?|$)/);
 });
+
+it("keeps the new account's onboarding when the old account's save finishes", async () => {
+  let finishFirst!: (value: { setup_complete: boolean }) => void;
+  mocks.api.mockImplementation(async (path, token, options) => {
+    if (path === "/api/me/setup" && options?.method === "PUT" && token === "test-token") {
+      return new Promise(resolve => { finishFirst = resolve; });
+    }
+    if (path === "/api/me/setup") return { setup_complete: false };
+    return { items: [], next_offset: null };
+  });
+  render(<App />);
+  act(() => mocks.authChanged!("SIGNED_IN", session));
+  fireEvent.change(await screen.findByLabelText("Username (required)"), { target: { value: "FirstViewer" } });
+  fireEvent.click(screen.getByRole("radio", { name: /^Private/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Finish setup now" }));
+  await act(async () => mocks.authChanged!("SIGNED_IN", {
+    ...session, access_token: "second-token", user: { ...session.user, id: "second-user" },
+  }));
+  const username = await screen.findByLabelText("Username (required)");
+  expect((username as HTMLInputElement).value).toBe("");
+  await act(async () => finishFirst({ setup_complete: true }));
+  expect(screen.getByRole("heading", { name: "Set up your profile" })).toBeTruthy();
+  expect((screen.getByLabelText("Username (required)") as HTMLInputElement).value).toBe("");
+});
+
+it("clears the recovery password draft when a different account becomes active", async () => {
+  mocks.api.mockImplementation(async path => path === "/api/me/setup" ? { setup_complete: true }
+    : path === "/api/me/profile" ? { id: "test-user", display_name: "Viewer", handle: "viewer" }
+      : { items: [], next_offset: null });
+  render(<App />);
+  await act(async () => mocks.authChanged!("PASSWORD_RECOVERY", session));
+  fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "first-account-draft" } });
+  await act(async () => mocks.authChanged!("PASSWORD_RECOVERY", {
+    ...session, access_token: "second-token", user: { ...session.user, id: "second-user" },
+  }));
+  expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
+});

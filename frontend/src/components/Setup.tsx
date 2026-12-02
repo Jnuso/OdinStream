@@ -28,7 +28,14 @@ export default function Setup({ token, onComplete, onSignOut }: {
   const [favorites, setFavorites] = useState<Favorite[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const pending = useRef(false);
+  const mounted = useRef(true);
   const isLastStep = step === setupSteps.length;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     heading.current?.focus();
@@ -38,7 +45,8 @@ export default function Setup({ token, onComplete, onSignOut }: {
     update(selected.includes(value) ? selected.filter(item => item !== value) : [...selected, value]);
   }
   async function finish(skipPeople = false) {
-    if (busy) return;
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
@@ -48,8 +56,9 @@ export default function Setup({ token, onComplete, onSignOut }: {
         favorite_titles: favorites.flatMap(({ media_type, id }) => media_type ? [{ media_type, id }] : []),
         favorite_people: skipPeople ? [] : favorites.filter(item => !item.media_type).map(item => item.id),
       }) });
-      onComplete();
+      if (mounted.current) onComplete();
     } catch (err) {
+      if (!mounted.current) return;
       if (err instanceof ApiError && err.code === "setup_already_complete") {
         onComplete();
         return;
@@ -57,6 +66,7 @@ export default function Setup({ token, onComplete, onSignOut }: {
       // A lost response can leave a successful setup committed on the server.
       if (!(err instanceof ApiError) || err.code === "server_unavailable") {
         const status = await api<{ setup_complete: boolean }>("/api/me/setup", token).catch(() => null);
+        if (!mounted.current) return;
         if (status?.setup_complete) {
           onComplete();
           return;
@@ -65,7 +75,10 @@ export default function Setup({ token, onComplete, onSignOut }: {
       if (err instanceof ApiError && (err.code === "duplicate_handle" || err.code === "invalid_username")) setStep(1);
       setError(err instanceof Error ? err.message : "Could not complete setup.");
     }
-    finally { setBusy(false); }
+    finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
   }
 
   function submit(event: FormEvent) {

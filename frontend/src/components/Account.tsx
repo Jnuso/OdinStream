@@ -9,11 +9,18 @@ import { favoriteKey, type Favorite } from "../data/favorites";
 import { preferenceOptions, type createPreferencesCache, type Preferences } from "../data/preferencesCache";
 
 export function AccountFavorites({ token, onChange }: { token: string; onChange?: () => void }) {
+  const mounted = useRef(true);
+  const pending = useRef(false);
   const [items, setItems] = useState<Favorite[] | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!expanded || items) return;
@@ -30,21 +37,24 @@ export function AccountFavorites({ token, onChange }: { token: string; onChange?
   }, [token, attempt, expanded, items]);
 
   async function change(item: Favorite, method: "PUT" | "DELETE") {
-    if (saving) return;
+    if (pending.current) return;
+    pending.current = true;
     setSaving(true);
     setError("");
     const path = item.media_type ? `favorite-titles/${item.media_type}/${item.id}` : `favorite-people/${item.id}`;
     try {
       await api(`/api/me/${path}`, token, { method });
+      if (!mounted.current) return;
       onChange?.();
       setItems(previous => {
         const remaining = (previous ?? []).filter(value => favoriteKey(value) !== favoriteKey(item));
         return method === "PUT" ? [item, ...remaining] : remaining;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update favorites.");
+      if (mounted.current) setError(err instanceof Error ? err.message : "Could not update favorites.");
     } finally {
-      setSaving(false);
+      pending.current = false;
+      if (mounted.current) setSaving(false);
     }
   }
 
@@ -66,6 +76,8 @@ export function AccountFavorites({ token, onChange }: { token: string; onChange?
 export function AccountPreferences({ token, cache, onChange }: {
   token: string; cache?: ReturnType<typeof createPreferencesCache>; onChange?: () => void;
 }) {
+  const mounted = useRef(true);
+  const pending = useRef(false);
   const [preferences, setPreferences] = useState<Preferences | null>(() => cache?.peekFresh() ?? null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -75,6 +87,11 @@ export function AccountPreferences({ token, cache, onChange }: {
   tokenRef.current = token;
   const cacheRef = useRef(cache);
   cacheRef.current = cache;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -99,15 +116,18 @@ export function AccountPreferences({ token, cache, onChange }: {
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!preferences) return;
+    if (!preferences || pending.current) return;
+    pending.current = true;
+    const savingCache = cacheRef.current;
     setSaving(true); setError(""); setMessage("");
     try {
       const saved = await api<Preferences>("/api/me/preferences", tokenRef.current, { method: "PUT", body: JSON.stringify(preferences) });
-      cacheRef.current?.store(saved);
+      if (!mounted.current) return;
+      savingCache?.store(saved);
       onChange?.();
       setPreferences(saved); setMessage("Preferences saved.");
-    } catch (err) { setError(err instanceof Error ? err.message : "Could not save preferences."); }
-    finally { setSaving(false); }
+    } catch (err) { if (mounted.current) setError(err instanceof Error ? err.message : "Could not save preferences."); }
+    finally { pending.current = false; if (mounted.current) setSaving(false); }
   }
 
   let content;
@@ -175,10 +195,18 @@ function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => v
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (confirmation !== "DELETE") return;
+    if (confirmation !== "DELETE" || !password || pending.current) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
@@ -186,11 +214,12 @@ function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => v
         method: "DELETE",
         body: JSON.stringify({ password }),
       });
-      onDeleted();
+      if (mounted.current) onDeleted();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete the account.");
+      if (mounted.current) setError(err instanceof Error ? err.message : "Could not delete the account.");
     } finally {
-      setBusy(false);
+      pending.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 
@@ -219,7 +248,7 @@ function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => v
           disabled={busy}
         />
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="danger" type="submit" disabled={busy || confirmation !== "DELETE"}>
+        <button className="danger" type="submit" disabled={confirmation !== "DELETE" || !password} aria-disabled={busy}>
           {busy ? "Deleting account…" : "Permanently delete account"}
         </button>
       </form>
@@ -287,10 +316,10 @@ export default function Account({ session, recovery, callbackError, onClearCallb
     <section className="account-preferences">
       <h3>Sign-in details</h3>
       <p className="muted">{session.user.email}</p>
-      <ChangeCredential field="email" />
-      <ChangeCredential field="password" />
+      <ChangeCredential key={`${session.user.id}:email`} field="email" />
+      <ChangeCredential key={`${session.user.id}:password`} field="password" />
     </section>
-    <DeleteAccount token={session.access_token} onDeleted={onDeleted} />
+    <DeleteAccount key={session.user.id} token={session.access_token} onDeleted={onDeleted} />
   </section>;
 
   return <section className="account-page account-auth"><span className="eyebrow">Your next watch starts here</span><h1>{mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : mode === "recovery" ? "Choose a new password" : "Welcome back"}</h1><p className="muted">{mode === "signup" ? "Save your favorites and share what’s worth watching." : mode === "signin" ? "Sign in to your library, reviews, and recommendations." : "Let’s get you back into your account."}</p>

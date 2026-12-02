@@ -140,7 +140,7 @@ export default function App() {
     }} onSignOut={() => void signOut("local")} />;
   }
 
-  const account = (embedded = false) => <Account session={session} recovery={recovery} callbackError={auth.authError}
+  const account = (embedded = false) => <Account key={viewerId || "guest"} session={session} recovery={recovery} callbackError={auth.authError}
     embedded={embedded} onClearCallbackError={auth.dismissAuthError} onRecoveryComplete={auth.finishRecovery}
     onSignedIn={() => setPage("home")} onDeleted={() => {
       void supabase?.auth.signOut({ scope: "local" });
