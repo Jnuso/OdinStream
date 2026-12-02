@@ -37,6 +37,7 @@ export default function PostComposer({
   );
   const [rating, setRating] = useState(post?.rating ?? 0);
   const [review, setReview] = useState(post?.review ?? "");
+  const [spoiler, setSpoiler] = useState(post?.spoiler ?? false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
@@ -76,7 +77,7 @@ export default function PostComposer({
     setBusy(true);
     setError("");
     try {
-      const values = { rating, review: review.trim() || null };
+      const values = { rating, review: review.trim() || null, spoiler: spoiler && !!review.trim() };
       if (post) {
         await editPost(token, post.id, values);
         if (mounted.current) onSaved("Your post has been updated.");
@@ -211,6 +212,18 @@ export default function PostComposer({
           onChange={(event) => setReview(event.target.value)}
         />
         <span className="character-count">{review.length}/2000</span>
+        <label className="spoiler-option">
+          <input
+            type="checkbox"
+            checked={spoiler && !!review.trim()}
+            disabled={busy || !review.trim()}
+            onChange={(event) => setSpoiler(event.target.checked)}
+          />
+          <span>
+            This review contains spoilers
+            <small className="muted">Readers will see a warning and choose when to reveal it.</small>
+          </span>
+        </label>
         {error && (
           <p role="alert" className="form-error">
             {error}

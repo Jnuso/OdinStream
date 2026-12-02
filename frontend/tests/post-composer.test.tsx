@@ -31,7 +31,7 @@ it("publishes the preselected title with a numeric half-star rating", async () =
   fireEvent.click(screen.getByRole("button", { name: /Publish post/ }));
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   expect(fetchMock.mock.calls[0][0]).toContain("/api/titles/movie/603/posts");
-  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ rating: 4.5, review: "Still great." });
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ rating: 4.5, review: "Still great.", spoiler: false });
 });
 
 it("can change the preselected title without losing the review draft", async () => {
@@ -66,6 +66,9 @@ it("keeps the pending draft open and submits it only once", async () => {
   const saved = vi.fn();
   render(<PostComposer token="token" initialTitle={title} onClose={close} onSaved={saved} />);
   fireEvent.click(screen.getByRole("radio", { name: "4 stars" }));
+  fireEvent.change(screen.getByLabelText(/Your review/), { target: { value: "Keep this spoiler choice." } });
+  const spoiler = screen.getByRole("checkbox", { name: /This review contains spoilers/ }) as HTMLInputElement;
+  fireEvent.click(spoiler);
   const publish = screen.getByRole("button", { name: /Publish post/ });
   publish.focus();
   const form = publish.closest("form")!;
@@ -78,6 +81,9 @@ it("keeps the pending draft open and submits it only once", async () => {
   expect(document.activeElement).toBe(publish);
   expect(publish.getAttribute("aria-disabled")).toBe("true");
   expect((screen.getByLabelText(/Your review/) as HTMLTextAreaElement).disabled).toBe(true);
+  expect(spoiler.disabled).toBe(true);
+  spoiler.click();
+  expect(spoiler.checked).toBe(true);
   await act(async () => finish(Response.json({ id: "created" }, { status: 201 })));
   expect(saved).toHaveBeenCalledOnce();
 });

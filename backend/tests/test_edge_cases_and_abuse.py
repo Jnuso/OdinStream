@@ -151,7 +151,7 @@ class _EdgeSocialStore:
     def unfollow(self, user_id, target_id):
         self.follows.discard((user_id, target_id))
 
-    def create(self, user_id, media_type, tmdb_id, title, rating, review):
+    def create(self, user_id, media_type, tmdb_id, title, rating, review, spoiler=False):
         post_id = str(uuid4())
         row = {
             "id": post_id,
@@ -162,6 +162,7 @@ class _EdgeSocialStore:
             "release_date": title["release_date"],
             "rating": rating,
             "review": review,
+            "spoiler": spoiler,
             "created_at": datetime.now(timezone.utc),
             "updated_at": datetime.now(timezone.utc),
             "author_id": user_id,
