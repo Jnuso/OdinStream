@@ -241,6 +241,45 @@ it("loads an actor profile and persists the favorite toggle across panel visits"
   expect(favorited).toBe(false);
 });
 
+it.each([false, true])("scopes a pending people favorite to its panel across token refresh or close (%s)", async closePanel => {
+  let finish!: (response: Response) => void;
+  let favorited = false;
+  const request = vi.fn((input: RequestInfo | URL, options?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/me/favorite-people/7") {
+      if (options?.method === "PUT") return new Promise<Response>(resolve => {
+        finish = response => { favorited = true; resolve(response); };
+      });
+      return Promise.resolve(Response.json({ favorited }));
+    }
+    return Promise.resolve(Response.json(path.endsWith("/credits") ? { items: [] } : { id: 7, name: "Adam Scott" }));
+  });
+  vi.stubGlobal("fetch", request);
+  const changed = vi.fn();
+  const panel = (token: string) => <ActorCredits actor={{ id: 7, name: "Adam Scott" }} token={token}
+    onClose={vi.fn()} onOpenTitle={vi.fn()} onFavoriteChange={changed} />;
+  const view = render(panel("old-token"));
+  const favorite = await screen.findByRole("button", { name: "Favorite" });
+  await waitFor(() => expect((favorite as HTMLButtonElement).disabled).toBe(false));
+  favorite.focus();
+  act(() => { favorite.click(); favorite.click(); });
+  expect(request.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+  expect(document.activeElement).toBe(favorite);
+  if (closePanel) view.unmount();
+  else {
+    view.rerender(panel("new-token"));
+    await waitFor(() => expect(request.mock.calls.some(([, options]) =>
+      !options?.method && new Headers(options?.headers).get("Authorization") === "Bearer new-token")).toBe(true));
+  }
+  await act(async () => finish(new Response(null, { status: 204 })));
+  if (closePanel) expect(changed).not.toHaveBeenCalled();
+  else {
+    const favoritedButton = await screen.findByRole("button", { name: "Favorited", pressed: true });
+    expect(changed).toHaveBeenCalledOnce();
+    expect((favoritedButton as HTMLButtonElement).disabled).toBe(false);
+  }
+});
+
 it("loads Continue watching on Home and waits to fetch Activity until it opens", async () => {
   let resolveTrending!: (response: Response) => void;
   let resolveLibrary!: (response: Response) => void;

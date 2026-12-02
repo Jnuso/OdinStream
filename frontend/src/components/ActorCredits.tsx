@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../data/api";
 import { formatYear, initials, type MediaType, type TitleSummary } from "../data/social";
 import Modal from "./Modal";
@@ -53,8 +53,16 @@ export default function ActorCredits({ actor, role = "acting", currentTitle, tok
   const [saving, setSaving] = useState(false);
   const [signInHint, setSignInHint] = useState(false);
   const favoritePath = `/api/me/favorite-people/${actor.id}`;
+  const mounted = useRef(true);
+  const pending = useRef(false);
+  const scope = useRef({ token, favoritePath });
   const labels = creditLabels[role];
   const creditsPath = `/api/catalog/people/${actor.id}/credits${role === "acting" ? "" : `?role=${role}`}`;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     const request = new AbortController();
@@ -73,6 +81,7 @@ export default function ActorCredits({ actor, role = "acting", currentTitle, tok
   }, [actor.id]);
 
   useEffect(() => {
+    scope.current = { token, favoritePath };
     if (!token) return;
     const request = new AbortController();
     api<{ favorited: boolean }>(favoritePath, token, { signal: request.signal })
@@ -88,17 +97,21 @@ export default function ActorCredits({ actor, role = "acting", currentTitle, tok
 
   async function toggleFavorite() {
     if (!token) { setSignInHint(true); return; }
-    if (isFavorite === undefined || saving) return;
+    if (isFavorite === undefined || pending.current) return;
+    pending.current = true;
     setSaving(true);
     setFavoriteError(null);
     try {
       await api(favoritePath, token, { method: isFavorite ? "DELETE" : "PUT" });
-      setFavorite({ token, value: !isFavorite });
+      if (!mounted.current || scope.current.favoritePath !== favoritePath) return;
+      if (scope.current.token === token) setFavorite({ token, value: !isFavorite });
+      else setFavoriteRetry(value => value + 1);
       onFavoriteChange?.();
     } catch {
-      setFavoriteError({ token, message: "Couldn’t update favorites. Try again." });
+      if (mounted.current) setFavoriteError({ token, message: "Couldn’t update favorites. Try again." });
     } finally {
-      setSaving(false);
+      pending.current = false;
+      if (mounted.current) setSaving(false);
     }
   }
 
@@ -122,7 +135,7 @@ export default function ActorCredits({ actor, role = "acting", currentTitle, tok
           <div className="actor-heading">
             <h2>{actor.name}</h2>
             <button className={`actor-favorite secondary${isFavorite ? " is-favorite" : ""}`}
-              aria-pressed={!!isFavorite} disabled={saving || (!!token && isFavorite === undefined)}
+              aria-pressed={!!isFavorite} disabled={!!token && isFavorite === undefined && !saving} aria-disabled={saving || (!!token && isFavorite === undefined)}
               onClick={() => void toggleFavorite()}>
               <span aria-hidden="true">{isFavorite ? "♥" : "♡"}</span> {isFavorite ? "Favorited" : "Favorite"}
             </button>
