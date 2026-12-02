@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import PostCard from "../src/components/PostCard";
 import PostComposer from "../src/components/PostComposer";
 import type { Post } from "../src/data/social";
@@ -28,9 +28,23 @@ it.each([false, true])("hides spoiler reviews from other readers until revealed 
   expect(screen.queryByText("Neo is the One.")).toBeNull();
   expect(screen.getByText("This review contains spoilers.")).toBeTruthy();
   expect(screen.getByLabelText("5 out of 5 stars")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Reveal spoiler review by Ada" }));
+  const reveal = screen.getByRole("button", { name: "Reveal spoiler review by Ada" });
+  reveal.focus();
+  fireEvent.click(reveal);
   expect(screen.getByText("Neo is the One.")).toBeTruthy();
   expect(screen.getByText("Spoilers")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByText("Neo is the One."));
+});
+
+it("does not pull focus back when the reader moves away during a spoiler reveal", () => {
+  render(<><PostCard post={post} isOwn={false} onOpenProfile={vi.fn()} onOpenTitle={vi.fn()}
+    onEdit={vi.fn()} onDelete={vi.fn()} /><button>Other action</button></>);
+  const reveal = screen.getByRole("button", { name: "Reveal spoiler review by Ada" });
+  const other = screen.getByRole("button", { name: "Other action" });
+  reveal.focus();
+  act(() => { reveal.click(); other.focus(); });
+  expect(screen.getByText("Neo is the One.")).toBeTruthy();
+  expect(document.activeElement).toBe(other);
 });
 
 it("shows the author's own spoiler review with a label", () => {
