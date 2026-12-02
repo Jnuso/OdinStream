@@ -9,6 +9,7 @@ from uuid import UUID
 import psycopg
 from fastapi import APIRouter, Depends, Query, Response
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from app.accounts import current_user
@@ -159,6 +160,27 @@ class PostgresLibraryStore:
             """, (user_id, list(ids), list(statuses)), many=True)
         return len(rows)
 
+    def import_tv(self, user_id: str, rows: list[dict]) -> dict:
+        return self.run(user_id, """
+            with source as (
+                select * from jsonb_to_recordset(%s) as r(tmdb_id bigint, season_number integer,
+                    episode_number integer, watched_at timestamptz)
+            ), saved as (
+                insert into public.saved_titles (user_id, media_type, tmdb_id, status)
+                select %s::uuid, 'tv', tmdb_id, case when bool_or(episode_number is not null)
+                    then 'watching' else 'watchlist' end
+                from source group by tmdb_id order by tmdb_id
+                on conflict (user_id, media_type, tmdb_id) do nothing returning tmdb_id
+            ), marked as (
+                insert into public.watched_episodes (user_id, tmdb_id, season_number, episode_number, watched_at)
+                select %s::uuid, tmdb_id, season_number, episode_number, coalesce(watched_at, statement_timestamp())
+                from source where episode_number is not null
+                order by tmdb_id, season_number, episode_number
+                on conflict (user_id, tmdb_id, season_number, episode_number) do nothing returning tmdb_id
+            )
+            select (select count(*) from saved) as shows_added, (select count(*) from marked) as episodes_added
+        """, (Jsonb(rows), user_id, user_id))
+
     def get(self, user_id: str, entry_id: UUID):
         return self.run(user_id, f"select {COLUMNS} from public.saved_titles where user_id = %s and id = %s",
                         (user_id, entry_id))
@@ -176,7 +198,7 @@ class PostgresLibraryStore:
             from public.watched_episodes w join public.saved_titles s
               on s.user_id = w.user_id and s.tmdb_id = w.tmdb_id and s.media_type = 'tv'
             where s.user_id = %s and s.id = %s
-            order by w.watch_order desc, w.season_number desc, w.episode_number desc""",
+            order by w.watched_at desc, w.watch_order desc, w.season_number desc, w.episode_number desc""",
             (user_id, entry_id), many=True)
 
     def mark_episodes(self, user_id: str, entry_id: UUID, season: int, numbers: list[int], *, bulk: bool = False):

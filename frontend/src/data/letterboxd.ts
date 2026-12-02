@@ -3,11 +3,11 @@ import Papa from "papaparse";
 
 export const MAX_IMPORT_ROWS = 3000;
 const MAX_ZIP_BYTES = 20 * 1024 * 1024;
-const MAX_CSV_BYTES = 4 * 1024 * 1024;
+export const MAX_IMPORT_CSV_BYTES = 4 * 1024 * 1024;
 const sources = { "watched.csv": "watched", "watchlist.csv": "watchlist" } as const;
 type SourceFile = keyof typeof sources;
 export type MovieStatus = typeof sources[SourceFile];
-export type SourceMovie = { name: string; year: string; status: MovieStatus };
+export type SourceMovie = { name: string; year: string; status: MovieStatus; tmdbId?: number };
 export type SkippedMovie = SourceMovie & { reason: string };
 
 function sourceFile(filename: string): filename is SourceFile {
@@ -26,14 +26,14 @@ async function readArchive(file: File): Promise<Map<SourceFile, string>> {
       const name = entry.filename.toLowerCase();
       if (entry.directory || !sourceFile(name)) continue;
       if (csvs.has(name)) throw new Error(`The ZIP contains more than one ${name}.`);
-      if (entry.uncompressedSize > MAX_CSV_BYTES) throw new Error(`${name} is larger than 4 MB.`);
+      if (entry.uncompressedSize > MAX_IMPORT_CSV_BYTES) throw new Error(`${name} is larger than 4 MB.`);
 
       const decoder = new TextDecoder();
       const chunks: string[] = [];
       let bytes = 0;
       const output = new WritableStream<Uint8Array>({ write(chunk) {
         bytes += chunk.byteLength;
-        if (bytes > MAX_CSV_BYTES) throw new Error(`${name} is larger than 4 MB.`);
+        if (bytes > MAX_IMPORT_CSV_BYTES) throw new Error(`${name} is larger than 4 MB.`);
         chunks.push(decoder.decode(chunk, { stream: true }));
       } });
       await entry.getData(output);
@@ -53,7 +53,7 @@ async function readFiles(files: File[]): Promise<Map<SourceFile, string>> {
     const name = file.name.toLowerCase();
     if (!sourceFile(name)) throw new Error("Choose a Letterboxd ZIP or the watched.csv and watchlist.csv files from it.");
     if (csvs.has(name)) throw new Error(`Choose only one ${name}.`);
-    if (file.size > MAX_CSV_BYTES) throw new Error(`${name} is larger than 4 MB.`);
+    if (file.size > MAX_IMPORT_CSV_BYTES) throw new Error(`${name} is larger than 4 MB.`);
     csvs.set(name, await file.text());
   }
   return csvs;

@@ -17,7 +17,16 @@ it("publishes the preselected title with a numeric half-star rating", async () =
   render(<PostComposer token="token" initialTitle={title} onClose={() => {}} onSaved={saved} />);
   expect(screen.getByText("The Matrix")).toBeTruthy();
   expect(screen.queryByLabelText("Search movies and shows")).toBeNull();
-  fireEvent.click(screen.getByRole("radio", { name: "4.5 stars" }));
+  const firstRating = screen.getByRole("radio", { name: "0.5 stars" });
+  expect(screen.getAllByRole("radio").filter(radio => radio.tabIndex === 0)).toEqual([firstRating]);
+  firstRating.focus();
+  fireEvent.keyDown(firstRating, { key: "ArrowLeft" });
+  const fullRating = screen.getByRole("radio", { name: "5 stars", checked: true });
+  expect(document.activeElement).toBe(fullRating);
+  fireEvent.keyDown(fullRating, { key: "ArrowUp" });
+  const halfRating = screen.getByRole("radio", { name: "4.5 stars", checked: true });
+  expect(document.activeElement).toBe(halfRating);
+  expect(halfRating.tabIndex).toBe(0);
   fireEvent.change(screen.getByLabelText(/Your review/), { target: { value: " Still great. " } });
   fireEvent.click(screen.getByRole("button", { name: /Publish post/ }));
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());

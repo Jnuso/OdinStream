@@ -123,7 +123,7 @@ def select_rate_limit_rule(method: str, path: str) -> RateLimitRule | None:
         return RateLimitRule("account_delete", limit=5, window_seconds=300)
     if path == "/api/me/setup" and m in ("POST", "PUT", "PATCH"):
         return RateLimitRule("account_setup", limit=15, window_seconds=300)
-    if m == "POST" and path.rstrip("/") in ("/api/me/import/match", "/api/me/import/commit"):
+    if m == "POST" and path.rstrip("/") in ("/api/me/import/match", "/api/me/import/commit", "/api/me/import/tv"):
         return RateLimitRule("library_import", limit=30, window_seconds=60)
     if m == "POST" and path.startswith("/api/titles/") and path.rstrip("/").endswith("/shares"):
         return RateLimitRule("title_shares", limit=20, window_seconds=60)

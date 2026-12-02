@@ -87,14 +87,21 @@ it("requires confirmation before removing a saved title", async () => {
   render(<Library token="token" />);
   selectView("Watchlist");
   await screen.findByText("Dune");
-  fireEvent.click(screen.getByRole("button", { name: "Remove", exact: true }));
+  const opener = screen.getByRole("button", { name: "Remove", exact: true });
+  opener.focus();
+  fireEvent.click(opener);
   expect(screen.getByRole("dialog", { name: "Remove saved title" })).toBeTruthy();
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  const cancel = screen.getByRole("button", { name: "Cancel" });
+  expect(document.activeElement).toBe(cancel);
+  fireEvent.click(cancel);
+  expect(document.activeElement).toBe(opener);
   expect(screen.getByText("Dune")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Remove", exact: true }));
   fireEvent.click(screen.getByRole("button", { name: "Remove title" }));
   await waitFor(() => expect(screen.queryByText("Dune")).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "My Library" }));
+  expect(screen.getByRole("status").textContent).toBe("Removed Dune from your library.");
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
 });
 

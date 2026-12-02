@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from io import BytesIO
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import jwt
 from fastapi.testclient import TestClient
@@ -128,6 +128,16 @@ class SocialTest(unittest.TestCase):
                                                         "poster_path": "/poster.jpg", "release_date": "1999-03-31"}):
             return self.client.post("/api/titles/movie/603/posts", headers=self.headers(user),
                                     json={"rating": rating, "review": review, **extra})
+
+    def test_report_requires_auth_and_uses_the_verified_viewer(self):
+        post_id = uuid4()
+        url = f"/api/posts/{post_id}/report"
+        with patch.object(self.store, "report", create=True) as report:
+            self.assertEqual(self.client.put(url).status_code, 401)
+            report.assert_not_called()
+            response = self.client.put(url, headers=self.headers(self.user_b))
+            self.assertEqual(response.status_code, 204)
+            report.assert_called_once_with(self.user_b, UUID(str(post_id)))
 
     def test_profile_picture_requires_auth_and_replaces_only_the_callers_picture(self):
         upload = "/api/me/profile/picture"

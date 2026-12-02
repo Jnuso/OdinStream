@@ -38,6 +38,7 @@ def current_user(
     exempt = raw_path == "/api/me/setup" or (raw_path == "/api/me" and request.method == "DELETE")
     if settings.database_url and not exempt and not setup_complete(user.id, settings.database_url):
         raise APIError(403, "setup_required", "Complete account setup to continue.")
+    request.state.authenticated_user_id = user.id
     return user
 
 

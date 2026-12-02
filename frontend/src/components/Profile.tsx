@@ -13,6 +13,7 @@ import PostList from "./PostList";
 import { api } from "../data/api";
 import Modal from "./Modal";
 import ProfileConnections, { type ConnectionDirection } from "./ProfileConnections";
+import { ProfileSafetyActions } from "./ProfileSafety";
 import "./Profile.css";
 import Skeleton from "./Skeleton";
 import type { createPageCache } from "../data/pageCache";
@@ -33,6 +34,7 @@ export default function Profile({
   onChanged,
   onPostDeleted,
   onOpenAccount,
+  onSafetyChanged,
   activeSection = "reviews",
   onSectionChange,
   tastes,
@@ -50,6 +52,7 @@ export default function Profile({
   onChanged: () => void;
   onPostDeleted?: () => void;
   onOpenAccount: () => void;
+  onSafetyChanged?: () => void;
   activeSection?: ProfileSection;
   onSectionChange?: (section: ProfileSection) => void;
   tastes?: ReactNode;
@@ -182,6 +185,8 @@ export default function Profile({
           </button>
         )}
       </section>
+      {!isSelf && onSafetyChanged && <ProfileSafetyActions key={`${viewerId}:${target}`} token={token} profileId={target}
+        name={profile.display_name} onChanged={onSafetyChanged} onBlocked={() => onOpenProfile("me")} />}
       {isSelf && onSectionChange && <div className="profile-tabs feed-tabs" role="group" aria-label="Profile sections">
         {([["reviews", "Reviews"], ["tastes", "Tastes"], ["settings", "Settings"]] as const).map(([section, label]) =>
           <button key={section} className={activeSection === section ? "active" : ""}

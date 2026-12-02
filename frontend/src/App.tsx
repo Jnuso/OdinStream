@@ -17,9 +17,11 @@ import Feed from "./components/Feed";
 import FindPeople from "./components/FindPeople";
 import Library from "./components/Library";
 import LibraryImport from "./components/LibraryImport";
+import ViewingStats from "./components/ViewingStats";
 import FavoritePeople from "./components/FavoritePeople";
 import PostComposer from "./components/PostComposer";
 import ProfileScreen from "./components/Profile";
+import ProfileSafetySettings from "./components/ProfileSafety";
 import TitleDetails from "./components/TitleDetails";
 import FollowRequests, { RequestBadge } from "./components/FollowRequests";
 import ShareInbox, { SentToYou } from "./components/ShareInbox";
@@ -119,6 +121,10 @@ export default function App() {
   const openSettings = () => openProfile("me", "settings");
   const openLibraryImport = () => setImportOwner(viewerId);
   const openInbox = () => navigate({ page: "feed", feed, profileId: "me", inbox: true });
+  const refreshSafety = () => {
+    caches.refreshSocial();
+    setSharesVersion(version => version + 1);
+  };
   const shareActions = shareToken ? {
     token: shareToken, onOpenTitle: openTitle, onSaved: caches.refreshLibrary,
     onSharesChanged: () => setSharesVersion(version => version + 1),
@@ -126,7 +132,7 @@ export default function App() {
 
   if (!auth.authReady) return <AccountStatus />;
   if (token && !recovery) {
-    if (setupStatus === "checking") return <AccountStatus />;
+    if (setupStatus === "checking") return <AccountStatus key="setup" waking />;
     if (setupStatus === "error") return <AccountStatus error onRetry={auth.retrySetup} onSignOut={() => void signOut("local")} />;
     if (setupStatus === "needed") return <Setup key={viewerId} token={token} onComplete={() => {
       auth.finishSetup();
@@ -158,7 +164,12 @@ export default function App() {
       content = <Library key={viewerId || "guest"} token={token} cache={caches.library} version={caches.libraryVersion}
         progressVersion={caches.progressVersion}
         onOpenTitle={openTitle} onActivityChange={caches.refreshPicks} onSignIn={signIn} onBrowse={() => setPage("home")}
-        onImport={signedIn ? openLibraryImport : undefined} />;
+        onImport={signedIn ? openLibraryImport : undefined} onStats={() => setPage("stats")} />;
+      break;
+    case "stats":
+      content = token ? <ViewingStats key={viewerId} token={token} onLibrary={() => setPage("library")} />
+        : <section><div className="page-heading"><h1>Viewing stats</h1></div>
+          <SignInPrompt text="Sign in to see your viewing stats." onSignIn={signIn} /></section>;
       break;
     case "search":
       content = <CatalogSearch token={token} externalQuery={searchQuery ?? ""} onClearQuery={() => {
@@ -185,6 +196,7 @@ export default function App() {
       content = token ? <ProfileScreen ownProfile={caches.profile} token={token} viewerId={viewerId} profileId={profileId}
         reloadKey={caches.socialVersion} onOpenProfile={openProfile} onOpenTitle={openTitle} onEdit={editReview}
         onChanged={caches.refreshSocial} onPostDeleted={caches.refreshReviews} onOpenAccount={openTastes}
+        onSafetyChanged={refreshSafety}
         activeSection={profileSection} onSectionChange={section => openProfile("me", section)}
         requestCount={<RequestBadge count={requests.items.length} hasMore={requests.hasMore} />}
         tastes={<div className="profile-tastes">
@@ -195,10 +207,11 @@ export default function App() {
         </div>}
         settings={<div className="profile-settings-content">
           <FollowRequests model={requests} onOpenProfile={openProfile} />
+          <ProfileSafetySettings key={viewerId} token={token} onChanged={refreshSafety} />
           <section className="account-preferences library-import-settings">
             <h2>Import your library</h2>
-            <p className="muted">Bring over your watched films and watchlist from Letterboxd.</p>
-            <button className="secondary" onClick={openLibraryImport}>Import from Letterboxd</button>
+            <p className="muted">Bring over your movies from Letterboxd or your movie and TV history from Trakt.</p>
+            <button className="secondary" onClick={openLibraryImport}>Import library</button>
           </section>
           {account(true)}
         </div>} /> : <section>

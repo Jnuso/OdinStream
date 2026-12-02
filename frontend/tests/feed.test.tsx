@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import Feed from "../src/components/Feed";
 import { clearCatalogCache } from "../src/data/catalogCache";
@@ -17,6 +17,48 @@ function deferred() {
   let resolve!: (data: ReturnType<typeof page>) => void;
   return { promise: new Promise<ReturnType<typeof page>>(done => { resolve = done; }), resolve: (data: ReturnType<typeof page>) => resolve(data) };
 }
+
+it("reports another viewer's post and confirms the submission", async () => {
+  const own = { ...page("My review").items[0], poster_path: "/mine.jpg" };
+  const other = { ...own, id: "report-target", title_name: "Their review", author: { id: "other", display_name: "Other", handle: "other" } };
+  fetchMock.mockResolvedValue({ items: [own, other], next_offset: null });
+  const report = vi.fn(async (_path: string, _options: RequestInit) => new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", report);
+  render(<Feed {...props} />);
+  const foreignPost = within(await screen.findByRole("article", { name: "Other on Their review" }));
+  const reportButton = foreignPost.getByRole("button", { name: "Report post" });
+  reportButton.focus();
+  fireEvent.click(reportButton);
+  await foreignPost.findByRole("button", { name: "Report sent" });
+  expect(foreignPost.getByRole("status").textContent).toBe("Report sent");
+  expect(document.activeElement).toBe(reportButton);
+  expect(reportButton.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(reportButton);
+  expect(report).toHaveBeenCalledOnce();
+  expect(within(screen.getByRole("article", { name: "Me on My review" })).queryByRole("button", { name: "Report post" })).toBeNull();
+  expect(report.mock.calls[0][0]).toMatch(/\/api\/posts\/report-target\/report$/);
+  expect(report.mock.calls[0][1].method).toBe("PUT");
+});
+
+it("can retry a failed report from the same focused button", async () => {
+  const post = { ...page("Their review").items[0], poster_path: "/poster.jpg",
+    author: { id: "other", display_name: "Other", handle: "other" } };
+  fetchMock.mockResolvedValue({ items: [post], next_offset: null });
+  const report = vi.fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", report);
+  render(<Feed {...props} />);
+  const button = await screen.findByRole("button", { name: "Report post" });
+  button.focus();
+  fireEvent.click(button);
+  const retry = await screen.findByRole("button", { name: "Retry report" });
+  expect(document.activeElement).toBe(retry);
+  fireEvent.click(retry);
+  await screen.findByRole("button", { name: "Report sent" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(report).toHaveBeenCalledTimes(2);
+});
 
 it("fills in missing posters from the catalog without duplicate title requests", async () => {
   const first = page("First review").items[0];

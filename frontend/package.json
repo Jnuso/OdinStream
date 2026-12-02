@@ -11,6 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@sentry/browser": "^11.21.0",
     "@supabase/supabase-js": "^2.119.0",
     "@zip.js/zip.js": "^2.25.1",
     "papaparse": "^5.7.1",
@@ -25,6 +26,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "axe-core": "^4.14.1",
     "jsdom": "^26.1.0",
     "oxlint": "^1.90.0",
     "typescript": "~7.0.2",

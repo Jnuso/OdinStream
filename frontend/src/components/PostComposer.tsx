@@ -157,13 +157,23 @@ export default function PostComposer({
           <legend>
             Your rating <span>(required)</span>
           </legend>
-          <div role="radiogroup" aria-label="Your rating">
+          <div role="radiogroup" aria-label="Your rating" aria-required="true" onKeyDown={event => {
+            const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
+            if (!forward && event.key !== "ArrowLeft" && event.key !== "ArrowUp") return;
+            event.preventDefault();
+            const index = Math.max(0, rating * 2 - 1);
+            const next = (index + (forward ? 1 : -1) + 10) % 10;
+            setRating((next + 1) / 2);
+            setError("");
+            event.currentTarget.querySelectorAll("button")[next]?.focus();
+          }}>
             {[0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map((value) => (
               <button
                 type="button"
                 role="radio"
                 key={value}
                 aria-checked={rating === value}
+                tabIndex={value === (rating || 0.5) ? 0 : -1}
                 aria-label={`${value} ${value === 1 ? "star" : "stars"}`}
                 className={value <= rating ? "filled" : ""}
                 onClick={() => {

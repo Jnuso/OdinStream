@@ -7,6 +7,7 @@ import ShareTitle from "./ShareTitle";
 import Skeleton from "./Skeleton";
 import ActorCredits, { ActorPortrait, type Actor, type CreditRole } from "./ActorCredits";
 import { api } from "../data/api";
+import { cachedCatalog } from "../data/catalogCache";
 import { viewingStatuses, viewingStatusLabels, type SavedEntry } from "../data/libraryCache";
 import { formatYear, type MediaType, type Post, type TitleSummary } from "../data/social";
 import { countryName, regionOptions, saveRegion, savedRegion } from "../data/region";
@@ -77,6 +78,7 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
   const [detailRetry, setDetailRetry] = useState(0);
   const [episodes, setEpisodes] = useState<Episode[] | null>(null);
   const [episodeError, setEpisodeError] = useState("");
+  const [selectedSeason, setSelectedSeason] = useState<number>();
   const [saveMessage, setSaveMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [reviews, setReviews] = useState<ReviewPage | null>(null);
@@ -100,11 +102,11 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
   useEffect(() => {
     const request = ++detailRequest.current;
     const initialRegion = savedRegion();
-    api<Details>(`/api/catalog/${selection.media_type}/${selection.id}${initialRegion === "US" ? "" : `?region=${initialRegion}`}`)
+    cachedCatalog<Details>(`/api/catalog/${selection.media_type}/${selection.id}${initialRegion === "US" ? "" : `?region=${initialRegion}`}`)
       .then(data => { if (request === detailRequest.current) setDetail(data); })
       .catch(err => { if (request === detailRequest.current) setDetailError(err instanceof Error ? err.message : "Could not load title details."); });
     return () => { detailRequest.current += 1; seasonRequest.current += 1; };
-  }, [selection.media_type, selection.id, token, detailRetry]);
+  }, [selection.media_type, selection.id, detailRetry]);
 
   const titleKey = detail ? `${detail.media_type}/${detail.id}` : "";
   const regionalAvailability = regional?.title === titleKey ? regional.data : null;
@@ -130,10 +132,11 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
   async function openSeason(season: number) {
     if (!detail) return;
     const request = ++seasonRequest.current;
+    setSelectedSeason(season);
     setEpisodes(null);
     setEpisodeError("");
     try {
-      const data = await api<{ episodes: Episode[] }>(`/api/catalog/tv/${detail.id}/seasons/${season}`);
+      const data = await cachedCatalog<{ episodes: Episode[] }>(`/api/catalog/tv/${detail.id}/seasons/${season}`);
       if (request === seasonRequest.current) setEpisodes(data.episodes);
     } catch (err) {
       if (request === seasonRequest.current) setEpisodeError(err instanceof Error ? err.message : "Could not load episodes.");
@@ -200,13 +203,13 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
   }, [detail, token, libraryRetry]);
 
   const reviewList = (items: Post[]) => <div className="post-list">{items.map(post =>
-    <PostCard key={post.id} post={post} isOwn={false} compact
+    <PostCard key={post.id} post={post} isOwn={post.author.id === viewerId} token={token} compact
       onOpenProfile={id => { onClose(); onOpenProfile?.(id); }}
       onOpenTitle={onOpenTitle} onEdit={() => {}} onDelete={() => {}} />)}</div>;
 
   return <><Modal className="title-dialog title-details-dialog" label={detail ? `${detail.name} details` : "Title details"} onClose={onClose}>
     {detailError ? <><h2>Couldn’t load this title</h2><p className="form-error" role="alert">{detailError}</p><button className="secondary" onClick={() => { setDetailError(""); setDetailRetry(value => value + 1); }}>Try again</button></>
-      : !detail ? <Skeleton label="Loading title details…" variant="rows" count={1} />
+      : !detail ? <Skeleton label="Loading title details…" variant="rows" count={1} waking />
       : <>
           <div className="discover-detail">
             <Poster name={detail.name} posterPath={detail.poster_path} size="w342" />
@@ -311,11 +314,16 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
             <section className="discover-seasons">
               <h3>Seasons</h3>
               {detail.seasons.map((season) => (
-                <button className="secondary" key={season.season_number} onClick={() => openSeason(season.season_number)}>
+                <button className="secondary" key={season.season_number} aria-pressed={selectedSeason === season.season_number}
+                  onClick={() => void openSeason(season.season_number)}>
                   {season.name} ({season.episode_count})
                 </button>
               ))}
-              {episodeError && <p className="form-error" role="alert">{episodeError}</p>}
+              {episodeError && selectedSeason !== undefined && <div>
+                <p className="form-error" role="alert">{episodeError}</p>
+                <button type="button" className="secondary" onClick={() => void openSeason(selectedSeason)}>Retry season episodes</button>
+              </div>}
+              {selectedSeason !== undefined && !episodes && !episodeError && <Skeleton label="Loading season episodes…" variant="episodes" />}
               {episodes &&
                 (episodes.length ? (
                   <ol>

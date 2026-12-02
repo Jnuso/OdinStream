@@ -22,6 +22,7 @@
 }
 
 .import-files input,
+.import-files select,
 .import-review select,
 .import-movie-search input {
   display: block;

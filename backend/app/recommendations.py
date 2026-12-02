@@ -22,6 +22,7 @@ from app.catalog import (
     merge_streaming_providers,
     needs_provider_catalog,
     streaming_provider_ids,
+    subscription_names,
     summarize,
     tmdb_get,
 )
@@ -29,6 +30,7 @@ from app.errors import APIError
 from app.favorite_people import Config, favorite_connection
 from app.library import PostgresLibraryStore, library_store
 from app.preferences import PostgresPreferenceStore
+from app.recommendation_cache import recommendation_cache
 from app.recommendation_signals import (
     DIVERSITY_LOOKAHEAD,
     LOW_RATING_PENALTY,
@@ -180,7 +182,8 @@ class RecommendationLookups:
                 self.results[futures[future]] = None
         return {query: self.results.get(query) for query in unique}
 
-    def log_summary(self, *, streaming_only: bool, limit: int, result: dict | None, status: int, started: float) -> None:
+    def log_summary(self, *, streaming_only: bool, limit: int, result: dict | None, status: int, started: float,
+                    result_cache_hit: bool = False) -> None:
         with self._event_lock:
             events = self._events.copy()
         count = len(result["items"]) if result is not None else 0
@@ -188,11 +191,11 @@ class RecommendationLookups:
             "recommendations status=%d streaming_only=%s basis=%s requested=%d result_count=%d "
             "duration_ms=%.2f lookup_count=%d upstream_requests=%d cache_hits=%d "
             "upstream_timeouts=%d upstream_rate_limits=%d deadline_expirations=%d shared_lookups=%d shared_timeouts=%d "
-            "availability_incomplete=%s",
+            "availability_incomplete=%s result_cache_hit=%s",
             status, streaming_only, result["basis"] if result is not None else "unavailable", limit, count,
             (monotonic() - started) * 1000, len(self.results), events["upstream"],
             self.reused_cache_entries + events["cache"], events["timeout"], events["rate_limited"], self.deadline_expirations,
-            events["shared"], events["shared_timeout"], bool(result and result.get("availability_incomplete")),
+            events["shared"], events["shared_timeout"], bool(result and result.get("availability_incomplete")), result_cache_hit,
         )
 
 
@@ -928,15 +931,28 @@ def read_recommendations(settings: Config, limit: int = Query(default=12, ge=1, 
     lookups = RecommendationLookups()
     result = None
     status = 500
+    result_cache_hit = False
     try:
+        cache_key = (streaming_only, limit)
+        viewer_cache = None
+        if settings.database_url:
+            viewer_cache, result = recommendation_cache.read(user.id, cache_key)
+            if result is not None:
+                result_cache_hit = True
+                status = 200
+                return result
         result = build_recommendations(settings, limit, streaming_only, user, preferences, library, lookups)
+        if (viewer_cache is not None and not result.get("availability_incomplete")
+                and not lookups.errors and all(lookup is not None for lookup in lookups.results.values())):
+            recommendation_cache.store(user.id, cache_key, viewer_cache, result)
         status = 200
         return result
     except APIError as error:
         status = error.status_code
         raise
     finally:
-        lookups.log_summary(streaming_only=streaming_only, limit=limit, result=result, status=status, started=started)
+        lookups.log_summary(streaming_only=streaming_only, limit=limit, result=result, status=status,
+                            started=started, result_cache_hit=result_cache_hit)
 
 
 def build_recommendations(settings: Settings, limit: int, streaming_only: bool, user: AuthenticatedUser,
@@ -1170,6 +1186,15 @@ def build_recommendations(settings: Settings, limit: int, streaming_only: bool, 
     for candidate in ranked:
         summary = summarize(candidate.item, candidate.key[0])
         reason = candidate.reason
+        if providers:
+            standalone = watch_providers_query(candidate.key)
+            combined = details_with(candidate.key, "watch/providers", rating_endpoint(candidate.key[0]))
+            payload = lookups.results.get(standalone)
+            if payload is None and (detail := lookups.results.get(combined)) is not None:
+                payload = appended_results(detail, "watch/providers", dict)
+            names = subscription_names(payload, provider_ids)
+            if names:
+                summary["subscription_providers"] = names
         items.append({**summary, "reason": reason.label if reason else None, "reason_type": reason.kind if reason else None})
     result = {"items": items, "basis": basis}
     if providers and 0 < len(items) < limit and (availability_incomplete or unverified):

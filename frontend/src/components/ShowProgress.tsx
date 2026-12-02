@@ -1,65 +1,69 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { api } from "../data/api";
 import Skeleton from "./Skeleton";
 import { cachedCatalog } from "../data/catalogCache";
 
 type Watched = { season_number: number; episode_number: number };
-type Episode = { episode_number: number; name: string };
+type Episode = { episode_number: number; name: string; air_date?: string | null };
 type Season = { season_number: number; name: string; episode_count: number };
 type Progress = { items: Watched[]; last_watched: Watched | null };
 type Entry = { id: string; tmdb_id: number; status?: string; title?: { seasons: Season[] } };
+type Next = { label: string; detail: string; progress?: Progress; target?: Watched; retry?: boolean };
 
-export default function ShowProgress({ entry, token, expanded, onActivityChange, renderRow, renderPanel, showNext = true, version = 0 }: {
+export default function ShowProgress({ entry, token, expanded, onActivityChange, renderRow, renderPanel,
+  showNext = true, quickMark = false, quickFallback, version = 0 }: {
   entry: Entry; token: string; expanded: boolean; onActivityChange?: () => void;
-  renderRow?: (nextEpisode?: ReactNode) => ReactNode;
+  renderRow?: (nextEpisode?: ReactNode, quickAction?: ReactNode) => ReactNode;
   renderPanel?: (panel: ReactNode) => ReactNode;
   showNext?: boolean;
+  quickMark?: boolean;
+  quickFallback?: RefObject<HTMLButtonElement | null>;
   version?: number;
 }) {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [season, setSeason] = useState<number | null>(null);
   const [episodes, setEpisodes] = useState<Episode[] | null>(null);
   const [error, setError] = useState("");
+  const [readFailed, setReadFailed] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [next, setNext] = useState<{ label: string; detail: string } | null>(null);
+  const [next, setNext] = useState<Next | null>(null);
+  const [nextAttempt, setNextAttempt] = useState(0);
+  const [quickNotice, setQuickNotice] = useState("");
   const mounted = useRef(true);
+  const quickButton = useRef<HTMLButtonElement>(null);
   const seasonRequest = useRef(0);
-  const cache = useRef(new Map<number, Episode[]>());
-  const inFlight = useRef(new Map<number, Promise<Episode[]>>());
-
   const getEpisodes = useCallback((number: number) => {
-    const cached = cache.current.get(number);
-    if (cached) return Promise.resolve(cached);
-    const pending = inFlight.current.get(number);
-    if (pending) return pending;
-    const request = cachedCatalog<{ episodes: Episode[] }>(`/api/catalog/tv/${entry.tmdb_id}/seasons/${number}`)
+    return cachedCatalog<{ episodes: Episode[] }>(`/api/catalog/tv/${entry.tmdb_id}/seasons/${number}`)
       .then(data => {
         if (!Array.isArray(data.episodes)) throw new Error("Episode information is unavailable.");
-        cache.current.set(number, data.episodes);
         return data.episodes;
-      }).finally(() => { inFlight.current.delete(number); });
-    inFlight.current.set(number, request);
-    return request;
+      });
   }, [entry.tmdb_id]);
 
   useEffect(() => {
     mounted.current = true;
     let active = true;
-    api<Progress>(`/api/me/saved-titles/${entry.id}/episodes`, token)
-      .then(data => { if (active) setProgress(data); })
-      .catch(err => { if (active) { setError(err instanceof Error ? err.message : "Could not load progress."); setNext({ label: "Next episode unavailable", detail: "Episode progress could not be loaded." }); } });
-    return () => { active = false; mounted.current = false; };
-  }, [entry.id, token, version]);
+    const controller = new AbortController();
+    api<Progress>(`/api/me/saved-titles/${entry.id}/episodes`, token, { signal: controller.signal })
+      .then(data => { if (active) { setProgress(data); setReadFailed(false); } })
+      .catch(() => { if (active) { setReadFailed(true); setNext({ label: "Next episode unavailable", detail: "Episode progress could not be loaded." }); } });
+    return () => { active = false; mounted.current = false; controller.abort(); };
+  }, [entry.id, token, version, readAttempt]);
 
   useEffect(() => {
-    if (!progress || busy) return;
+    if (!progress || busy || readFailed) return;
     let active = true;
+    const publishNext = (value: Next) => {
+      if (!value.target && quickButton.current === document.activeElement) quickFallback?.current?.focus();
+      setNext(value);
+    };
     const last = progress.last_watched;
     const prefix = last ? `Last watched: S${last.season_number} E${last.episode_number}. ` : "";
     const seasons = entry.title?.seasons ?? [];
-    const unavailable = (reason: string) => {
-      if (active) setNext({ label: "Next episode unavailable", detail: prefix + reason });
+    const unavailable = (reason: string, retry = false) => {
+      if (active) publishNext({ label: "Next episode unavailable", detail: prefix + reason, retry });
     };
     if (progress.items.length && !last) {
       unavailable("Last watched episode is unavailable.");
@@ -73,32 +77,41 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
     const start = last?.season_number ?? (seasons.some(item => item.season_number > 0) ? 1 : 0);
     const candidates = seasons.filter(item => Number.isInteger(item.season_number) && item.season_number >= start)
       .sort((a, b) => a.season_number - b.season_number);
+    const markedEpisodes = new Set(progress.items.map(item => `${item.season_number}:${item.episode_number}`));
     void (async () => {
       try {
         for (const item of candidates) {
-          const data = await getEpisodes(item.season_number);
+          const data = await getEpisodes(item.season_number).catch(() => null);
           if (!active) return;
+          if (!data) {
+            unavailable("Couldn’t load episode information.", true);
+            return;
+          }
           if (!data.length || data.some(ep => !Number.isInteger(ep.episode_number) || ep.episode_number <= 0)) throw new Error("Missing episode metadata");
           if (last && item.season_number === last.season_number && !data.some(ep => ep.episode_number === last.episode_number)) throw new Error("Missing last watched episode");
           const following = [...data].sort((a, b) => a.episode_number - b.episode_number)
-            .find(ep => !last || item.season_number > last.season_number || ep.episode_number > last.episode_number);
+            .find(ep => (!last || item.season_number > last.season_number || ep.episode_number > last.episode_number)
+              && (!quickMark || !markedEpisodes.has(`${item.season_number}:${ep.episode_number}`)));
           if (following) {
             const label = `Next: S${item.season_number} E${following.episode_number}${following.name ? ` · ${following.name}` : ""}`;
-            setNext({ label, detail: prefix + label });
+            const target = { season_number: item.season_number, episode_number: following.episode_number };
+            const today = new Date().toLocaleDateString("sv-SE");
+            const canMark = !following.air_date || following.air_date <= today;
+            publishNext({ label, detail: prefix + label, progress, target: canMark ? target : undefined });
             return;
           }
         }
-        if (active) setNext({ label: "No next episode listed", detail: prefix + "No following episode is currently listed." });
+        if (active) publishNext({ label: "No next episode listed", detail: prefix + (quickMark
+          ? "No following unwatched episode is currently listed." : "No following episode is currently listed.") });
       } catch { unavailable("Next episode is unavailable while episode metadata is missing."); }
     })();
     return () => { active = false; };
-  }, [progress, busy, entry.title, getEpisodes]);
+  }, [progress, busy, readFailed, entry.title, getEpisodes, quickMark, quickFallback, nextAttempt]);
 
   async function openSeason(number: number) {
     if (busy || (season === number && episodes !== null)) return;
     const request = ++seasonRequest.current;
-    const cached = cache.current.get(number);
-    setSeason(number); setError(""); setEpisodes(cached ?? null); setLoading(!cached);
+    setSeason(number); setError(""); setEpisodes(null); setLoading(true);
     try {
       const data = await getEpisodes(number);
       if (mounted.current && request === seasonRequest.current) setEpisodes(data);
@@ -107,27 +120,33 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
     } finally { if (mounted.current && request === seasonRequest.current) setLoading(false); }
   }
 
-  async function change(method: "PUT" | "DELETE", episode?: number) {
-    if (season === null || !progress || busy) return;
+  async function change(method: "PUT" | "DELETE", episode?: number, targetSeason = season, fromCard = false) {
+    if (targetSeason === null || !progress || busy || readFailed) return;
     const previous = progress;
     let saved = false;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setQuickNotice("");
     const numbers = episode === undefined ? (episodes ?? []).map(ep => ep.episode_number) : [episode];
     setProgress({ ...progress, items: method === "PUT"
-      ? [...progress.items.filter(item => item.season_number !== season || !numbers.includes(item.episode_number)), ...numbers.map(episode_number => ({ season_number: season, episode_number }))]
-      : progress.items.filter(item => item.season_number !== season || (episode !== undefined && item.episode_number !== episode)) });
+      ? [...progress.items.filter(item => item.season_number !== targetSeason || !numbers.includes(item.episode_number)), ...numbers.map(episode_number => ({ season_number: targetSeason, episode_number }))]
+      : progress.items.filter(item => item.season_number !== targetSeason || (episode !== undefined && item.episode_number !== episode)) });
     try {
-      const path = `/api/me/saved-titles/${entry.id}/seasons/${season}/episodes${episode === undefined ? "" : `/${episode}`}`;
+      const path = `/api/me/saved-titles/${entry.id}/seasons/${targetSeason}/episodes${episode === undefined ? "" : `/${episode}`}`;
       await api(path, token, { method });
       saved = true;
+      if (fromCard && mounted.current) setQuickNotice(`Marked S${targetSeason} E${episode} watched.`);
       onActivityChange?.();
       const data = await api<Progress>(`/api/me/saved-titles/${entry.id}/episodes`, token);
       if (mounted.current) setProgress(data);
     } catch (err) {
       if (mounted.current) {
-        if (!saved) setProgress(previous);
-        else setProgress(value => value ? { ...value, last_watched: null } : value);
-        setError(err instanceof Error ? err.message : "Could not update progress.");
+        if (saved) {
+          if (quickButton.current === document.activeElement) quickFallback?.current?.focus();
+          setReadFailed(true);
+          setNext({ label: "Next episode unavailable", detail: "Episode progress could not be refreshed." });
+        } else {
+          setProgress(previous);
+          setError(err instanceof Error ? err.message : "Could not update progress.");
+        }
       }
     } finally { if (mounted.current) setBusy(false); }
   }
@@ -150,25 +169,47 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
   const nextEpisode = showNext && entry.status !== "completed"
     ? <span className="library-next">{next?.label ?? <span className="next-placeholder" aria-label="Finding next episode" />}</span>
     : undefined;
+  const target = next?.target;
+  const retryNext = !readFailed && next?.retry && <button type="button" className="secondary"
+    onClick={() => { setNext(null); setNextAttempt(value => value + 1); }}>Retry next episode</button>;
+  const retryProgress = readFailed && <div>
+    <p className="form-error" role="alert">Couldn’t load updated episode progress.</p>
+    <button type="button" className="secondary" onClick={() => { setReadFailed(false); setProgress(null); setReadAttempt(value => value + 1); }}>Retry progress</button>
+  </div>;
+  const quickAction = quickMark && <>
+    {(target || busy) && <button ref={quickButton} type="button" className="secondary continue-quick-mark"
+      aria-disabled={busy || readFailed || next?.progress !== progress}
+      onClick={() => {
+        if (target && next?.progress === progress) void change("PUT", target.episode_number, target.season_number, true);
+      }}>
+      Mark next episode watched
+    </button>}
+    {quickNotice && <p role="status" className="muted">{quickNotice}</p>}
+    {!expanded && error && <p role="alert" className="form-error">{error}</p>}
+    {!expanded && retryProgress}
+    {!expanded && retryNext}
+  </>;
   const panel = expanded && <div className="episode-progress" aria-busy={busy}>
       <h3>Episode progress</h3>
       {progress && <p>{watched.length} episode{watched.length === 1 ? "" : "s"} marked watched. {next?.detail}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
+      {retryProgress}
+      {retryNext}
       {!seasons.length && <p className="muted">Season information is unavailable. Your saved progress is intact.</p>}
       {availableSeasons.map(item => <button className="secondary" key={item.season_number} disabled={busy} aria-pressed={season === item.season_number} onClick={() => void openSeason(item.season_number)}>{item.name || `Season ${item.season_number}`}</button>)}
       {loading && <Skeleton label="Loading episodes…" variant="episodes" />}
       {season !== null && <div>
         {episodes && <><p>Season {season} · {episodes.filter(ep => watchedNumbers.has(ep.episode_number)).length} of {episodes.length} listed episodes watched</p>
-          <button className="secondary" disabled={busy || !progress || !episodes.length} onClick={() => void change("PUT")}>Mark season watched</button></>}
-        <button className="secondary" disabled={busy || !progress} onClick={() => void change("DELETE")}>Unmark season {season}</button>
+          <button className="secondary" disabled={busy || readFailed || !progress || !episodes.length} onClick={() => void change("PUT")}>Mark season watched</button></>}
+        <button className="secondary" disabled={busy || readFailed || !progress} onClick={() => void change("DELETE")}>Unmark season {season}</button>
         {orderedEpisodes.length > 0 ? <ol>{orderedEpisodes.map(ep => {
           const selected = watchedNumbers.has(ep.episode_number);
-          return <li key={ep.episode_number}><label><input type="checkbox" checked={selected} disabled={!progress} aria-disabled={busy} onChange={() => { if (!busy) void change(selected ? "DELETE" : "PUT", ep.episode_number); }} /> {ep.name || `Episode ${ep.episode_number}`} (E{ep.episode_number}){ep.missing && " · saved progress, details unavailable"}</label></li>;
+          return <li key={ep.episode_number}><label><input type="checkbox" checked={selected} disabled={!progress || readFailed} aria-disabled={busy} onChange={() => { if (!busy) void change(selected ? "DELETE" : "PUT", ep.episode_number); }} /> {ep.name || `Episode ${ep.episode_number}`} (E{ep.episode_number}){ep.missing && " · saved progress, details unavailable"}</label></li>;
         })}</ol> : episodes && <p>No episode information available.</p>}
       </div>}
     </div>;
   return <>
-    {renderRow ? renderRow(nextEpisode) : nextEpisode}
+    {renderRow ? renderRow(nextEpisode, quickAction) : nextEpisode}
     {expanded && (renderPanel ? renderPanel(panel) : panel)}
   </>;
 }

@@ -17,12 +17,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from html.parser import HTMLParser
+from time import monotonic, sleep
 from typing import Any
+from uuid import UUID
+
+SMOKE_CREDENTIALS = ("SMOKE_SUPABASE_URL", "SMOKE_SUPABASE_PUBLISHABLE_KEY", "SMOKE_TEST_EMAIL", "SMOKE_TEST_PASSWORD")
 
 
 @dataclass
@@ -30,6 +36,7 @@ class HttpResult:
     status: int
     headers: dict[str, str]
     body_text: str
+    body_bytes: bytes = b""
 
     def json(self) -> Any:
         return json.loads(self.body_text)
@@ -40,23 +47,40 @@ class NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class FrontendLinks(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.manifest: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "link" and "manifest" in (attributes.get("rel") or "").lower().split():
+            self.manifest = attributes.get("href")
+
+
 def _request(
     url: str,
     *,
     method: str = "GET",
     headers: dict[str, str] | None = None,
+    json_body: dict | None = None,
     timeout: float = 15.0,
 ) -> HttpResult:
-    signed = any(k.lower() == "authorization" for k in (headers or {}))
+    signed = any(k.lower() in {"authorization", "apikey"} for k in (headers or {}))
     if signed and urllib.parse.urlsplit(url).scheme != "https":
         raise ValueError("Authenticated checks require HTTPS.")
     opener = urllib.request.build_opener(NoRedirects()) if signed else urllib.request.build_opener()
-    req = urllib.request.Request(url, method=method, headers=headers or {})
+    headers = dict(headers or {})
+    body = None
+    if json_body is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(json_body).encode("utf-8")
+    req = urllib.request.Request(url, method=method, headers=headers, data=body)
     try:
         with opener.open(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+            raw = resp.read()
             hdrs = {k.lower(): v for k, v in resp.headers.items()}
-            return HttpResult(status=resp.status, headers=hdrs, body_text=raw)
+            return HttpResult(status=resp.status, headers=hdrs, body_text=raw.decode("utf-8", errors="replace"), body_bytes=raw)
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace")
         hdrs = {k.lower(): v for k, v in exc.headers.items()}
@@ -65,6 +89,145 @@ def _request(
 
 def _join(base_url: str, path: str) -> str:
     return base_url.rstrip("/") + "/" + path.lstrip("/")
+
+
+def wait_for_revision(base_url: str, revision: str, wait_seconds: float, timeout: float) -> None:
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise RuntimeError("Expected revision must be a full Git commit SHA.")
+    deadline = monotonic() + wait_seconds
+    last_revision = None
+    while (remaining := deadline - monotonic()) > 0:
+        try:
+            response = _request(_join(base_url, "/health"), headers={"Cache-Control": "no-cache"},
+                                timeout=min(remaining, timeout))
+            observed = response.headers.get("x-odinstream-revision", "")
+            if re.fullmatch(r"[0-9a-f]{40}", observed):
+                last_revision = observed
+            if response.status == 200 and observed == revision:
+                payload = response.json()
+                if isinstance(payload, dict) and payload.get("status") == "ok":
+                    return
+        except (OSError, ValueError):
+            pass
+        sleep(max(0, min(15, deadline - monotonic())))
+    detail = f" Last reported revision was {last_revision[:12]}." if last_revision else " No revision header was observed."
+    raise RuntimeError(f"API did not report healthy on revision {revision[:12]} within {wait_seconds:g} seconds.{detail}")
+
+
+def check_frontend(frontend: str, timeout: float) -> None:
+    page = _request(frontend, timeout=timeout)
+    if page.status != 200 or "<title>OdinStream</title>" not in page.body_text:
+        raise RuntimeError(f"Development frontend did not return the OdinStream page (HTTP {page.status}).")
+    bundle_path = re.search(r'<script\b[^>]*\bsrc="(/assets/index-[\w-]+\.js)"', page.body_text)
+    if not bundle_path:
+        raise RuntimeError("Development frontend did not reference a production JavaScript bundle.")
+    bundle = _request(_join(frontend, bundle_path[1]), timeout=timeout)
+    content_type = bundle.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if bundle.status != 200 or content_type not in {"text/javascript", "application/javascript"} or not bundle.body_text.strip():
+        raise RuntimeError(f"Development frontend bundle was unavailable or invalid (HTTP {bundle.status}).")
+    links = FrontendLinks()
+    links.feed(page.body_text)
+    if links.manifest != "/manifest.webmanifest":
+        raise RuntimeError("Development frontend did not link to its install manifest.")
+    manifest = _request(_join(frontend, links.manifest), timeout=timeout)
+    if manifest.status != 200:
+        raise RuntimeError(f"Development frontend install manifest was unavailable (HTTP {manifest.status}).")
+    config = manifest.json()
+    if config.get("name") != "OdinStream" or config.get("display") != "standalone":
+        raise RuntimeError("Development frontend install manifest did not describe the OdinStream app.")
+    for size in (192, 512):
+        icon_path = f"/icon-{size}.png"
+        if not any(icon.get("src") == icon_path and f"{size}x{size}" in icon.get("sizes", "").split()
+                   for icon in config.get("icons", [])):
+            raise RuntimeError(f"Development frontend install manifest did not declare its {size}px icon.")
+        icon = _request(_join(frontend, icon_path), timeout=timeout)
+        if icon.status != 200 or icon.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "image/png":
+            raise RuntimeError(f"Development frontend {size}px install icon was unavailable or invalid (HTTP {icon.status}).")
+        png_header = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+        expected_size = size.to_bytes(4, "big") * 2
+        if not icon.body_bytes.startswith(png_header + expected_size):
+            raise RuntimeError(f"Development frontend install icon did not contain a {size} × {size} PNG.")
+
+
+def check_public_api(base_url: str, frontend: str, timeout: float) -> None:
+    for path in ("/health", "/ready"):
+        status = _request(_join(base_url, path), timeout=timeout)
+        if status.status != 200 or status.json().get("status") != "ok":
+            raise RuntimeError(f"{path} did not report ok (HTTP {status.status}).")
+    detail = _request(_join(base_url, "/api/catalog/movie/27205"), timeout=timeout)
+    if detail.status != 200 or detail.json().get("id") != 27205:
+        raise RuntimeError(f"The catalog did not return the smoke-test movie (HTTP {detail.status}).")
+    preflight = _request(
+        _join(base_url, "/api/me/saved-titles"), method="OPTIONS", timeout=timeout,
+        headers={
+            "Origin": frontend,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization, content-type",
+        },
+    )
+    methods = {part.strip().upper() for part in preflight.headers.get("access-control-allow-methods", "").split(",")}
+    headers = {part.strip().lower() for part in preflight.headers.get("access-control-allow-headers", "").split(",")}
+    if (preflight.status not in (200, 204) or preflight.headers.get("access-control-allow-origin") != frontend
+            or "POST" not in methods or not {"authorization", "content-type"} <= headers):
+        raise RuntimeError(f"Frontend origin cannot send an authenticated library save (CORS preflight HTTP {preflight.status}).")
+
+
+def run_public_post_deploy(base_url: str, frontend: str, timeout: float) -> None:
+    failures = []
+    for check, params in ((check_frontend, (frontend,)), (check_public_api, (base_url, frontend))):
+        try:
+            check(*params, timeout=timeout)
+        except Exception as exc:
+            failures.append(str(exc) if isinstance(exc, RuntimeError) else f"{check.__name__}: {type(exc).__name__}")
+    if failures:
+        raise RuntimeError(" ".join(failures))
+
+
+def run_viewer_smoke(base_url: str, supabase_url: str, key: str, email: str, password: str, timeout: float) -> None:
+    """Sign in with a disposable, verified account and exercise the library round trip."""
+    def expect(response: HttpResult, status: int, step: str) -> None:
+        if response.status != status:
+            raise RuntimeError(f"{step} returned HTTP {response.status}, expected {status}.")
+
+    sign_in = _request(_join(supabase_url, "/auth/v1/token?grant_type=password"), method="POST",
+                       headers={"apikey": key}, json_body={"email": email, "password": password}, timeout=timeout)
+    expect(sign_in, 200, "Sign-in")
+    headers = {"Authorization": f"Bearer {sign_in.json()['access_token']}"}
+
+    def call(path: str, **options) -> HttpResult:
+        return _request(_join(base_url, path), headers=headers, timeout=timeout, **options)
+
+    setup = call("/api/me/setup")
+    expect(setup, 200, "Read account setup status")
+    if setup.json().get("setup_complete") is not True:
+        raise RuntimeError("The disposable smoke-test account has not completed onboarding.")
+    expect(call("/api/me"), 200, "Read signed-in account")
+    library = "/api/me/saved-titles"
+    for movie_id in (27205, 603):  # Inception and The Matrix.
+        detail = call(f"/api/catalog/movie/{movie_id}")
+        expect(detail, 200, "Open movie details")
+        if detail.json().get("id") != movie_id or not detail.json().get("name"):
+            raise RuntimeError("Movie details returned an unexpected title.")
+        created = call(library, method="POST", json_body={"media_type": "movie", "tmdb_id": movie_id, "status": "watchlist"})
+        if created.status == 409 and created.json().get("error") == "duplicate_title":
+            continue
+        expect(created, 201, "Save movie to the disposable account’s library")
+        break
+    else:
+        raise RuntimeError("Both smoke-test titles are already saved in the disposable account.")
+    entry_id = UUID(created.json()["id"])
+    watchlist = f"{library}?media_type=movie&status=watchlist"
+    try:
+        response = call(watchlist)
+        expect(response, 200, "Reload watchlist")
+        if not any(item.get("id") == str(entry_id) and item.get("tmdb_id") == movie_id for item in response.json()["items"]):
+            raise RuntimeError("The saved movie was missing from the reloaded watchlist.")
+    finally:
+        expect(call(f"{library}/{entry_id}", method="DELETE"), 204, "Clean up the saved movie")
+        cleaned = call(watchlist)
+        expect(cleaned, 200, "Verify watchlist cleanup")
+        if any(item.get("id") == str(entry_id) for item in cleaned.json()["items"]):
+            raise RuntimeError("The temporary entry was still present after cleanup.")
 
 
 def run_smoke_tests(
@@ -169,7 +332,7 @@ def run_smoke_tests(
         res = _request(_join(base_url, f"/api/catalog/search?{q}"), timeout=timeout)
         if res.status == 200:
             data = res.json()
-            items = data.get("results") if isinstance(data, dict) else data
+            items = data.get("items") if isinstance(data, dict) else data
             if isinstance(items, list) and len(items) > 0:
                 ok("GET /api/catalog/search", f"200 ({len(items)} results)")
             else:
@@ -281,11 +444,56 @@ def main(argv: list[str] | None = None) -> int:
         help="Fail if security headers are missing",
     )
     parser.add_argument("--timeout", type=float, default=15.0, help="Per-request timeout in seconds")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--viewer-only", action="store_true", help="Sign in, open a movie, and verify a temporary library save")
+    modes.add_argument("--post-deploy", action="store_true", help="Verify the deployed frontend and API, including viewer checks when configured")
+    parser.add_argument("--require-viewer", action="store_true", help="Require signed-in checks in post-deploy mode")
+    parser.add_argument("--expected-revision", help="Wait for this API commit before running the post-deploy checks")
+    parser.add_argument("--wait-seconds", type=float, default=900, help="Maximum time to wait for the expected revision")
     args = parser.parse_args(argv)
+    if args.require_viewer and not args.post_deploy:
+        parser.error("--require-viewer requires --post-deploy")
 
     if not args.base_url:
         print("Error: set BASE_URL env var or pass --base-url https://your-api.onrender.com", file=sys.stderr)
         return 2
+
+    if args.viewer_only or args.post_deploy:
+        values = [os.environ.get(name, "") for name in SMOKE_CREDENTIALS]
+        missing_viewer = (args.viewer_only or args.require_viewer or any(values)) and not all(values)
+        if missing_viewer:
+            print(f"Error: set all of {', '.join(SMOKE_CREDENTIALS)} for the viewer smoke test.", file=sys.stderr)
+            if args.viewer_only:
+                return 2
+        if args.post_deploy and not args.expected_origin:
+            print("Error: set EXPECTED_ORIGIN to the deployed frontend for --post-deploy.", file=sys.stderr)
+            return 2
+        try:
+            if args.expected_revision:
+                wait_for_revision(args.base_url, args.expected_revision, args.wait_seconds, args.timeout)
+        except RuntimeError as exc:
+            print(f"[FAIL] Smoke test — {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(f"[FAIL] Smoke test — {type(exc).__name__}", file=sys.stderr)
+            return 1
+        checks = []
+        if args.post_deploy:
+            checks.append(("Public smoke", run_public_post_deploy, (args.base_url, args.expected_origin)))
+        if all(values):
+            checks.append(("Signed-in smoke", run_viewer_smoke, (args.base_url, *values)))
+        elif not missing_viewer:
+            print("[WARN] Viewer smoke check skipped because disposable account credentials are not configured.")
+        failed = False
+        for label, check, parameters in checks:
+            try:
+                check(*parameters, timeout=args.timeout)
+                print(f"[PASS] {label}")
+            except Exception as exc:
+                detail = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+                print(f"[FAIL] {label} — {detail}", file=sys.stderr)
+                failed = True
+        return 2 if missing_viewer else int(failed)
 
     _, _, failed = run_smoke_tests(
         args.base_url,

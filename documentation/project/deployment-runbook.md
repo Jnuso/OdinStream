@@ -54,6 +54,12 @@ dashboard:
 Only the publishable Supabase key belongs in frontend configuration. Never expose
 the database URL, secret key, service-role key, or TMDB token.
 
+## Optional error tracking
+
+Set `SENTRY_DSN` on the API and `VITE_SENTRY_DSN` at frontend build time to enable Sentry. Set `SENTRY_ENVIRONMENT` and `VITE_SENTRY_ENVIRONMENT` to `development` for the Render test deployment. The API adds the Render commit as its release. The frontend can also use `VITE_SENTRY_RELEASE` to identify a build. Leave the DSNs unset for local development unless you are testing reporting.
+
+Unexpected API exceptions, browser crashes, and browser requests that fail to reach the API or receive HTTP 5xx can generate error events. Reports retain an error category and application stack locations. The integration omits account identifiers, request data, breadcrumbs, and raw exception messages. Tracing and session replay are disabled. [Sentry JavaScript options](https://docs.sentry.io/platforms/javascript/guides/react/configuration/options/) · [Sentry Python data collection](https://docs.sentry.io/platforms/python/data-management/data-collected/)
+
 ## Supabase Auth configuration
 
 After the frontend has a stable HTTPS URL, set it as the Supabase **Site URL** and
@@ -62,6 +68,10 @@ Then verify the email flows in
 [email-delivery.md](./email-delivery.md).
 
 ## Verification
+
+Check that the develop database workflow has applied the migrations through
+`20261201140000_profile_safety.sql` before verifying block and mute. The API's
+feed can continue to serve posts while the API and database roll out separately.
 
 Run the standard checks before deployment:
 
@@ -83,6 +93,24 @@ python3 tests/test_deploy_smoke.py
 Confirm `/health`, `/ready`, CORS, security headers, public catalog access, and
 authenticated access with a disposable account. Record only URLs, timestamps,
 and pass/fail results in the handoff.
+
+For develop pushes that change `backend/` or `render.yaml`, the **Develop post-deploy smoke** workflow waits until the API returns the pushed `X-OdinStream-Revision` value. The workflow checks the frontend HTML, JavaScript bundle, linked install manifest, and both PNG icons. It also checks API health and readiness, a public catalog title, and whether the frontend origin can send a library save with the `Authorization` and `Content-Type` headers. Deploy the frontend containing the install assets before running the smoke check against this change.
+
+GitHub requires the post-deploy workflow to be present on the default branch for automatic runs. Render’s API service must deploy from `develop` for those paths. Backend tests and the migration workflow can finish before Render deploys because the post-deploy run is separate from the push checks. [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run) · [Render deploys](https://render.com/docs/deploys)
+
+For a manual API deploy, run **Develop post-deploy smoke** from the `develop` branch and enter its full commit SHA. The workflow requires all four `SMOKE_*` values below as GitHub Actions secrets. If any are missing, the public checks still run and the workflow reports a configuration failure.
+
+For the signed-in viewer smoke test, set `SMOKE_SUPABASE_URL`,
+`SMOKE_SUPABASE_PUBLISHABLE_KEY`, `SMOKE_TEST_EMAIL`, and `SMOKE_TEST_PASSWORD`
+in the local environment or CI secret store. Use a verified disposable account
+with profile setup complete and an empty watchlist. The smoke test opens
+Inception, creates a watchlist entry, confirms it on reload, and verifies its
+removal. If Inception is already saved, the test tries The Matrix and leaves the
+existing entry alone. Run after the development deploy succeeds:
+
+```sh
+python3 tests/test_deploy_smoke.py --base-url https://odinstream-api-test.onrender.com --viewer-only --timeout 90
+```
 
 ## Security rollout checks
 

@@ -23,7 +23,7 @@ vi.mock("../src/data/api", () => ({ api: mocks.api }));
 
 const session = { user: { id: "test-user" }, access_token: "test-token" } as Session;
 
-afterEach(() => { cleanup(); mocks.api.mockReset(); mocks.authChanged = null; });
+afterEach(() => { cleanup(); vi.useRealTimers(); mocks.api.mockReset(); mocks.authChanged = null; });
 
 it("shows a branded status while the verification session and setup status load", async () => {
   let resolveSetup!: (value: { setup_complete: boolean }) => void;
@@ -39,14 +39,22 @@ it("shows a branded status while the verification session and setup status load"
 });
 
 it("lets a failed setup check retry and resume onboarding", async () => {
-  mocks.api.mockRejectedValueOnce(new Error("Offline"))
+  vi.useFakeTimers();
+  let failSetup!: (reason: Error) => void;
+  mocks.api.mockReturnValueOnce(new Promise((_, reject) => { failSetup = reject; }))
     .mockResolvedValueOnce({ setup_complete: false });
   render(<App />);
+  act(() => vi.advanceTimersByTime(4_000));
+  expect(screen.queryByText("Waking up the server…")).toBeNull();
   act(() => mocks.authChanged!("SIGNED_IN", session));
-  await screen.findByRole("alert");
+  act(() => vi.advanceTimersByTime(3_999));
+  expect(screen.queryByText("Waking up the server…")).toBeNull();
+  act(() => vi.advanceTimersByTime(1));
+  expect(screen.getByRole("heading", { name: "Waking up the server…" })).toBeTruthy();
+  await act(async () => failSetup(new Error("Offline")));
   expect(screen.getByRole("heading", { name: "We couldn’t open your account" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  await screen.findByRole("heading", { name: "Set up your profile" });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+  expect(screen.getByRole("heading", { name: "Set up your profile" })).toBeTruthy();
   expect(mocks.api).toHaveBeenCalledTimes(2);
 });
 

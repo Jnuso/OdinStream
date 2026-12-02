@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { MediaType } from "./social";
 
-export type Page = "home" | "search" | "library" | "account" | "feed" | "profile";
+export type Page = "home" | "search" | "library" | "stats" | "account" | "feed" | "profile";
 export type ProfileSection = "reviews" | "tastes" | "settings";
 type TitleSelection = { media_type: MediaType; id: number };
 type Navigation = {
@@ -25,6 +25,7 @@ const sections: Record<string, Page> = {
   search: "search",
   discover: "home",
   library: "library",
+  stats: "stats",
   account: "account",
   profile: "profile",
   feed: "feed",

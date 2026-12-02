@@ -25,6 +25,7 @@ from app.settings import Settings, get_settings
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["social"])
 MediaType = Literal["movie", "tv"]
+SafetyAction = Literal["block", "mute"]
 HANDLE = re.compile(r"^[A-Za-z0-9_.]{3,30}$")
 POST_COLUMNS = """post.id, post.media_type, post.tmdb_id, post.title_name, post.poster_path,
     post.release_date, post.rating, post.review, post.spoiler, post.created_at, post.updated_at,
@@ -113,10 +114,12 @@ class PostgresSocialStore:
     def __init__(self, database_url: str) -> None:
         self.database_url = database_url
 
-    def _run(self, user_id: str, query: str, params: tuple, *, many: bool = False,
+    def _run(self, user_id: str, query: str, params: tuple, *, many: bool = False, hide_muted_posts: bool = False,
              conflict: tuple[int, str, str] | None = None):
         try:
             with user_connection(self.database_url, user_id, row_factory=dict_row) as conn:
+                if hide_muted_posts:
+                    conn.execute("select set_config('app.hide_muted_posts', 'true', true)")
                 cursor = conn.execute(query, params)
                 return cursor.fetchall() if many else cursor.fetchone()
         except psycopg.errors.UniqueViolation as exc:
@@ -135,7 +138,7 @@ class PostgresSocialStore:
                or (%s = 'following' and (post.user_id = %s
                  or post.user_id in (select f.followee_id from public.follows f where f.follower_id = %s and f.status = 'following')))
             order by post.created_at desc, post.id desc
-            limit %s offset %s""", (scope, scope, user_id, user_id, limit, offset), many=True)
+            limit %s offset %s""", (scope, scope, user_id, user_id, limit, offset), many=True, hide_muted_posts=True)
         return [shape_post(row) for row in rows]
 
     def posts_for_title(self, user_id: str, media_type: str, tmdb_id: int, limit: int) -> dict:
@@ -179,6 +182,19 @@ class PostgresSocialStore:
             select media_type, tmdb_id, title_name, rating from public.posts
             where user_id = %s order by updated_at desc, id desc limit %s
         """, (user_id, limit), many=True)
+
+    def report(self, user_id: str, post_id: UUID) -> None:
+        row = self._run(user_id, """
+            with visible as (
+                select id from public.posts where id = %s and user_id <> %s
+            ), reported as (
+                insert into public.post_reports (post_id, reporter_id)
+                select id, %s::uuid from visible on conflict do nothing
+            )
+            select id from visible
+        """, (post_id, user_id, user_id))
+        if row is None:
+            raise APIError(404, "post_not_found", "Post not found.")
 
     def create(self, user_id: str, media_type: str, tmdb_id: int, title: dict,
                rating: float, review: str | None, spoiler: bool = False) -> dict:
@@ -316,6 +332,27 @@ class PostgresSocialStore:
         self._run(user_id, "delete from public.follows where follower_id = %s and followee_id = %s returning follower_id",
                   (user_id, profile_id))
 
+    def safety_list(self, user_id: str) -> list[dict]:
+        return self._run(user_id, "select * from public.viewer_safety_list()", (), many=True)
+
+    def set_safety(self, user_id: str, target_id: UUID, kind: SafetyAction) -> None:
+        row = self._run(user_id, """
+            with target as (select user_id from public.profiles where user_id = %s), saved as (
+                insert into public.profile_safety (viewer_id, target_id, kind)
+                select %s::uuid, user_id, %s from target on conflict do nothing
+            )
+            select user_id from target
+            union all select target_id from public.profile_safety where viewer_id = %s and target_id = %s and kind = %s
+            limit 1
+        """, (target_id, user_id, kind, user_id, target_id, kind))
+        if row is None:
+            raise APIError(404, "profile_not_found", "Profile not found.")
+
+    def remove_safety(self, user_id: str, target_id: UUID, kind: SafetyAction) -> None:
+        self._run(user_id, """delete from public.profile_safety
+            where viewer_id = %s and target_id = %s and kind = %s returning target_id
+        """, (user_id, target_id, kind))
+
     def set_visibility(self, user_id: str, visibility: str) -> dict:
         self._run(user_id, "update public.profiles set visibility = %s where user_id = %s returning user_id",
                   (visibility, user_id))
@@ -361,6 +398,28 @@ def read_feed(scope: Literal["public", "following"] = Query(default="public"),
               store: PostgresSocialStore = Depends(social_store)) -> dict:
     rows = store.feed(user.id, scope, limit + 1, offset)
     return {"items": rows[:limit], "next_offset": offset + limit if len(rows) > limit else None}
+
+
+@router.get("/me/profile-safety")
+def read_safety(user: AuthenticatedUser = Depends(current_user),
+                store: PostgresSocialStore = Depends(social_store)) -> dict:
+    return {"items": store.safety_list(user.id)}
+
+
+@router.put("/me/profile-safety/{target_id}/{kind}", status_code=204)
+def add_safety(target_id: UUID, kind: SafetyAction, user: AuthenticatedUser = Depends(current_user),
+               store: PostgresSocialStore = Depends(social_store)) -> Response:
+    if str(target_id) == user.id:
+        raise APIError(422, "invalid_profile_safety_target", "Choose another profile.")
+    store.set_safety(user.id, target_id, kind)
+    return Response(status_code=204)
+
+
+@router.delete("/me/profile-safety/{target_id}/{kind}", status_code=204)
+def delete_safety(target_id: UUID, kind: SafetyAction, user: AuthenticatedUser = Depends(current_user),
+                  store: PostgresSocialStore = Depends(social_store)) -> Response:
+    store.remove_safety(user.id, target_id, kind)
+    return Response(status_code=204)
 
 
 @router.get("/profiles")
@@ -543,6 +602,13 @@ def update_post(post_id: UUID, body: PostInput, user: AuthenticatedUser = Depend
                 store: PostgresSocialStore = Depends(social_store)) -> dict:
     review = body.review.strip() if body.review else None
     return store.update(user.id, post_id, body.rating, review or None, spoiler=body.spoiler and bool(review))
+
+
+@router.put("/posts/{post_id}/report", status_code=204)
+def report_post(post_id: UUID, user: AuthenticatedUser = Depends(current_user),
+                store: PostgresSocialStore = Depends(social_store)) -> Response:
+    store.report(user.id, post_id)
+    return Response(status_code=204)
 
 
 @router.delete("/posts/{post_id}", status_code=204)

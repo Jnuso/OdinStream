@@ -388,23 +388,28 @@ def search_available(query: str = Query(min_length=1, max_length=200), page: int
     selected_names.update(alias for service in selected for alias in SERVICE_NAMES.get(service, ()))
     data = search(query, page, media_type)
 
-    def available(item: dict) -> bool:
+    def matching_providers(item: dict) -> tuple[bool, list[str]]:
         providers = tmdb_get(f"/{item['media_type']}/{item['id']}/watch/providers")
         region = providers.get("results", {}).get("US", {})
+        matched = False
+        names: dict[str, str] = {}
         for provider in region.get("flatrate", []):
             if not isinstance(provider, dict):
                 continue
             provider_id = provider.get("provider_id")
-            name = str(provider.get("provider_name") or "").casefold().strip()
-            if provider_id in selected_ids or name in selected_names:
-                return True
-        return False
+            name = str(provider.get("provider_name") or "").strip()
+            if provider_id in selected_ids or name.casefold() in selected_names:
+                matched = True
+                if name:
+                    names.setdefault(name.casefold(), name)
+        return matched, list(names.values())
 
     items = data["items"]
     # TMDB multi-search pages contain at most 20 results; limit concurrent lookups.
     with ThreadPoolExecutor(max_workers=5) as pool:
-        matches = list(pool.map(available, items))
-    return {**data, "items": [item for item, match in zip(items, matches) if match],
+        matches = list(pool.map(matching_providers, items))
+    return {**data, "items": [{**item, "subscription_providers": names}
+                              for item, (matched, names) in zip(items, matches) if matched],
             "availability_region": "US", "filtered_by_services": True}
 
 
@@ -523,8 +528,10 @@ def title_details(media_type: MediaType, tmdb_id: int,
                   region: str = Query(default=DEFAULT_REGION, pattern="^[A-Za-z]{2}$")) -> dict:
     data, credits_key, providers = _title_with_providers(media_type, tmdb_id)
     credits = data.get(credits_key) or {}
+    next_episode = data.get("next_episode_to_air") if media_type == "tv" else None
     return {
         **summarize(data, media_type),
+        "next_episode_air_date": next_episode.get("air_date") if isinstance(next_episode, dict) else None,
         "runtime": data.get("runtime") if media_type == "movie" else None,
         "genres": [genre.get("name") for genre in data.get("genres", []) if genre.get("name")],
         "creators": credited_people(data.get("created_by") or []) if media_type == "tv" else [],
@@ -553,6 +560,32 @@ def title_availability(media_type: MediaType, tmdb_id: int,
     """Watch options for another country. Reuses the cached title response, so switching is cheap."""
     _, _, providers = _title_with_providers(media_type, tmdb_id)
     return availability_for(providers, region.upper())
+
+
+def subscription_names(data: dict | None, provider_ids: set[int] | None = None) -> list[str] | None:
+    regions = (data or {}).get("results")
+    region = regions.get("US", {}) if isinstance(regions, dict) else None
+    offers = region.get("flatrate", []) if isinstance(region, dict) else None
+    if not isinstance(offers, list):
+        return None
+    names: dict[str, str] = {}
+    for offer in offers:
+        if not isinstance(offer, dict):
+            continue
+        if provider_ids is not None and (type(offer.get("provider_id")) is not int or offer["provider_id"] not in provider_ids):
+            continue
+        name = offer.get("provider_name")
+        if isinstance(name, str) and name.strip():
+            names.setdefault(name.strip().casefold(), name.strip())
+    return list(names.values())
+
+
+@router.get("/{media_type}/{tmdb_id}/subscriptions")
+def title_subscriptions(media_type: MediaType, tmdb_id: int) -> dict:
+    if tmdb_id <= 0:
+        raise APIError(422, "invalid_title", "Title IDs must be positive.")
+    data = tmdb_get(f"/{media_type}/{tmdb_id}/watch/providers")
+    return {"items": subscription_names(data) or []}
 
 
 @router.get("/tv/{tmdb_id}/seasons/{season_number}")

@@ -3,12 +3,14 @@ import { api } from "../data/api";
 import { createImportRequester, IMPORT_BATCH_SIZE, matchQuery } from "../data/libraryImport";
 import type { Candidate, ImportReceipt, MatchMovie, MovieMatch, SaveMovie } from "../data/libraryImport";
 import type { SkippedMovie, SourceMovie } from "../data/letterboxd";
+import type { TraktTvRow } from "../data/trakt";
 import { viewingStatusLabels } from "../data/libraryCache";
 import Modal from "./Modal";
 import "./LibraryImport.css";
 
 type ImportItem = { source: SourceMovie; query: MatchMovie | null; match?: MovieMatch; chosen?: Candidate };
-type SaveProgress = { rows: SaveMovie[]; done: number; inserted: number; existing: number; unavailable: number[] };
+type SaveProgress = { rows: SaveMovie[]; done: number; inserted: number; existing: number; unavailable: number[];
+  tvRows: TraktTvRow[]; tvDone: number; showsAdded: number; episodesAdded: number; tvUnavailable: number };
 const REVIEW_PAGE_SIZE = 20;
 
 function candidateLabel(candidate: Candidate) {
@@ -91,7 +93,11 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
   token: string; onClose: () => void; onSaved: () => void; onLibrary: () => void;
 }) {
   const [phase, setPhase] = useState<"files" | "matching" | "review" | "saving" | "done">("files");
+  const [source, setSource] = useState<"letterboxd" | "trakt">("letterboxd");
   const [files, setFiles] = useState<File[]>([]);
+  const [traktFiles, setTraktFiles] = useState<{ history?: File; watchlist?: File }>({});
+  const [otherRows, setOtherRows] = useState(0);
+  const [tvRows, setTvRows] = useState<TraktTvRow[]>([]);
   const [items, setItems] = useState<ImportItem[]>([]);
   const [progress, setProgress] = useState<SaveProgress>();
   const [error, setError] = useState("");
@@ -99,6 +105,7 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
   const [waitSeconds, setWaitSeconds] = useState(0);
   const [reviewPage, setReviewPage] = useState(0);
   const [searchIndex, setSearchIndex] = useState<number | null>(null);
+  const searchTrigger = useRef<HTMLButtonElement | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const [request] = useState(createImportRequester);
   const session = useRef({ token, onSaved });
@@ -138,10 +145,18 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
   function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void run(async signal => {
-      const { readLetterboxd } = await import("../data/letterboxd");
-      const movies = await readLetterboxd(files);
+      const imported = source === "trakt"
+        ? await (await import("../data/trakt")).readTrakt(traktFiles.history, traktFiles.watchlist)
+        : { movies: await (await import("../data/letterboxd")).readLetterboxd(files), tv: [], otherRows: 0 };
       signal.throwIfAborted();
-      const initial = movies.map(source => ({ source, query: matchQuery(source) }));
+      setOtherRows(imported.otherRows);
+      setTvRows(imported.tv);
+      const initial: ImportItem[] = imported.movies.map(source => ({
+        source, query: source.tmdbId ? null : matchQuery(source),
+        match: source.tmdbId ? { state: "matched", candidates: [{
+          tmdb_id: source.tmdbId, name: source.name, year: Number(source.year) || null,
+        }] } : undefined,
+      }));
       setItems(initial);
       setPhase("matching");
       await lookup(initial, signal);
@@ -165,6 +180,15 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
           };
           setProgress(next);
         }
+        while (next.tvDone < next.tvRows.length) {
+          const batch = next.tvRows.slice(next.tvDone, next.tvDone + IMPORT_BATCH_SIZE);
+          const receipt = await request<{ shows_added: number; episodes_added: number; unavailable: number[] }>(
+            "tv", batch, () => session.current.token, signal, setWaitSeconds);
+          signal.throwIfAborted();
+          next = { ...next, tvDone: next.tvDone + batch.length, showsAdded: next.showsAdded + receipt.shows_added,
+            episodesAdded: next.episodesAdded + receipt.episodes_added, tvUnavailable: next.tvUnavailable + receipt.unavailable.length };
+          setProgress(next);
+        }
         setPhase("done");
       } finally {
         // A disconnected request may have reached PostgreSQL even if its response was lost.
@@ -182,13 +206,16 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
     const url = URL.createObjectURL(new Blob(["\uFEFF", skippedMoviesCsv(movies)], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "odinstream-skipped-letterboxd-films.csv";
+    link.download = `odinstream-skipped-${source}-films.csv`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   const review = items.flatMap((item, index) => item.match?.state === "matched" ? [] : [{ item, index }]);
+  const unresolved = review.filter(({ item }) => !selectedMovie(item)).map(({ item }) => item);
   const rows = phase === "review" ? filmsToSave(items) : [];
+  const filmCount = `${rows.length} ${rows.length === 1 ? "film" : "films"}`;
+  const tvCount = `${tvRows.length} TV ${tvRows.length === 1 ? "row" : "rows"}`;
   const skipped = phase === "review" || phase === "done" ? skippedFilms(items, progress?.unavailable ?? []) : [];
   const reviewStart = reviewPage * REVIEW_PAGE_SIZE;
   const closeDisabled = phase === "saving" && busy;
@@ -197,23 +224,39 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
   return <Modal label="Import your library" className="library-import" onClose={onClose} closeDisabled={closeDisabled}>
     <h2>Import your library</h2>
     {phase === "files" && <form className="import-files" onSubmit={start}>
-      <p className="muted">Export your data from <a href="https://letterboxd.com/settings/data/" target="_blank" rel="noreferrer">Letterboxd settings</a>, then choose the ZIP or its watched.csv and watchlist.csv files.</p>
-      <p className="muted">Import up to 3,000 films at a time. The import includes watched films and watchlist entries.</p>
-      <label>Letterboxd export<input type="file" accept=".zip,.csv" multiple disabled={busy}
-        onChange={event => { setFiles(Array.from(event.target.files ?? [])); setError(""); }} /></label>
-      <button className="primary" disabled={busy || !files.length}>{busy ? "Reading files…" : "Find matches"}</button>
+      <p className="muted">Import up to 3,000 rows at a time.</p>
+      <label>Import source<select value={source} disabled={busy} onChange={event => {
+        setSource(event.target.value === "trakt" ? "trakt" : "letterboxd");
+        setFiles([]); setTraktFiles({}); setError("");
+      }}><option value="letterboxd">Letterboxd</option><option value="trakt">Trakt</option></select></label>
+      {source === "letterboxd" ? <>
+        <p className="muted">Export your data from <a href="https://letterboxd.com/settings/data/" target="_blank" rel="noreferrer">Letterboxd settings</a>, then choose the ZIP or its watched.csv and watchlist.csv files.</p>
+        <label>Letterboxd export<input type="file" accept=".zip,.csv" multiple disabled={busy}
+          onChange={event => { setFiles(Array.from(event.target.files ?? [])); setError(""); }} /></label>
+      </> : <>
+        <p className="muted">Choose a Trakt History or Watchlist CSV for movies, saved TV shows, and episode progress.</p>
+        <label>Trakt history CSV<input type="file" accept=".csv" disabled={busy}
+          onChange={event => { setTraktFiles({ ...traktFiles, history: event.target.files?.[0] }); setError(""); }} /></label>
+        <label>Trakt watchlist CSV<input type="file" accept=".csv" disabled={busy}
+          onChange={event => { setTraktFiles({ ...traktFiles, watchlist: event.target.files?.[0] }); setError(""); }} /></label>
+      </>}
+      <button className="primary" disabled={busy || (source === "letterboxd" ? !files.length : !traktFiles.history && !traktFiles.watchlist)}>
+        {busy ? "Reading files…" : "Find matches"}
+      </button>
     </form>}
     {phase === "matching" && <>
-      <p role="status">Checked {items.filter(item => item.match).length} of {items.filter(item => item.query).length} films against TMDB.</p>
+      <p role="status">Checked {items.filter(item => item.query && item.match).length} of {items.filter(item => item.query).length} film titles against TMDB.</p>
       {waitMessage}
       {!busy && <button className="primary" onClick={() => void run(signal => lookup(items, signal))}>Retry matching</button>}
     </>}
     {phase === "review" && <>
-      <ul className="import-counts" aria-label="Match results">
-        <li>{items.length - review.length} matched</li>
-        <li>{items.filter(item => item.match?.state === "review").length} need review</li>
-        <li>{items.filter(item => item.match?.state === "not_found").length} not found</li>
-        {items.some(item => !item.query) && <li>{items.filter(item => !item.query).length} with an invalid title or year</li>}
+      <ul className="import-counts" aria-label="Match results" aria-live="polite" aria-atomic="true">
+        <li>{items.length - unresolved.length} matched</li>
+        <li>{unresolved.filter(item => item.match?.state === "review").length} need review</li>
+        <li>{unresolved.filter(item => item.match?.state === "not_found").length} not found</li>
+        {unresolved.some(item => !item.query && !item.match) && <li>{unresolved.filter(item => !item.query && !item.match).length} with an invalid title or year</li>}
+        {tvRows.length > 0 && <li>{tvCount} ready to verify</li>}
+        {otherRows > 0 && <li>{otherRows} unsupported {otherRows === 1 ? "row" : "rows"} skipped</li>}
       </ul>
       {!!review.length && <>
         <p className="muted">Choose a match or leave the film skipped.</p>
@@ -232,8 +275,15 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
                 </select>
               </label>
               <button className="secondary" aria-expanded={searchIndex === index}
-                onClick={() => setSearchIndex(searchIndex === index ? null : index)}>Search for a movie</button>
-              {searchIndex === index && <MovieSearch name={name} onSelect={candidate => { choose(index, candidate); setSearchIndex(null); }} />}
+                onClick={event => {
+                  searchTrigger.current = event.currentTarget;
+                  setSearchIndex(searchIndex === index ? null : index);
+                }}>Search for a movie</button>
+              {searchIndex === index && <MovieSearch name={name} onSelect={candidate => {
+                choose(index, candidate);
+                setSearchIndex(null);
+                searchTrigger.current?.focus();
+              }} />}
             </li>;
           })}
         </ul>
@@ -245,19 +295,25 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
         </div>}
       </>}
       <div className="confirmation-actions">
-        {!rows.length && <button className="secondary" onClick={() => setPhase("done")}>Finish</button>}
-        {!!rows.length && <button className="primary" onClick={() => save({ rows, done: 0, inserted: 0, existing: 0, unavailable: [] })}>
-          Import {rows.length} {rows.length === 1 ? "film" : "films"}
+        {!rows.length && !tvRows.length && <button className="secondary" onClick={() => setPhase("done")}>Finish</button>}
+        {!!(rows.length || tvRows.length) && <button className="primary" onClick={() => save({ rows, done: 0, inserted: 0, existing: 0, unavailable: [],
+          tvRows, tvDone: 0, showsAdded: 0, episodesAdded: 0, tvUnavailable: 0 })}>
+          Import {rows.length ? filmCount : tvCount}{rows.length > 0 && tvRows.length > 0 && ` and ${tvCount}`}
         </button>}
       </div>
     </>}
     {phase === "saving" && progress && <>
-      <p role="status">Processed {progress.done} of {progress.rows.length} films.</p>
+      <p role="status">Processed {progress.done + progress.tvDone} of {progress.rows.length + progress.tvRows.length} rows.</p>
       {waitMessage}
       {!busy && <button className="primary" onClick={() => save(progress)}>Resume import</button>}
     </>}
     {phase === "done" && <>
-      <p role="status">{progress?.inserted ?? 0} added, {progress?.existing ?? 0} already in your library, {skipped.length} skipped.</p>
+      <div role="status">
+        {!!items.length && <p>Films added: {progress?.inserted ?? 0}. Already in your library: {progress?.existing ?? 0}. Films skipped: {skipped.length}.</p>}
+        {!!progress?.tvRows.length && <p>TV shows added: {progress.showsAdded}. Episodes marked watched: {progress.episodesAdded}. TV rows unavailable: {progress.tvUnavailable}.</p>}
+        {otherRows > 0 && <p>Unsupported rows skipped: {otherRows}.</p>}
+        {!items.length && !progress?.tvRows.length && !otherRows && <p>No titles were imported.</p>}
+      </div>
       <div className="confirmation-actions">
         {!!skipped.length && <button className="secondary" onClick={() => void download(skipped)}>Download skipped films</button>}
         <button className="primary" onClick={onLibrary}>View library</button>

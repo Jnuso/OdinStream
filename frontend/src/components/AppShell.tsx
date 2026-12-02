@@ -31,6 +31,8 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
   const [draft, setDraft] = useState(query);
   const menu = useRef<HTMLDetailsElement>(null);
   const closeMenu = () => { if (menu.current) menu.current.open = false; };
+  const avatarInitials = me ? initials(me.display_name) : null;
+  const pendingLabel = requestCount ? `, ${requestCount > 99 ? "99+" : `${requestCount}${hasMore ? "+" : ""}`} pending follow requests` : "";
 
   useEffect(() => {
     if (page === "search") setDraft(query);
@@ -70,8 +72,8 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
           menu.current.querySelector("summary")?.focus();
         }
       }}>
-        <summary aria-label={requestCount ? `Profile menu, ${requestCount}${hasMore ? "+" : ""} pending follow requests` : "Profile menu"}>
-          <span aria-hidden="true" className={`avatar ${me ? avatarColor(me.id) : "blue"}`}>{me ? initials(me.display_name) : <NavIcon name="profile" />}</span>
+        <summary aria-label={`${avatarInitials ? `${avatarInitials}, ` : ""}Profile menu${pendingLabel}`}>
+          <span aria-hidden="true" className={`avatar ${me ? avatarColor(me.id) : "blue"}`}>{avatarInitials ?? <NavIcon name="profile" />}</span>
           <RequestBadge count={requestCount} hasMore={hasMore} />
         </summary>
         <div className="avatar-menu-panel">
@@ -82,7 +84,7 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
       </details> : <button className="secondary app-sign-in" onClick={() => onNavigate("account")}>Sign in</button>}
     </header>
     <nav className="app-navigation" aria-label="Main navigation">
-      {tabs.map(tab => <button key={tab.page} aria-current={page === tab.page ? "page" : undefined}
+      {tabs.map(tab => <button key={tab.page} aria-current={page === tab.page || page === "stats" && tab.page === "library" ? "page" : undefined}
         onClick={() => onNavigate(tab.page)}>
         <NavIcon name={tab.icon} /><span>{tab.label}</span>
         {tab.page === "feed" && <UnseenShareBadge count={unseenShares} />}

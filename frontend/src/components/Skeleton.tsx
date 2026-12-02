@@ -1,4 +1,5 @@
 import "./Skeleton.css";
+import { useSlowLoading, wakingUpMessage } from "../data/useSlowLoading";
 
 type Variant = "posts" | "posters" | "rows" | "profile" | "form" | "episodes";
 
@@ -6,10 +7,15 @@ function Lines() {
   return <div className="skeleton-lines"><span className="skeleton-bone skeleton-line" /><span className="skeleton-bone skeleton-line short" /></div>;
 }
 
-export default function Skeleton({ variant = "posts", label, count }: { variant?: Variant; label: string; count?: number }) {
+export default function Skeleton({ variant = "posts", label, count, waking = false }: {
+  variant?: Variant; label: string; count?: number; waking?: boolean;
+}) {
+  const slow = useSlowLoading(waking);
+  const showWake = waking && slow;
   const amount = count ?? (variant === "posters" ? 6 : variant === "profile" || variant === "form" ? 1 : 3);
-  return <div className={`skeleton skeleton-${variant}`} role="status" aria-label={label}>
-    <span className="sr-only">{label}</span>
+  return <div className={`skeleton skeleton-${variant}`} role="status" aria-label={showWake ? wakingUpMessage : label}>
+    {showWake ? <p className="muted">{wakingUpMessage} The first visit can take a moment.</p>
+      : <span className="sr-only">{label}</span>}
     <div className="skeleton-content" aria-hidden="true">
       {Array.from({ length: amount }, (_, index) => <div className="skeleton-item" key={index}>
         {variant === "posts" && <><div className="skeleton-author"><span className="skeleton-bone skeleton-avatar" /><Lines /></div><div className="skeleton-row"><span className="skeleton-bone skeleton-poster" /><Lines /></div></>}

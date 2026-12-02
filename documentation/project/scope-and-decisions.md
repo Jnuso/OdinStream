@@ -14,6 +14,7 @@ Odin Stream is a browser-based movie and television tracking application. It hel
 - Accounts support registration, sign-in, sign-out, password reset, and email verification.
 - Title details show watch options for a country the viewer picks, defaulting to the United States and remembered in the browser. Discover's streaming filter and recommendations remain U.S.-only. When provider information is missing, show: "Availability information is not available for this country."
 - Posts require a rating and may include a review. Users edit their original post for a title rather than create another. Posts from public accounts are public; whether private accounts are supported is unresolved.
+- Ratings range from 0.5 to 5 stars in half-star increments. The composer offers these ten values and the API rejects values outside the scale.
 - Feeds are newest first for the MVP. Users cannot follow themselves.
 - The primary audience is casual viewers. The product name is Odin Stream.
 - Use the presentation's five screen areas: Discover, My Library, Feed, Profile, and Post. The selected desktop prototype and mobile sketches are linked in [design references](design/README.md); the team may refine them during development.
@@ -48,6 +49,5 @@ A local live test successfully checked TMDB search, details, episodes, availabil
 - What counts as the last watched episode when watched selections are changed out of order: the most recently marked episode or the furthest watched in series order? Define behavior when the last watched episode has no following episode.
 - How should a whole season be unmarked, and how should progress handle missing episode metadata?
 - What recommendation scoring, weighting, and fallback should apply when data or streaming-service preferences are missing? The input list above is a proposed recommendation awaiting team agreement.
-- Confirm the one-to-five star scale shown in the presentation, and any half-star or validation rules.
 - Confirm initial work ownership with the team; the presentation and proposal assign some areas differently.
 - Agree on Kanban work-in-progress limits, review cadence, and any revisions to the presentation's approximate dates.

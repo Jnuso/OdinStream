@@ -7,6 +7,132 @@ import ShowProgress from "../src/components/ShowProgress";
 afterEach(() => { clearCatalogCache(); cleanup(); vi.unstubAllGlobals(); });
 const entry = { id: "show", tmdb_id: 42, title: { seasons: [{ season_number: 1, name: "Season 1", episode_count: 3 }] } };
 
+it("retries a failed next-episode lookup without reloading saved progress", async () => {
+  let catalogReads = 0;
+  let progressReads = 0;
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    if (path.includes("/api/catalog/")) {
+      if (++catalogReads === 1) return Response.json({}, { status: 503 });
+      return Response.json({ episodes: [{ episode_number: 1, name: "Pilot" }] });
+    }
+    progressReads++;
+    return Response.json({ items: [], last_watched: null });
+  }));
+  render(<ShowProgress entry={{ ...entry, tmdb_id: 44 }} token="token" expanded={false} quickMark
+    renderRow={(next, action) => <>{next}{action}</>} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry next episode" }));
+  await screen.findByText("Next: S1 E1 · Pilot");
+  expect(screen.queryByRole("button", { name: "Retry next episode" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Mark next episode watched" })).toBeTruthy();
+  expect(progressReads).toBe(1);
+  expect(catalogReads).toBe(2);
+});
+
+it("targets the new season and hides the quick action for an unaired episode", async () => {
+  const finale = { season_number: 1, episode_number: 3 };
+  const premiere = { season_number: 2, episode_number: 1 };
+  let latest = finale;
+  const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.endsWith("/seasons/1")) return Response.json({ episodes: [{ episode_number: 3, name: "Finale" }] });
+    if (path.endsWith("/seasons/2")) return Response.json({ episodes: [
+      { episode_number: 1, name: "Premiere", air_date: "2000-01-01" },
+      { episode_number: 2, name: "Coming soon", air_date: "9999-01-01" },
+    ] });
+    if (options?.method === "PUT") {
+      latest = premiere;
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ items: latest === premiere ? [finale, premiere] : [finale], last_watched: latest });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const twoSeasons = { ...entry, title: { seasons: [
+    ...entry.title.seasons, { season_number: 2, name: "Season 2", episode_count: 2 },
+  ] } };
+  const card = { current: null as HTMLButtonElement | null };
+  render(<ShowProgress entry={twoSeasons} token="token" expanded={false} quickMark quickFallback={card}
+    renderRow={(next, action) => <><button ref={card}>Show details {next}</button>{action}</>} />);
+  await screen.findByText("Next: S2 E1 · Premiere");
+  const mark = screen.getByRole("button", { name: "Mark next episode watched" });
+  mark.focus();
+  fireEvent.click(mark);
+  await screen.findByText("Next: S2 E2 · Coming soon");
+  expect(screen.queryByRole("button", { name: "Mark next episode watched" })).toBeNull();
+  expect(document.activeElement).toBe(card.current);
+  expect(fetchMock.mock.calls.find(([, options]) => options?.method === "PUT")?.[0]).toMatch(/\/seasons\/2\/episodes\/1$/);
+});
+
+it("skips episodes already marked when the latest watch date is out of episode order", async () => {
+  const latest = { season_number: 1, episode_number: 1 };
+  const earlier = { season_number: 1, episode_number: 2 };
+  const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.includes("/api/catalog/")) return Response.json({ episodes: [1, 2, 3].map(episode_number => ({ episode_number, name: `Chapter ${episode_number}` })) });
+    if (options?.method === "PUT") return new Response(null, { status: 204 });
+    return Response.json({ items: [latest, earlier], last_watched: latest });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<ShowProgress entry={entry} token="token" expanded={false} quickMark
+    renderRow={(next, action) => <>{next}{action}</>} />);
+  await screen.findByText("Next: S1 E3 · Chapter 3");
+  fireEvent.click(screen.getByRole("button", { name: "Mark next episode watched" }));
+  await waitFor(() => expect(fetchMock.mock.calls.find(([, options]) => options?.method === "PUT")?.[0]).toMatch(/\/episodes\/3$/));
+});
+
+it("retries reading progress without repeating a successful quick mark", async () => {
+  let reads = 0;
+  let writes = 0;
+  const watched = { season_number: 1, episode_number: 1 };
+  vi.stubGlobal("fetch", vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.includes("/api/catalog/")) return Response.json({ episodes: [
+      { episode_number: 1, name: "Pilot" }, { episode_number: 2, name: "Second" },
+    ] });
+    if (options?.method === "PUT") { writes++; return new Response(null, { status: 204 }); }
+    if (++reads === 2) return Response.json({}, { status: 503 });
+    return Response.json({ items: writes ? [watched] : [], last_watched: writes ? watched : null });
+  }));
+  const card = { current: null as HTMLButtonElement | null };
+  render(<ShowProgress entry={{ ...entry, tmdb_id: 43 }} token="token" expanded={false} quickMark quickFallback={card}
+    renderRow={(next, action) => <><button ref={card}>Show details {next}</button>{action}</>} />);
+  const mark = await screen.findByRole("button", { name: "Mark next episode watched" });
+  mark.focus();
+  fireEvent.click(mark);
+  const retry = await screen.findByRole("button", { name: "Retry progress" });
+  expect(document.activeElement).toBe(card.current);
+  fireEvent.click(retry);
+  expect(await screen.findByText("Next: S1 E2 · Second")).toBeTruthy();
+  expect(writes).toBe(1);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("marks the episode from a collapsed card and advances to the next one", async () => {
+  let finishMark!: () => void;
+  const pending = new Promise<void>(resolve => { finishMark = resolve; });
+  let watched: { season_number: number; episode_number: number } | null = null;
+  const fetchMock = vi.fn(async (input: string, options?: RequestInit) => {
+    if (input.includes("/api/catalog/")) return Response.json({ episodes: [{ episode_number: 1, name: "Pilot" }, { episode_number: 2, name: "Second" }] });
+    if (options?.method === "PUT") {
+      await pending;
+      watched = { season_number: 1, episode_number: 1 };
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ items: watched ? [watched] : [], last_watched: watched });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<ShowProgress entry={entry} token="token" expanded={false} quickMark
+    renderRow={(next, action) => <>{next}{action}</>} />);
+  const button = await screen.findByRole("button", { name: "Mark next episode watched" });
+  button.focus();
+  fireEvent.click(button);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(button);
+  fireEvent.click(button);
+  expect(fetchMock.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+  await act(async () => finishMark());
+  expect(await screen.findByText("Next: S1 E2 · Second")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("Marked S1 E1 watched.");
+  expect(document.activeElement).toBe(button);
+  expect(fetchMock.mock.calls.find(([, options]) => options?.method === "PUT")?.[0]).toMatch(/\/show\/seasons\/1\/episodes\/1$/);
+});
+
 it("shows next episode collapsed and updates a checkbox without clearing or reloading the list", async () => {
   let finish!: () => void;
   const pending = new Promise<void>(resolve => { finish = resolve; });

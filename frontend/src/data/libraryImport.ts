@@ -1,5 +1,6 @@
 import { api, ApiError } from "./api";
 import type { MovieStatus, SourceMovie } from "./letterboxd";
+import type { TraktTvRow } from "./trakt";
 
 export const IMPORT_BATCH_SIZE = 25;
 export type MatchMovie = { name: string; year: number; status: MovieStatus };
@@ -27,7 +28,7 @@ function delay(ms: number, signal: AbortSignal) {
 export function createImportRequester() {
   let nextRequestAt = 0;
 
-  return async function request<T>(path: "match" | "commit", rows: MatchMovie[] | SaveMovie[], token: () => string,
+  return async function request<T>(path: "match" | "commit" | "tv", rows: MatchMovie[] | SaveMovie[] | TraktTvRow[], token: () => string,
                                    signal: AbortSignal, onWait: (seconds: number) => void): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       await delay(nextRequestAt - Date.now(), signal);

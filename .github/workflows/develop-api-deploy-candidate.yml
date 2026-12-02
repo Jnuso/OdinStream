@@ -1,0 +1,16 @@
+name: Develop API deploy candidate
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'backend/**'
+      - 'render.yaml'
+
+permissions: {}
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'This push changed the development API.'

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useSlowLoading, wakingUpMessage } from "../data/useSlowLoading";
 import "./AccountLayout.css";
 
 export default function AccountLayout({ children }: { children: ReactNode }) {
@@ -12,19 +13,24 @@ export default function AccountLayout({ children }: { children: ReactNode }) {
   );
 }
 
-export function AccountStatus({ error = false, onRetry, onSignOut }: {
+export function AccountStatus({ error = false, waking = false, onRetry, onSignOut }: {
   error?: boolean;
+  waking?: boolean;
   onRetry?: () => void;
   onSignOut?: () => void;
 }) {
+  const slow = useSlowLoading(waking);
+  const waitingForServer = waking && slow;
   return (
     <AccountLayout>
       <div className="account-status" role={error ? "alert" : "status"}>
         <span className={`account-status-indicator${error ? " is-error" : ""}`} aria-hidden="true">
           {error ? "!" : ""}
         </span>
-        <h1>{error ? "We couldn’t open your account" : "Getting your account ready"}</h1>
-        <p>{error ? "Your account details couldn’t load. Please try again." : "One moment while we check your account details."}</p>
+        <h1>{error ? "We couldn’t open your account" : waitingForServer ? wakingUpMessage : "Getting your account ready"}</h1>
+        <p>{error ? "Your account details couldn’t load. Please try again."
+          : waitingForServer ? "The first request can take longer after a period of inactivity. We’ll continue automatically."
+          : "One moment while we check your account details."}</p>
       </div>
       {error && <div className="setup-actions">
         <button className="primary" onClick={onRetry}>Try again</button>

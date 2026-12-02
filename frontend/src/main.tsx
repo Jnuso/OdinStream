@@ -2,9 +2,15 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import AppErrorBoundary from './components/AppErrorBoundary.tsx'
+import { errorTrackingEnabled, reportBrowserError, startErrorTracking } from './data/errorTracking'
 
-createRoot(document.getElementById('root')!).render(
+void startErrorTracking()
+createRoot(document.getElementById('root')!, errorTrackingEnabled ? {
+  onCaughtError: error => reportBrowserError(error, 'react'),
+  onUncaughtError: error => reportBrowserError(error, 'react'),
+} : undefined).render(
   <StrictMode>
-    <App />
+    <AppErrorBoundary><App /></AppErrorBoundary>
   </StrictMode>,
 )

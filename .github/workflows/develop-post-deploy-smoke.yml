@@ -1,0 +1,53 @@
+name: Develop post-deploy smoke
+
+on:
+  workflow_run:
+    workflows: [Develop API deploy candidate]
+    branches: [develop]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full Git SHA expected on the development API (defaults to the selected develop commit)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop') ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       !contains(github.event.workflow_run.head_commit.message, '[skip render]') &&
+       !contains(github.event.workflow_run.head_commit.message, '[render skip]') &&
+       !contains(github.event.workflow_run.head_commit.message, '[skip deploy]') &&
+       !contains(github.event.workflow_run.head_commit.message, '[deploy skip]') &&
+       !contains(github.event.workflow_run.head_commit.message, '[skip cd]') &&
+       !contains(github.event.workflow_run.head_commit.message, '[cd skip]'))
+    runs-on: ubuntu-latest
+    # Allow the 15-minute revision wait plus the public and signed-in probes at 45 seconds each.
+    timeout-minutes: 35
+    concurrency:
+      group: odinstream-development-viewer-smoke
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: Check deployment smoke logic
+        run: python3 -m unittest discover -s tests -p test_deploy_smoke_checks.py -v
+      - name: Wait for the API revision and smoke test the deployment
+        env:
+          BASE_URL: https://odinstream-api-test.onrender.com
+          EXPECTED_ORIGIN: https://odinstreamtest.onrender.com
+          DEPLOY_REVISION: ${{ inputs.revision || github.event.workflow_run.head_sha || github.sha }}
+          SMOKE_SUPABASE_URL: ${{ secrets.SMOKE_SUPABASE_URL }}
+          SMOKE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SMOKE_SUPABASE_PUBLISHABLE_KEY }}
+          SMOKE_TEST_EMAIL: ${{ secrets.SMOKE_TEST_EMAIL }}
+          SMOKE_TEST_PASSWORD: ${{ secrets.SMOKE_TEST_PASSWORD }}
+        run: python3 tests/test_deploy_smoke.py --post-deploy --require-viewer --expected-revision "$DEPLOY_REVISION" --timeout 45
