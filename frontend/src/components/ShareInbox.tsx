@@ -81,7 +81,7 @@ export default function ShareInbox(actions: ShareActions) {
     {!items && !error && <Skeleton label="Loading your inbox…" variant="rows" />}
     {items && (items.length > 0 ? <ul className="title-share-list">
       {items.map(item => <ShareCard key={item.id} item={item} {...actions} dismissFocus={inbox} onItemChanged={dismissed => updateItem(item.id, dismissed)} />)}
-    </ul> : <p className="empty" role="status">{next ? "More shares are available." : "No titles have been sent to you yet."}</p>)}
+    </ul> : <p className="empty" role="status">{next ? "More shares are available." : "Your Inbox is empty."}</p>)}
     {(next || error) && <button className="secondary" disabled={loading} onClick={() => {
       if (!controller.current) return;
       setLoading(true);
@@ -120,7 +120,7 @@ function ShareCard({ item, token, onSharesChanged, onSaved, onItemChanged, dismi
     setError("");
     try {
       await markShareSeen(token, item.id);
-      if (!mounted.current) return;
+      if (!mounted.current) { onSharesChanged(); return; }
       setSeen(true);
       changed(false);
     } catch (err) {
@@ -144,8 +144,8 @@ function ShareCard({ item, token, onSharesChanged, onSaved, onItemChanged, dismi
       await api("/api/me/saved-titles", token, { method: "POST", body: JSON.stringify({
         media_type: item.media_type, tmdb_id: item.tmdb_id, status: "watchlist",
       }) });
-      if (!mounted.current) return;
       onSaved();
+      if (!mounted.current) return;
       setSaved("Added to your watchlist.");
     } catch (err) {
       if (!mounted.current) return;
@@ -164,7 +164,7 @@ function ShareCard({ item, token, onSharesChanged, onSaved, onItemChanged, dismi
     setError("");
     try {
       await dismissShare(token, item.id);
-      if (!mounted.current) return;
+      if (!mounted.current) { onSharesChanged(); return; }
       if (document.activeElement === trigger) dismissFocus?.current?.focus();
       setDismissed(true);
       changed(true);

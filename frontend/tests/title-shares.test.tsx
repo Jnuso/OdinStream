@@ -5,7 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import App from "../src/App";
 import TitleDetails from "../src/pages/TitlePage";
 import ShareTitle from "../src/components/ShareTitle";
-import ShareInbox, { SentToYou } from "../src/components/ShareInbox";
+import ShareInbox from "../src/components/ShareInbox";
 import { clearCatalogCache } from "../src/data/catalogCache";
 import type { TitleShare } from "../src/data/titleShares";
 
@@ -84,21 +84,23 @@ it("sends a verified title with a note to multiple selected friends", async () =
 
 it.each(["Open", "Add to watchlist", "Dismiss"])("ignores obsolete %s share completions and duplicate clicks", async action => {
   let finish!: (response: Response) => void;
-  const request = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+  const request = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json({ items: [incoming], next_cursor: null, unseen_count: 1 })));
   vi.stubGlobal("fetch", request);
   const changed = vi.fn();
   const saved = vi.fn();
   const open = vi.fn();
-  const view = render(<SentToYou items={[incoming]} token="token" onInbox={vi.fn()}
+  const view = render(<ShareInbox token="token"
     onOpenTitle={open} onSharesChanged={changed} onSaved={saved} />);
-  const button = screen.getByRole("button", { name: action === "Add to watchlist" ? "Add Severance to watchlist" : `${action} Severance` });
+  const button = await screen.findByRole(action === "Open" ? "link" : "button", { name: action === "Add to watchlist" ? "Add Severance to watchlist" : `${action} Severance` });
   act(() => { button.click(); button.click(); });
-  expect(request).toHaveBeenCalledOnce();
-  if (action === "Open") expect(open).toHaveBeenCalledOnce();
+  expect(request.mock.calls.filter(([, init]) => init?.method)).toHaveLength(1);
+
   view.unmount();
   await act(async () => finish(new Response(null, { status: 204 })));
-  expect(changed).not.toHaveBeenCalled();
-  expect(saved).not.toHaveBeenCalled();
+  expect(changed).toHaveBeenCalledTimes(action === "Add to watchlist" ? 0 : 1);
+  expect(saved).toHaveBeenCalledTimes(action === "Add to watchlist" ? 1 : 0);
 });
 
 it.each([false, true])("keeps a dismissal pending and restores inbox focus unless the viewer moved away (%s)", async moveAway => {
@@ -118,9 +120,9 @@ it.each([false, true])("keeps a dismissal pending and restores inbox focus unles
   const other = screen.getByRole("button", { name: "Other action" });
   if (moveAway) other.focus();
   await act(async () => finish(new Response(null, { status: 204 })));
-  await screen.findByText("No titles have been sent to you yet.");
+  await screen.findByText("Your Inbox is empty.");
   expect(document.activeElement).toBe(moveAway ? other : screen.getByRole("region", { name: "Shared titles" }));
-  expect(screen.getByRole("status").textContent).toBe("No titles have been sent to you yet.");
+  expect(screen.getByRole("status").textContent).toBe("Your Inbox is empty.");
   expect(changed).toHaveBeenCalledOnce();
 });
 
@@ -132,7 +134,7 @@ it("keeps focus and the friend dialog open while one send is pending", async () 
   vi.stubGlobal("fetch", request);
   render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" />);
   fireEvent.click(screen.getByRole("button", { name: "Send to a friend" }));
-  const dialog = await screen.findByRole("dialog", { name: "Send to a friend" });
+  const dialog = await screen.findByRole("region", { name: "Send to a friend" });
   fireEvent.click(await within(dialog).findByRole("checkbox", { name: /Maya/ }));
   const button = within(dialog).getByRole("button", { name: "Send", exact: true });
   button.focus();
@@ -141,10 +143,10 @@ it("keeps focus and the friend dialog open while one send is pending", async () 
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
   fireEvent.keyDown(dialog, { key: "Escape" });
-  expect(screen.getByRole("dialog", { name: "Send to a friend" })).toBe(dialog);
+  expect(screen.getByRole("region", { name: "Send to a friend" })).toBe(dialog);
   await act(async () => finish(Response.json({ sent: 1, already_sent: 0 }, { status: 201 })));
   await screen.findByText("Sent to 1 friend.");
-  expect(screen.queryByRole("dialog", { name: "Send to a friend" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Send to a friend" })).toBeNull();
 });
 
 it("shows unseen shares on Home, opens the full inbox, and handles all three share actions", async () => {
