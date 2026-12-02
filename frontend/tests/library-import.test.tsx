@@ -114,6 +114,7 @@ it("imports a ZIP from the empty Library, confirms a remake, fixes a missing fil
   ] });
   expect(within(dialog).getByRole("button", { name: "Download skipped films" })).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "View library" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Watched", exact: true }));
   await screen.findByRole("link", { name: watched.name });
   expect(screen.queryByRole("dialog", { name: "Import your library" })).toBeNull();
 }, 10000);

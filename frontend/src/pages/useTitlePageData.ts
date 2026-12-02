@@ -15,6 +15,7 @@ type Title = {
 };
 export type Details = Title & {
   runtime: number | null;
+  series_status?: string;
   genres: string[];
   seasons: { season_number: number; name: string; episode_count: number }[];
   availability: { link: string | null; flatrate: string[]; rent: string[]; buy: string[] };

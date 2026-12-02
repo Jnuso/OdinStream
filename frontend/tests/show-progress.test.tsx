@@ -179,3 +179,24 @@ it("keeps next-episode details inside the expanded progress for completed shows"
   view.rerender(<ShowProgress entry={completed} token="token" expanded />);
   expect(await screen.findByText(/Next: S1 E1 · Pilot/)).toBeTruthy();
 });
+
+it.each([
+  ["Returning Series", "watching"],
+  ["Ended", "completed"],
+])("sets an appropriate status after marking the last listed episode of a %s", async (series_status, status) => {
+  const episode = { season_number: 1, episode_number: 1 };
+  let marked = false;
+  const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.includes("/api/catalog/")) return Response.json({ episodes: [{ episode_number: 1, name: "Pilot" }] });
+    if (options?.method === "PUT") marked = true;
+    if (options?.method === "PUT" || options?.method === "PATCH") return new Response(null, { status: 204 });
+    return Response.json({ items: marked ? [episode] : [], last_watched: marked ? episode : null });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<ShowProgress entry={{ ...entry, status: "watchlist", title: {
+    series_status, seasons: [{ season_number: 1, name: "Season 1", episode_count: 1 }],
+  } }} token="token" expanded={false} quickMark renderRow={(next, action) => <>{next}{action}</>} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Mark next episode watched" }));
+  await waitFor(() => expect(fetchMock.mock.calls.some(([path, options]) => path.endsWith("/saved-titles/show")
+    && options?.method === "PATCH" && options.body === JSON.stringify({ status }))).toBe(true));
+});
