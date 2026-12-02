@@ -42,7 +42,7 @@ it.each([false, true])("preserves title-save focus without stealing it after the
   expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
   expect(document.activeElement).toBe(add);
   expect(add.getAttribute("aria-disabled")).toBe("true");
-  const close = screen.getByRole("button", { name: "Close Severance details" });
+  const close = screen.getByRole("button", { name: "Back", exact: true });
   if (moveAway) close.focus();
   await act(async () => finish(Response.json({ id: "saved" }, { status: 201 })));
   const status = await screen.findByRole("combobox", { name: "Viewing status" });
@@ -50,7 +50,7 @@ it.each([false, true])("preserves title-save focus without stealing it after the
   expect(saved).toHaveBeenCalledOnce();
 });
 
-it("does not refresh a different account after an obsolete title save completes", async () => {
+it("notifies the originating cache when a title save completes after navigation", async () => {
   let finish!: (response: Response) => void;
   vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
     ? new Promise<Response>(resolve => { finish = resolve; })
@@ -61,7 +61,7 @@ it("does not refresh a different account after an obsolete title save completes"
   fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
   view.unmount();
   await act(async () => finish(Response.json({ id: "saved" }, { status: 201 })));
-  expect(saved).not.toHaveBeenCalled();
+  expect(saved).toHaveBeenCalledOnce();
 });
 
 it("rechecks the library when a save completes across token renewal", async () => {
@@ -282,7 +282,7 @@ it.each([false, true])("scopes a pending people favorite to its panel across tok
   });
   vi.stubGlobal("fetch", request);
   const changed = vi.fn();
-  const panel = (token: string) => <ActorCredits actor={{ id: 7, name: "Adam Scott" }} token={token}
+  const panel = (token: string) => <ActorCredits id={7} role="acting" token={token}
     onClose={vi.fn()} onOpenTitle={vi.fn()} onFavoriteChange={changed} />;
   const view = render(panel("old-token"));
   const favorite = await screen.findByRole("button", { name: "Favorite" });

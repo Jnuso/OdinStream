@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useAppCaches } from "../src/data/useAppCaches";
 
@@ -10,8 +10,11 @@ it("ignores late cache notifications from a different account", () => {
   const original = view.result.current;
   view.rerender({ token: "b", viewer: "b" });
   const current = view.result.current;
-  act(() => { original.refreshSocial(); original.refreshPicks(); });
+  act(() => { original.refreshSocial(); original.refreshPicks(); original.refreshLibrary(); original.refreshProgress(); original.refreshFavorites(); });
   expect(view.result.current.profile).toBe(current.profile);
+  expect(view.result.current.libraryVersion).toBe(current.libraryVersion);
+  expect(view.result.current.progressVersion).toBe(current.progressVersion);
+  expect(view.result.current.favoriteVersion).toBe(current.favoriteVersion);
   expect(view.result.current.recommendations).toBe(current.recommendations);
 });
 
@@ -22,7 +25,19 @@ it("refreshes the same account after token renewal", () => {
   const original = view.result.current;
   view.rerender({ token: "renewed-a" });
   const current = view.result.current;
-  act(() => { original.refreshSocial(); original.refreshPicks(); });
+  act(() => { original.refreshSocial(); original.refreshPicks(); original.refreshLibrary(); original.refreshProgress(); original.refreshFavorites(); });
   expect(view.result.current.profile).not.toBe(current.profile);
   expect(view.result.current.recommendations).not.toBe(current.recommendations);
+});
+
+
+it("invalidates the active library cache after a token-renewed write", () => {
+  const view = renderHook(({ token }) => useAppCaches(token, "a", "public"), {
+    initialProps: { token: "a" },
+  });
+  const original = view.result.current;
+  view.rerender({ token: "renewed-a" });
+  const invalidate = vi.spyOn(view.result.current.library, "invalidate");
+  act(() => original.refreshLibrary());
+  expect(invalidate).toHaveBeenCalledOnce();
 });

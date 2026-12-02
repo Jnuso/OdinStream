@@ -15,6 +15,8 @@ export function useAppCaches(token: string | null, viewerId: string, feed: "foll
   const [progressVersion, setProgressVersion] = useState(0);
 
   const library = useMemo(() => createLibraryCache(token), [token]);
+  const activeLibrary = useRef(library);
+  useLayoutEffect(() => { activeLibrary.current = library; }, [library]);
   const preferences = useMemo(() => token ? createPreferencesCache(token) : undefined, [token]);
   const activityKey = useMemo(() => ({ token, feed, socialVersion }), [token, feed, socialVersion]);
   const activity = useMemo(() => createPageCache(() => fetchFeed(activityKey.token!, activityKey.feed)), [activityKey]);
@@ -39,8 +41,16 @@ export function useAppCaches(token: string | null, viewerId: string, feed: "foll
     library, preferences, activity, profile, recommendations, stats, socialVersion, libraryVersion, favoriteVersion, progressVersion,
     refreshSocial, refreshPicks,
     refreshReviews: () => { stats.invalidate(); refreshSocial(); refreshPicks(); },
-    refreshProgress: () => { setProgressVersion(value => value + 1); refreshPicks(); },
-    refreshFavorites: () => setFavoriteVersion(value => value + 1),
-    refreshLibrary: () => { library.invalidate(); setLibraryVersion(value => value + 1); },
+    refreshProgress: () => {
+      if (activeViewer.current !== viewerId) return;
+      setProgressVersion(value => value + 1); refreshPicks();
+    },
+    refreshFavorites: () => {
+      if (activeViewer.current === viewerId) setFavoriteVersion(value => value + 1);
+    },
+    refreshLibrary: () => {
+      if (activeViewer.current !== viewerId) return;
+      activeLibrary.current.invalidate(); setLibraryVersion(value => value + 1);
+    },
   };
 }
