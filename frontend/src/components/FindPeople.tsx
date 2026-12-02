@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { avatarColor, fetchSuggestedProfiles, initials, setFollow, type Profile } from "../data/social";
 
 export default function FindPeople({ token, onOpenProfile, onChange }: {
@@ -9,6 +9,7 @@ export default function FindPeople({ token, onOpenProfile, onChange }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const pending = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -19,6 +20,8 @@ export default function FindPeople({ token, onOpenProfile, onChange }: {
   }, [open, token, attempt]);
 
   async function toggleFollow(profile: Profile) {
+    if (pending.current) return;
+    pending.current = true;
     setBusy(profile.id);
     setError("");
     try {
@@ -27,7 +30,7 @@ export default function FindPeople({ token, onOpenProfile, onChange }: {
       onChange();
     } catch (err) {
       setError(err instanceof Error ? err.message : "The follow could not be saved.");
-    } finally { setBusy(undefined); }
+    } finally { pending.current = false; setBusy(undefined); }
   }
 
   return <details className="find-people" onToggle={event => setOpen(event.currentTarget.open)}>
