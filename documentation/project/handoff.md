@@ -1,5 +1,15 @@
 # Odin Stream project handoff
 
+## December 2 pull request integration review
+
+[Draft PR #25](https://github.com/Jnuso/OdinStream/pull/25) targets develop. Review covered the navigation/branding promotion in PR #23, the main-to-develop adaptation in PR #24, and the subsequent `380d9ff` Library redesign. Their code is reconciled on the feature branch; no shared branch was merged or deployed.
+
+The routed title and cast pages retain the earlier pagination, privacy-save, preference-cache, spoiler, and focus fixes. Additional fixes serialize title saves before React rerenders, retain saves across token renewal, invalidate the active account's current library cache, refresh Inbox badges after navigation, and restore follow-request focus when fast responses skip the busy render. The latest Library integration preserves these guards around direct watch actions, removal/Undo, and review lookups. Its upstream progress/library notifications also address the earlier viewing-statistics refresh concern.
+
+Final combined verification passed **273 frontend tests**, **257 backend tests**, TypeScript, the production build, and lint with **13 existing warnings**. Signed-in local browser checks verified routed title save focus, watch countries, Taste service choices, and mobile width. The older 220 SQL assertions and three real Auth/API integration results below remain the latest database acceptance evidence; no schema change was added in this review.
+
+One browser follow-up remains: history scroll-restoration tests pass, but automated browser Forward navigation still returned to the top. Keep this open for full browser verification rather than treating the unit result as browser acceptance. Hosted signed-in/email/monitoring checks and teammate approval also remain open. Temporary browser users and the runtime login were removed and the isolated QA project stopped.
+
 ## December 2 browser review
 
 The branch now includes develop's `d386ec8` wordmark and favicons and is published at [codex/mvp-completion](https://github.com/Jnuso/OdinStream/tree/codex/mvp-completion). Older no-push notes below describe the preceding local session. GitHub frontend and backend push checks passed for `6336894`.
