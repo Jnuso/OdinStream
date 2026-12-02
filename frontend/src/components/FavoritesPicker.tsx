@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../data/api";
 import { favoriteKey, type Favorite } from "../data/favorites";
 
@@ -12,6 +12,9 @@ export default function FavoritesPicker({ scope = "all", selected, disabled, onA
   onRemove: (item: Favorite) => void;
 }) {
   const id = useId();
+  const queryInput = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLFieldSetElement>(null);
+  const actionFocus = useRef<{ trigger: HTMLButtonElement; key: string; remove: boolean } | null>(null);
   const [category, setCategory] = useState(scope === "people" ? "people" : "titles");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -44,12 +47,22 @@ export default function FavoritesPicker({ scope = "all", selected, disabled, onA
   const results = current?.results;
   const selectedKeys = new Set(selected.map(favoriteKey));
 
-  return <fieldset className="favorite-picker" disabled={disabled}>
+  useEffect(() => {
+    const action = actionFocus.current;
+    if (!action || disabled) return;
+    actionFocus.current = null;
+    const completed = selected.some(item => favoriteKey(item) === action.key) !== action.remove;
+    if (!completed || (document.activeElement !== action.trigger && document.activeElement !== document.body)) return;
+    if (action.remove) queryInput.current?.focus();
+    else picker.current?.querySelector<HTMLButtonElement>(`button[data-favorite-key="${action.key}"]`)?.focus();
+  }, [disabled, selected]);
+
+  return <fieldset ref={picker} className="favorite-picker" aria-disabled={disabled}>
     {scope === "all" && <legend>Favorite movies, shows, actors and directors</legend>}
     <div className={scope === "people" ? undefined : "favorite-search-fields"}>
       {scope !== "people" && <div className="setup-field">
         <label htmlFor={`${id}-category`}>Search for</label>
-        <select id={`${id}-category`} value={category} onChange={event => {
+        <select id={`${id}-category`} value={category} disabled={disabled} onChange={event => {
           setCategory(event.target.value);
           setPage(1);
         }}>
@@ -61,7 +74,7 @@ export default function FavoritesPicker({ scope = "all", selected, disabled, onA
       </div>}
       <div className="setup-field">
         <label htmlFor={`${id}-query`}>{category === "people" ? "Name" : "Title"}</label>
-        <input id={`${id}-query`} type="search" value={query} maxLength={200} onKeyDown={event => {
+        <input ref={queryInput} id={`${id}-query`} type="search" value={query} maxLength={200} disabled={disabled} onKeyDown={event => {
           if (event.key === "Enter") event.preventDefault();
         }} onChange={event => {
           setQuery(event.target.value);
@@ -72,7 +85,7 @@ export default function FavoritesPicker({ scope = "all", selected, disabled, onA
     {term && !current && <p role="status">Searching…</p>}
     {current?.error && <div>
       <p role="alert">{current.error}</p>
-      <button type="button" className="secondary" onClick={() => setAttempt(value => value + 1)}>Retry search</button>
+      <button type="button" className="secondary" disabled={disabled} onClick={() => setAttempt(value => value + 1)}>Retry search</button>
     </div>}
     {results && (results.items.length ? <>
       <ul className="favorite-results" aria-label="Search results">
@@ -84,19 +97,27 @@ export default function FavoritesPicker({ scope = "all", selected, disabled, onA
           return <li key={favoriteKey(item)}>
             {imagePath && <img src={`https://image.tmdb.org/t/p/w92${imagePath}`} alt="" loading="lazy" />}
             <span>{item.name}{context && <small>{context}</small>}</span>
-            <button type="button" className="secondary" disabled={added} aria-label={`${added ? "Added" : "Add"} ${item.name}${context ? `, ${context}` : ""}`}
-              onClick={() => onAdd(item)}>{added ? "Added" : "Add"}</button>
+            <button type="button" className="secondary" aria-disabled={disabled || added} aria-label={`${added ? "Added" : "Add"} ${item.name}${context ? `, ${context}` : ""}`}
+              onClick={event => {
+                if (disabled || added) return;
+                actionFocus.current = { trigger: event.currentTarget, key: favoriteKey(item), remove: false };
+                onAdd(item);
+              }}>{added ? "Added" : "Add"}</button>
           </li>;
         })}
       </ul>
       {results.total_pages > 1 && <div className="favorite-paging">
-        <button type="button" className="secondary" disabled={page === 1} onClick={() => setPage(value => value - 1)}>Previous results</button>
-        <button type="button" className="secondary" disabled={page >= Math.min(results.total_pages, 500)} onClick={() => setPage(value => value + 1)}>More results</button>
+        <button type="button" className="secondary" disabled={disabled || page === 1} onClick={() => setPage(value => value - 1)}>Previous results</button>
+        <button type="button" className="secondary" disabled={disabled || page >= Math.min(results.total_pages, 500)} onClick={() => setPage(value => value + 1)}>More results</button>
       </div>}
     </> : <p role="status">No matches found.</p>)}
     {selected.length > 0 && <ul className="favorite-picks" aria-label="Selected favorites">
       {selected.map(item => <li key={favoriteKey(item)}>
-        <button type="button" className="secondary" onClick={() => onRemove(item)}
+        <button type="button" className="secondary" aria-disabled={disabled} data-favorite-key={favoriteKey(item)} onClick={event => {
+          if (disabled) return;
+          actionFocus.current = { trigger: event.currentTarget, key: favoriteKey(item), remove: true };
+          onRemove(item);
+        }}
           aria-label={`Remove ${item.name}${item.media_type === "tv" ? ", TV show" : item.media_type === "movie" ? ", movie" : ""}`}>
           {item.name} <span aria-hidden="true">×</span>
         </button>

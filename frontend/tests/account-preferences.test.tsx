@@ -275,3 +275,34 @@ it.each([200, 503])("preserves preference save focus through HTTP %s", async sta
   if (status === 503) expect(screen.getByRole("alert").textContent).toContain("Try saving again.");
   else expect(screen.getByRole("status").textContent).toContain("Preferences saved.");
 });
+
+
+it.each([false, true])("keeps favorite controls usable without stealing moved focus (%s)", async moveAway => {
+  let finish!: (response: Response) => void;
+  const item = { id: 603, media_type: "movie", name: "The Matrix", release_date: "1999-03-31" };
+  const request = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method) return new Promise<Response>(resolve => { finish = resolve; });
+    return Promise.resolve(response({ items: String(input).includes("/catalog/search") ? [item] : [] }));
+  });
+  vi.stubGlobal("fetch", request);
+  render(<><AccountFavorites token="a" /><button>Leave focus here</button></>);
+  const query = await screen.findByLabelText("Title");
+  fireEvent.change(query, { target: { value: "Matrix" } });
+  const add = await screen.findByRole("button", { name: /Add The Matrix, Movie .*1999/ });
+  add.focus();
+  fireEvent.click(add);
+  fireEvent.click(add);
+  expect(document.activeElement).toBe(add);
+  expect(request.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
+  const elsewhere = screen.getByRole("button", { name: "Leave focus here" });
+  if (moveAway) elsewhere.focus();
+  await act(async () => finish(new Response(null, { status: 204 })));
+  const remove = screen.getByRole("button", { name: "Remove The Matrix, movie" });
+  expect(document.activeElement).toBe(moveAway ? elsewhere : remove);
+  remove.focus();
+  fireEvent.click(remove);
+  expect(document.activeElement).toBe(remove);
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(document.activeElement).toBe(query);
+  expect(screen.queryByRole("button", { name: "Remove The Matrix, movie" })).toBeNull();
+});
