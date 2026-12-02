@@ -277,6 +277,8 @@ export default function Profile({
           account: settings?.account,
           profile: <ProfileEditor token={token} profile={profile} onSaved={() => {
             setAttempt(value => value + 1);
+          }} onPersisted={() => {
+            ownProfile?.summary.invalidate();
             onChanged();
           }} />,
         }} />}

@@ -71,10 +71,11 @@ async function encodeProfilePicture(file: File): Promise<string> {
   }
 }
 
-export function ProfileEditor({ token, profile, onSaved }: {
+export function ProfileEditor({ token, profile, onSaved, onPersisted }: {
   token: string;
   profile: Profile;
   onSaved: () => void;
+  onPersisted?: () => void;
 }) {
   const mounted = useRef(true);
   const pending = useRef(false);
@@ -106,36 +107,37 @@ export function ProfileEditor({ token, profile, onSaved }: {
     let changed = false;
     try {
       const jpeg = pictureFile ? await encodeProfilePicture(pictureFile) : null;
-      if (!mounted.current) return;
       if (textChanged) {
         const updated = await saveProfile(token, { display_name: displayName, handle, bio });
-        if (!mounted.current) return;
-        setSaved(previous => ({ ...previous, display_name: updated.display_name, handle: updated.handle, bio: updated.bio }));
-        setDisplayName(updated.display_name);
-        setHandle(updated.handle);
-        setBio(updated.bio);
         changed = true;
+        if (mounted.current) {
+          setSaved(previous => ({ ...previous, display_name: updated.display_name, handle: updated.handle, bio: updated.bio }));
+          setDisplayName(updated.display_name);
+          setHandle(updated.handle);
+          setBio(updated.bio);
+        }
       }
       if (jpeg) {
         await api("/api/me/profile/picture", token, { method: "PUT", body: JSON.stringify({ jpeg }) });
-        if (!mounted.current) return;
-        setPictureFile(null);
-        if (pictureInput.current) pictureInput.current.value = "";
         changed = true;
+        if (mounted.current) {
+          setPictureFile(null);
+          if (pictureInput.current) pictureInput.current.value = "";
+        }
       }
       if (privacyChanged) {
         await api("/api/me/profile/visibility", token, { method: "PATCH", body: JSON.stringify({ visibility }) });
-        if (!mounted.current) return;
-        setSaved(previous => ({ ...previous, visibility }));
         changed = true;
+        if (mounted.current) setSaved(previous => ({ ...previous, visibility }));
       }
-      setMessage("Profile saved.");
+      if (mounted.current) setMessage("Profile saved.");
     } catch (err) {
       if (!mounted.current) return;
       const detail = err instanceof Error ? err.message : "Could not save your profile.";
       setError(changed ? `Some changes were saved. ${detail} Try saving again to finish.` : detail);
     } finally {
       pending.current = false;
+      if (changed) onPersisted?.();
       if (mounted.current) {
         setSaving(false);
         if (changed) onSaved();

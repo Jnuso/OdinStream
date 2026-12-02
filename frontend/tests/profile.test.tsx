@@ -416,17 +416,23 @@ it.each(["identity", "privacy"])("serializes the combined profile form while %s 
   expect(changed).not.toHaveBeenCalled();
 });
 
-it("stops the remaining profile writes when the editor closes during a save", async () => {
+it("finishes the submitted privacy change when the editor closes during a save", async () => {
   let finish!: (response: Response) => void;
-  const request = vi.fn((_url: string, _options?: RequestInit) => new Promise<Response>(resolve => { finish = resolve; }));
+  const request = vi.fn((url: string, _options?: RequestInit) => url.endsWith("/visibility")
+    ? Promise.resolve(new Response(null, { status: 204 }))
+    : new Promise<Response>(resolve => { finish = resolve; }));
   vi.stubGlobal("fetch", request);
-  const view = render(<ProfileEditor token="token" profile={profile} onSaved={changed} />);
+  const persisted = vi.fn();
+  const view = render(<ProfileEditor token="token" profile={profile} onSaved={changed} onPersisted={persisted} />);
   fireEvent.change(screen.getByLabelText("Bio"), { target: { value: "Save the identity first" } });
   fireEvent.change(screen.getByLabelText("Profile privacy"), { target: { value: "public" } });
   fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
   view.unmount();
   await act(async () => finish(Response.json({ ...profile, bio: "Save the identity first" })));
-  expect(request).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(String(request.mock.calls[1][0])).toContain("/visibility");
+  expect(new Headers(request.mock.calls[1][1]?.headers).get("Authorization")).toBe("Bearer token");
+  expect(persisted).toHaveBeenCalledOnce();
   expect(changed).not.toHaveBeenCalled();
 });
 

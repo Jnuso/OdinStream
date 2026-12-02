@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createLibraryCache } from "./libraryCache";
 import { createPageCache } from "./pageCache";
 import { createPreferencesCache } from "./preferencesCache";
@@ -6,6 +6,8 @@ import { createRecommendationCaches, fetchFeed, fetchMyProfile, fetchProfilePost
 import { fetchViewingStats } from "./viewingStats";
 
 export function useAppCaches(token: string | null, viewerId: string, feed: "following" | "public") {
+  const activeViewer = useRef(viewerId);
+  useLayoutEffect(() => { activeViewer.current = viewerId; }, [viewerId]);
   const [socialVersion, setSocialVersion] = useState(0);
   const [libraryVersion, setLibraryVersion] = useState(0);
   const [favoriteVersion, setFavoriteVersion] = useState(0);
@@ -27,7 +29,9 @@ export function useAppCaches(token: string | null, viewerId: string, feed: "foll
   const statsKey = useMemo(() => ({ token, libraryVersion, progressVersion }), [token, libraryVersion, progressVersion]);
   const stats = useMemo(() => createPageCache(() => fetchViewingStats(statsKey.token!)), [statsKey]);
 
-  const refreshSocial = () => setSocialVersion(value => value + 1);
+  const refreshSocial = () => {
+    if (activeViewer.current === viewerId) setSocialVersion(value => value + 1);
+  };
   const refreshPicks = () => setRecommendationVersion(value => value + 1);
   return {
     library, preferences, activity, profile, recommendations, stats, socialVersion, libraryVersion, favoriteVersion, progressVersion,
