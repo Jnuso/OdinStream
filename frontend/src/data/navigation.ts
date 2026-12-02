@@ -42,9 +42,15 @@ export function useRoute() {
     const previous = history.scrollRestoration;
     history.scrollRestoration = "manual";
     let cancelRestore = () => {};
+    let displayedHash = location.hash;
+    const rememberRoute = () => {
+      displayedHash = location.hash;
+    };
     function restore() {
+      saveScroll(displayedHash, document.documentElement.scrollTop);
       cancelRestore();
       const hash = location.hash;
+      displayedHash = hash;
       let top = 0;
       try { top = Number(sessionStorage.getItem(scrollKey(hash))) || 0; } catch { /* Storage is optional. */ }
       const root = document.documentElement;
@@ -69,10 +75,12 @@ export function useRoute() {
       window.addEventListener("touchstart", cancel, { passive: true });
     }
     window.addEventListener("popstate", restore);
+    window.addEventListener("hashchange", rememberRoute);
     return () => {
       cancelRestore();
       history.scrollRestoration = previous;
       window.removeEventListener("popstate", restore);
+      window.removeEventListener("hashchange", rememberRoute);
     };
   }, []);
   const canonical = routeToHash(route);
