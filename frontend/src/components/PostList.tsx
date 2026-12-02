@@ -1,19 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { removePost, type Post } from "../data/social";
 import Modal from "./Modal";
 import PostCard from "./PostCard";
 
-export default function PostList({
-  token,
-  posts,
-  viewerId,
-  empty,
-  onOpenProfile,
-  onOpenTitle,
-  onEdit,
-  onDeleted,
-  showProfileLink = true,
-}: {
+type PostListProps = {
   token: string;
   posts: Post[];
   viewerId: string | null;
@@ -23,23 +13,52 @@ export default function PostList({
   onEdit: (post: Post) => void;
   onDeleted: () => void;
   showProfileLink?: boolean;
-}) {
+};
+
+export default function PostList(props: PostListProps) {
+  return <ViewerPosts key={props.viewerId} {...props} />;
+}
+
+function ViewerPosts({
+  token,
+  posts,
+  viewerId,
+  empty,
+  onOpenProfile,
+  onOpenTitle,
+  onEdit,
+  onDeleted,
+  showProfileLink = true,
+}: PostListProps) {
   const [deleting, setDeleting] = useState<Post | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const lifecycle = useRef(0);
+
+  useEffect(() => {
+    lifecycle.current += 1;
+    return () => { lifecycle.current += 1; };
+  }, []);
 
   async function confirmDelete() {
-    if (!deleting) return;
+    if (!deleting || pending.current) return;
+    const started = lifecycle.current;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
       await removePost(token, deleting.id);
+      if (started !== lifecycle.current) return;
       setDeleting(null);
       onDeleted();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The post could not be deleted.");
+      if (started === lifecycle.current) setError(err instanceof Error ? err.message : "The post could not be deleted.");
     } finally {
-      setBusy(false);
+      if (started === lifecycle.current) {
+        pending.current = false;
+        setBusy(false);
+      }
     }
   }
 
@@ -58,12 +77,12 @@ export default function PostList({
             onOpenProfile={onOpenProfile}
             onOpenTitle={onOpenTitle}
             onEdit={onEdit}
-            onDelete={setDeleting}
+            onDelete={post => { setError(""); setDeleting(post); }}
           />
         ))}
       </div>
       {deleting && (
-        <Modal label="Delete post" onClose={() => setDeleting(null)}>
+        <Modal label="Delete post" onClose={() => setDeleting(null)} closeDisabled={busy}>
           <h2>Delete this post?</h2>
           <p className="muted">
             Your rating and review for {deleting.title_name} will be removed from your profile and the
@@ -74,7 +93,7 @@ export default function PostList({
             <button className="secondary" onClick={() => setDeleting(null)} disabled={busy}>
               Keep post
             </button>
-            <button className="primary" onClick={confirmDelete} disabled={busy}>
+            <button className="primary" onClick={confirmDelete} aria-disabled={busy}>
               {busy ? "Deleting…" : "Delete post"}
             </button>
           </div>

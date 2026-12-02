@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../data/api";
 import { editPost, formatYear, publishPost, type MediaType, type Post, type TitleSummary } from "../data/social";
 import Modal from "./Modal";
@@ -39,6 +39,13 @@ export default function PostComposer({
   const [review, setReview] = useState(post?.review ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   async function search(event: FormEvent) {
     event.preventDefault();
@@ -60,30 +67,33 @@ export default function PostComposer({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (submitting.current) return;
     if (!choice || !rating) {
       setError("Choose a title and a rating to share your post.");
       return;
     }
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
       const values = { rating, review: review.trim() || null };
       if (post) {
         await editPost(token, post.id, values);
-        onSaved("Your post has been updated.");
+        if (mounted.current) onSaved("Your post has been updated.");
       } else {
         await publishPost(token, { media_type: choice.media_type, id: choice.id }, values);
-        onSaved("Your post is live in the feed.");
+        if (mounted.current) onSaved("Your post is live in the feed.");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The post could not be saved.");
+      if (mounted.current) setError(err instanceof Error ? err.message : "The post could not be saved.");
     } finally {
-      setBusy(false);
+      submitting.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 
   return (
-    <Modal label={post ? "Edit post" : "New post"} onClose={onClose}>
+    <Modal label={post ? "Edit post" : "New post"} onClose={onClose} closeDisabled={busy}>
       <h2>{post ? "Edit post" : "New post"}</h2>
       <p className="muted">Choose a title, add a rating, and optionally write a review.</p>
       <form onSubmit={submit} className="composer">
@@ -97,9 +107,10 @@ export default function PostComposer({
                 placeholder="Movie or show title"
                 value={query}
                 maxLength={200}
+                disabled={busy}
                 onChange={(event) => setQuery(event.target.value)}
               />
-              <button type="button" className="secondary" onClick={search} disabled={searching || !query.trim()}>
+              <button type="button" className="secondary" onClick={search} disabled={busy || searching || !query.trim()}>
                 {searching ? "Searching…" : "Search"}
               </button>
             </div>
@@ -112,6 +123,7 @@ export default function PostComposer({
               {results?.map((item) => (
                 <button
                   type="button"
+                  disabled={busy}
                   key={`${item.media_type}-${item.id}`}
                   aria-pressed={choice?.id === item.id && choice?.media_type === item.media_type}
                   className={choice?.id === item.id && choice?.media_type === item.media_type ? "chosen" : ""}
@@ -149,10 +161,10 @@ export default function PostComposer({
                 {formatYear(choice.release_date) ? ` · ${formatYear(choice.release_date)}` : ""}
               </p>
             </div>
-            {!post && <button type="button" className="text-button" onClick={() => setChoosingTitle(!choosingTitle)}>{choosingTitle ? "Keep this title" : "Change"}</button>}
+            {!post && <button type="button" className="text-button" disabled={busy} onClick={() => setChoosingTitle(!choosingTitle)}>{choosingTitle ? "Keep this title" : "Change"}</button>}
           </div>
         )}
-        <fieldset className="rating-input">
+        <fieldset className="rating-input" disabled={busy}>
           <legend>
             Your rating <span>(required)</span>
           </legend>
@@ -193,6 +205,7 @@ export default function PostComposer({
           id="review"
           maxLength={2000}
           rows={4}
+          disabled={busy}
           placeholder="Write your review…"
           value={review}
           onChange={(event) => setReview(event.target.value)}
@@ -205,7 +218,7 @@ export default function PostComposer({
         )}
         <div className="composer-footer">
           <p>Your profile visibility determines who can see this post. You can edit or delete it later.</p>
-          <button type="submit" className="primary" disabled={busy}>
+          <button type="submit" className="primary" aria-disabled={busy}>
             {busy ? "Saving…" : post ? "Save changes" : "Publish post"} <span>↗</span>
           </button>
         </div>

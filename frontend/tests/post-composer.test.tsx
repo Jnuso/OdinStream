@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import PostComposer from "../src/components/PostComposer";
 
 const title = { id: 603, media_type: "movie" as const, name: "The Matrix", poster_path: null, release_date: "1999-03-31", overview: "" };
@@ -55,5 +55,41 @@ it("keeps the draft available if publishing fails", async () => {
   fireEvent.click(screen.getByRole("button", { name: /Publish post/ }));
   expect((await screen.findByRole("alert")).textContent).toContain("try again");
   expect((screen.getByLabelText(/Your review/) as HTMLTextAreaElement).value).toBe("My draft");
+  expect(saved).not.toHaveBeenCalled();
+});
+
+it("keeps the pending draft open and submits it only once", async () => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+  vi.stubGlobal("fetch", request);
+  const close = vi.fn();
+  const saved = vi.fn();
+  render(<PostComposer token="token" initialTitle={title} onClose={close} onSaved={saved} />);
+  fireEvent.click(screen.getByRole("radio", { name: "4 stars" }));
+  const publish = screen.getByRole("button", { name: /Publish post/ });
+  publish.focus();
+  const form = publish.closest("form")!;
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  fireEvent.click(screen.getByRole("button", { name: "Close New post" }));
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(close).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(publish);
+  expect(publish.getAttribute("aria-disabled")).toBe("true");
+  expect((screen.getByLabelText(/Your review/) as HTMLTextAreaElement).disabled).toBe(true);
+  await act(async () => finish(Response.json({ id: "created" }, { status: 201 })));
+  expect(saved).toHaveBeenCalledOnce();
+});
+
+it("ignores a completed publish after its composer was unmounted", async () => {
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
+  const saved = vi.fn();
+  const view = render(<PostComposer token="token" initialTitle={title} onClose={vi.fn()} onSaved={saved} />);
+  fireEvent.click(screen.getByRole("radio", { name: "4 stars" }));
+  fireEvent.click(screen.getByRole("button", { name: /Publish post/ }));
+  view.unmount();
+  await act(async () => finish(Response.json({ id: "created" }, { status: 201 })));
   expect(saved).not.toHaveBeenCalled();
 });
