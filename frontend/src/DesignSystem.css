@@ -1705,6 +1705,8 @@ html:has(dialog.title-dialog[open]) {
   .home-trending .recommendation-grid { grid-auto-columns: clamp(108px, 33vw, 140px); }
 }
 @media (max-width: 420px) {
+  .viewing-stats .page-heading { flex-direction: column; align-items: stretch; }
+  .viewing-stats .page-heading > button { align-self: flex-start; white-space: nowrap; }
   .app-search input { padding-left: var(--space-2); }
   .app-search button { width: 34px; }
   .app-topbar .avatar { width: 34px; height: 34px; }
