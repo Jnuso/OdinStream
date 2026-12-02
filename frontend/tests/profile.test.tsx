@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import Profile from "../src/components/Profile";
 import ProfileSafetySettings, { ProfileSafetyActions } from "../src/components/ProfileSafety";
+import { createPageCache } from "../src/data/pageCache";
+import { fetchProfilePosts, type Post, type Profile as ProfileData } from "../src/data/social";
 
 const profile = { id: "me", display_name: "Raif", handle: "RaifR", bio: "", post_count: 0, follower_count: 0, following_count: 0, viewer_follows: false, visibility: "private" };
 const changed = vi.fn();
@@ -13,6 +15,147 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+function review(id: string): Post {
+  return { id, media_type: "movie", tmdb_id: 1, title_name: `Movie ${id}`, poster_path: "/poster.jpg",
+    release_date: "2026-01-01", rating: 4, review: `Review ${id}`, created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z", author: profile };
+}
+
+it("loads older profile reviews, removes overlapping entries, and stops at the last page", async () => {
+  const request = vi.fn(async (url: string) => Response.json(url.includes("/posts?offset=30")
+    ? { items: [review("first"), review("older")], next_offset: null }
+    : url.endsWith("/posts") ? { items: [review("first")], next_offset: 30 } : profile));
+  vi.stubGlobal("fetch", request);
+  render(<Profile {...props} />);
+  const loadMore = await screen.findByRole("button", { name: "Load more reviews" });
+  loadMore.focus();
+  fireEvent.click(loadMore);
+  await screen.findByText("Review older");
+  expect(screen.getAllByText("Review first")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Load more reviews" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "All reviews loaded" }));
+  expect(screen.getByRole("status").textContent).toBe("All reviews loaded.");
+  fireEvent.click(screen.getByRole("button", { name: "All reviews loaded" }));
+  expect(request.mock.calls.filter(([url]) => url.includes("?offset=30"))).toHaveLength(1);
+  expect(request.mock.calls.some(([url]) => url.endsWith("/posts?offset=30"))).toBe(true);
+});
+
+it("keeps the first reviews visible after a page failure and retries the same offset", async () => {
+  let attempts = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.includes("/posts?offset=30")) {
+      attempts += 1;
+      return attempts === 1 ? Response.json({ message: "Please retry." }, { status: 503 })
+        : Response.json({ items: [review("older")], next_offset: null });
+    }
+    return Response.json(url.endsWith("/posts") ? { items: [review("first")], next_offset: 30 } : profile);
+  }));
+  render(<Profile {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Load more reviews" }));
+  await screen.findByRole("alert");
+  expect(screen.getByText("Review first")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Retry loading reviews" }));
+  await screen.findByText("Review older");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(attempts).toBe(2);
+});
+
+it("ignores an older page after navigating to another profile", async () => {
+  let finish!: (value: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.includes("?offset=30")) return new Promise<Response>(resolve => { finish = resolve; });
+    if (url.includes("/other/posts")) return Response.json({ items: [review("other")], next_offset: null });
+    return Response.json(url.endsWith("/posts") ? { items: [review("first")], next_offset: 30 }
+      : { ...profile, visibility: "public", can_view_posts: true });
+  }));
+  const view = render(<Profile {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Load more reviews" }));
+  view.rerender(<Profile {...props} profileId="other" />);
+  await screen.findByText("Review other");
+  await act(async () => finish(Response.json({ items: [review("obsolete")], next_offset: null })));
+  expect(screen.queryByText("Review obsolete")).toBeNull();
+  expect(screen.queryByText("Review first")).toBeNull();
+});
+
+it("retains pagination metadata in the owner's first-page cache", async () => {
+  const summary = createPageCache<ProfileData>(async () => ({ ...profile, visibility: "private" }));
+  const posts = createPageCache(() => fetchProfilePosts("token", "me"));
+  summary.store({ ...profile, visibility: "private" });
+  posts.store({ items: [review("cached")], next_offset: 30 });
+  const request = vi.fn(async () => Response.json({ items: [review("older")], next_offset: null }));
+  vi.stubGlobal("fetch", request);
+  render(<Profile {...props} ownProfile={{ summary, posts }} />);
+  const loadMore = await screen.findByRole("button", { name: "Load more reviews" });
+  await waitFor(() => expect(loadMore.getAttribute("aria-disabled")).toBe("false"));
+  fireEvent.click(loadMore);
+  await screen.findByText("Review older");
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(posts.peek()?.next_offset).toBe(30);
+});
+
+it("discards a pending page when the session changes", async () => {
+  let finish!: (value: Response) => void;
+  const request = vi.fn(async (url: string, options?: RequestInit) => {
+    if (new Headers(options?.headers).get("Authorization") === "Bearer replacement") {
+      return Response.json(url.endsWith("/posts") ? { items: [review("replacement")], next_offset: null }
+        : { ...profile, id: "another-viewer" });
+    }
+    if (url.includes("?offset=30")) return new Promise<Response>(resolve => { finish = resolve; });
+    return Response.json(url.endsWith("/posts") ? { items: [review("first")], next_offset: 30 } : profile);
+  });
+  vi.stubGlobal("fetch", request);
+  const view = render(<Profile {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Load more reviews" }));
+  view.rerender(<Profile {...props} token="replacement" viewerId="another-viewer" />);
+  expect(screen.queryByText("Review first")).toBeNull();
+  await screen.findByText("Review replacement");
+  await act(async () => finish(Response.json({ items: [review("obsolete")], next_offset: null })));
+  expect(screen.queryByText("Review obsolete")).toBeNull();
+});
+
+it("waits for a refreshed first page before allowing another page request", async () => {
+  let finish!: (value: Response) => void;
+  let calls = 0;
+  const request = vi.fn(async (url: string) => {
+    if (url.endsWith("/posts")) {
+      calls += 1;
+      if (calls === 2) return new Promise<Response>(resolve => { finish = resolve; });
+      return Response.json({ items: [review("first")], next_offset: 30 });
+    }
+    return Response.json(profile);
+  });
+  vi.stubGlobal("fetch", request);
+  const view = render(<Profile {...props} />);
+  await screen.findByRole("button", { name: "Load more reviews" });
+  view.rerender(<Profile {...props} reloadKey={1} />);
+  await waitFor(() => expect(calls).toBe(2));
+  const button = screen.getByRole("button", { name: "Load more reviews" });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button);
+  expect(request.mock.calls.some(([url]) => url.includes("?offset="))).toBe(false);
+  await act(async () => finish(Response.json({ items: [], next_offset: null })));
+  expect(screen.queryByText("Review first")).toBeNull();
+});
+
+it("does not apply a failed follow from the previously opened profile", async () => {
+  let finish!: (value: Response) => void;
+  const request = vi.fn(async (url: string, options?: RequestInit) => {
+    if (options?.method === "PUT") return new Promise<Response>(resolve => { finish = resolve; });
+    return Response.json(url.endsWith("/posts") ? { items: [], next_offset: null }
+      : { ...profile, id: url.endsWith("/first") ? "first" : "second", visibility: "public", can_view_posts: true });
+  });
+  vi.stubGlobal("fetch", request);
+  const view = render(<Profile {...props} profileId="first" />);
+  fireEvent.click(await screen.findByRole("button", { name: "+ Follow" }));
+  view.rerender(<Profile {...props} profileId="second" />);
+  const follow = await screen.findByRole("button", { name: "+ Follow" });
+  expect((follow as HTMLButtonElement).disabled).toBe(false);
+  await act(async () => finish(Response.json({ message: "First profile follow failed." }, { status: 503 })));
+  expect(screen.queryByText("This profile is unavailable.")).toBeNull();
+  expect(screen.getByRole("button", { name: "+ Follow" })).toBeTruthy();
+  expect(changed).not.toHaveBeenCalled();
+});
 
 it("keeps focus on block confirmation after a failed request so it can be retried", async () => {
   let finishBlock!: (response: Response) => void;
@@ -38,6 +181,22 @@ it("keeps focus on block confirmation after a failed request so it can be retrie
   await waitFor(() => expect(onBlocked).toHaveBeenCalledOnce());
 });
 
+it("does not redirect or refresh after leaving a profile with a block still pending", async () => {
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, options?: RequestInit) => options?.method === "PUT"
+    ? new Promise<Response>(resolve => { finish = resolve; }) : Response.json({ items: [] })));
+  const onBlocked = vi.fn();
+  const onChanged = vi.fn();
+  const view = render(<ProfileSafetyActions token="token" profileId="other" name="Other Viewer"
+    onChanged={onChanged} onBlocked={onBlocked} />);
+  fireEvent.click(screen.getByRole("button", { name: "Block", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Block profile", exact: true }));
+  view.unmount();
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(onBlocked).not.toHaveBeenCalled();
+  expect(onChanged).not.toHaveBeenCalled();
+});
+
 it("retains the safety list when refreshing fails and lets viewers retry", async () => {
   vi.stubGlobal("fetch", vi.fn()
     .mockResolvedValueOnce(Response.json({ items: [{ target_id: "other", kind: "block", display_name: "Other", handle: "other" }] }))
@@ -52,6 +211,22 @@ it("retains the safety list when refreshing fails and lets viewers retry", async
   fireEvent.click(retry);
   await screen.findByText("You haven’t blocked or muted anyone.");
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each(["block", "mute"] as const)("ignores a completed %s removal after settings unmount", async kind => {
+  let finish!: (response: Response) => void;
+  const changed = vi.fn();
+  const request = vi.fn((_url: string, options?: RequestInit) => options?.method === "DELETE"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json({ items: [{ target_id: "other", kind, display_name: "Other", handle: "other" }] })));
+  vi.stubGlobal("fetch", request);
+  const view = render(<ProfileSafetySettings token="token" onChanged={changed} />);
+  const remove = await screen.findByRole("button", { name: `${kind === "block" ? "Unblock" : "Unmute"} Other` });
+  act(() => { remove.click(); remove.click(); });
+  expect(request.mock.calls.filter(([, options]) => options?.method === "DELETE")).toHaveLength(1);
+  view.unmount();
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(changed).not.toHaveBeenCalled();
 });
 
 it("aborts an obsolete mute lookup when the account token changes", async () => {
@@ -174,6 +349,86 @@ it("saves privacy independently", async () => {
   const patch = fetchMock.mock.calls.find(([, options]) => options?.method === "PATCH");
   expect(patch![0]).toContain("/api/me/profile/visibility");
   expect(JSON.parse(patch![1]!.body as string)).toEqual({ visibility: "public" });
+});
+
+it.each(["Save profile", "Save privacy"])("keeps the editor open and serializes writes while %s is pending", async label => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn(async (url: string, options?: RequestInit) => options?.method === "PATCH"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Response.json(url.endsWith("/posts") ? { items: [] } : profile));
+  vi.stubGlobal("fetch", request);
+  render(<Profile {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
+  fireEvent.change(screen.getByLabelText("Bio"), { target: { value: "Keep this draft" } });
+  const submit = screen.getByRole("button", { name: label });
+  submit.focus();
+  fireEvent.submit(submit.closest("form")!);
+  fireEvent.submit(submit.closest("form")!);
+  fireEvent.click(screen.getByRole("button", { name: label === "Save profile" ? "Save privacy" : "Save profile" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close Edit profile" }));
+  expect(screen.getByRole("dialog", { name: "Edit profile" })).toBeTruthy();
+  expect(request.mock.calls.filter(([, options]) => options?.method === "PATCH")).toHaveLength(1);
+  await act(async () => finish(Response.json({ message: "Retry this save." }, { status: 503 })));
+  expect((await screen.findByRole("alert")).textContent).toContain("Retry this save");
+  expect((screen.getByLabelText("Bio") as HTMLTextAreaElement).value).toBe("Keep this draft");
+  expect(document.activeElement).toBe(submit);
+  expect(changed).not.toHaveBeenCalled();
+});
+
+it("ignores a profile edit that finishes after navigating to another profile", async () => {
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => options?.method === "PATCH"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Response.json(url.endsWith("/posts") ? { items: [] } : { ...profile, visibility: "public", can_view_posts: true })));
+  const view = render(<Profile {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  view.rerender(<Profile {...props} profileId="other" />);
+  await screen.findByRole("button", { name: "+ Follow" });
+  await act(async () => finish(Response.json(profile)));
+  expect(changed).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps an open profile draft when the same viewer receives a refreshed token", async () => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn(async (url: string, options?: RequestInit) => {
+    if (new Headers(options?.headers).get("Authorization") === "Bearer refreshed" && !options?.method) {
+      return new Promise<Response>(resolve => { finish = resolve; });
+    }
+    return Response.json(url.endsWith("/posts") ? { items: [] } : profile);
+  });
+  vi.stubGlobal("fetch", request);
+  const view = render(<Profile {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
+  fireEvent.change(screen.getByLabelText("Bio"), { target: { value: "Do not lose this draft" } });
+  view.rerender(<Profile {...props} token="refreshed" />);
+  expect((screen.getByLabelText("Bio") as HTMLTextAreaElement).value).toBe("Do not lose this draft");
+  await act(async () => finish(Response.json(profile)));
+  await act(async () => finish(Response.json({ items: [] })));
+  expect((screen.getByLabelText("Bio") as HTMLTextAreaElement).value).toBe("Do not lose this draft");
+  fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  const save = request.mock.calls.find(([, options]) => options?.method === "PATCH");
+  expect(new Headers(save?.[1]?.headers).get("Authorization")).toBe("Bearer refreshed");
+});
+
+it("hides the old viewer's private profile data immediately when switching accounts", async () => {
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+    if (new Headers(options?.headers).get("Authorization") === "Bearer second-token") {
+      return new Promise<Response>(resolve => { finish = resolve; });
+    }
+    return Response.json(url.endsWith("/posts") ? { items: [review("private")] }
+      : { ...profile, id: "other", bio: "Private follower bio", can_view_posts: true });
+  }));
+  const view = render(<Profile {...props} profileId="other" />);
+  await screen.findByText("Review private");
+  view.rerender(<Profile {...props} profileId="other" viewerId="second-viewer" token="second-token" />);
+  expect(screen.queryByText("Review private")).toBeNull();
+  expect(screen.queryByText("Private follower bio")).toBeNull();
+  await act(async () => finish(Response.json({ ...profile, id: "other", can_view_posts: false })));
+  expect(screen.getByRole("heading", { name: "This profile is private." })).toBeTruthy();
 });
 
 it("shows a private profile identity without requesting protected posts or displaying hidden details", async () => {

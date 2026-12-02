@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   avatarColor,
   fetchProfile,
@@ -7,6 +7,7 @@ import {
   saveProfile,
   setFollow,
   type Post,
+  type ProfilePostsPage,
   type Profile as ProfileData,
 } from "../data/social";
 import PostList from "./PostList";
@@ -60,19 +61,27 @@ export default function Profile({
   requestCount?: ReactNode;
   ownProfile?: {
     summary: ReturnType<typeof createPageCache<ProfileData>>;
-    posts: ReturnType<typeof createPageCache<Post[]>>;
+    posts: ReturnType<typeof createPageCache<ProfilePostsPage>>;
   };
 }) {
   const target = profileId === "me" ? viewerId : profileId;
   const isSelf = target === viewerId;
   const showReviews = !isSelf || activeSection === "reviews";
   const [profile, setProfile] = useState<ProfileData | null>(() => (isSelf && ownProfile?.summary.peek()) || null);
-  const [posts, setPosts] = useState<Post[] | null>(() => (isSelf && ownProfile?.posts.peek()) || null);
-  const [loadedFor, setLoadedFor] = useState<{ token: string; target: string } | null>(() =>
-    isSelf && ownProfile?.summary.peek() && ownProfile.posts.peek() ? { token, target } : null);
+  const [posts, setPosts] = useState<Post[] | null>(() => (isSelf && ownProfile?.posts.peek()?.items) || null);
+  const [nextOffset, setNextOffset] = useState<number | null>(() => isSelf ? ownProfile?.posts.peek()?.next_offset ?? null : null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);
+  const [pageMessage, setPageMessage] = useState("");
+  const [moreError, setMoreError] = useState("");
+  const generation = useRef(0);
+  const morePending = useRef(false);
+  const [loadedFor, setLoadedFor] = useState<{ token: string; target: string; viewerId: string } | null>(() =>
+    isSelf && ownProfile?.summary.peek() && ownProfile.posts.peek() ? { token, target, viewerId } : null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [followBusy, setFollowBusy] = useState(false);
+  const followPending = useRef(false);
   const [editingTarget, setEditingTarget] = useState<string | null>(null);
   const [connections, setConnections] = useState<{
     token: string; target: string; direction: ConnectionDirection;
@@ -81,25 +90,65 @@ export default function Profile({
 
   useEffect(() => {
     let active = true;
+    generation.current += 1;
+    morePending.current = false;
+    followPending.current = false;
+    setLoadingMore(false);
+    setFollowBusy(false);
+    setRefreshing(true);
+    setPageMessage("");
+    setMoreError("");
     setError("");
     const request = isSelf && ownProfile
-      ? Promise.all([ownProfile.summary.load(), showReviews ? ownProfile.posts.load() : Promise.resolve([])])
+      ? Promise.all([ownProfile.summary.load(), showReviews ? ownProfile.posts.load() : Promise.resolve({ items: [], next_offset: null })])
       : fetchProfile(token, target).then(async data => {
-        const items = canReadPosts(data, viewerId) ? await fetchProfilePosts(token, target) : [];
-        return [data, items] as const;
+        const page = canReadPosts(data, viewerId) ? await fetchProfilePosts(token, target) : { items: [], next_offset: null };
+        return [data, page] as const;
       });
     request
       .then(([data, items]) => {
         if (!active) return;
         setProfile(data);
-        setPosts(items);
-        setLoadedFor({ token, target });
+        setPosts(items.items);
+        setNextOffset(items.next_offset);
+        setLoadedFor({ token, target, viewerId });
+        setRefreshing(false);
       })
-      .catch((err) => active && setError(err instanceof Error ? err.message : "The profile could not be loaded."));
+      .catch((err) => {
+        if (!active) return;
+        setRefreshing(false);
+        setError(err instanceof Error ? err.message : "The profile could not be loaded.");
+      });
     return () => {
       active = false;
+      generation.current += 1;
     };
   }, [token, viewerId, target, isSelf, ownProfile, attempt, reloadKey, showReviews]);
+
+  async function loadMore() {
+    if (nextOffset === null || refreshing || morePending.current) return;
+    const started = generation.current;
+    morePending.current = true;
+    setLoadingMore(true);
+    setMoreError("");
+    try {
+      const page = await fetchProfilePosts(token, target, nextOffset);
+      if (started !== generation.current) return;
+      setPosts(previous => {
+        const known = new Set((previous ?? []).map(post => post.id));
+        return [...(previous ?? []), ...page.items.filter(post => !known.has(post.id))];
+      });
+      setNextOffset(page.next_offset);
+      setPageMessage(page.next_offset === null ? "All reviews loaded." : "More reviews loaded.");
+    } catch (err) {
+      if (started === generation.current) setMoreError(err instanceof Error ? err.message : "Could not load more reviews.");
+    } finally {
+      if (started === generation.current) {
+        morePending.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -113,17 +162,23 @@ export default function Profile({
   }, [loadedFor, profile, target, token]);
 
   async function toggleFollow() {
-    if (!profile) return;
+    if (!profile || followPending.current) return;
+    const started = generation.current;
+    followPending.current = true;
     setFollowBusy(true);
     setError("");
     try {
       await setFollow(token, profile.id, !profile.viewer_follows && !profile.viewer_requested);
+      if (started !== generation.current) return;
       setAttempt((value) => value + 1);
       onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The follow could not be saved.");
+      if (started === generation.current) setError(err instanceof Error ? err.message : "The follow could not be saved.");
     } finally {
-      setFollowBusy(false);
+      if (started === generation.current) {
+        followPending.current = false;
+        setFollowBusy(false);
+      }
     }
   }
 
@@ -138,7 +193,7 @@ export default function Profile({
       </section>
     );
   }
-  if (!profile || posts === null || loadedFor?.token !== token || loadedFor.target !== target) return <><Skeleton label="Loading profile…" variant="profile" /><Skeleton label="Loading reviews…" variant="posts" count={2} /></>;
+  if (!profile || posts === null || loadedFor?.viewerId !== viewerId || loadedFor.target !== target) return <><Skeleton label="Loading profile…" variant="profile" /><Skeleton label="Loading reviews…" variant="posts" count={2} /></>;
   const canViewPosts = canReadPosts(profile, viewerId);
   const canViewConnections = isSelf || profile.visibility === "public";
 
@@ -207,10 +262,10 @@ export default function Profile({
         />
       )}
       {isSelf && editingTarget === target && (
-        <Modal label="Edit profile" onClose={() => setEditingTarget(null)}>
         <ProfileSettings
           token={token}
           profile={profile}
+          onClose={() => setEditingTarget(null)}
           onSaved={() => {
             setEditingTarget(null);
             setAttempt((value) => value + 1);
@@ -218,7 +273,6 @@ export default function Profile({
           }}
           onOpenAccount={() => { setEditingTarget(null); onOpenAccount(); }}
         />
-        </Modal>
       )}
       {!showReviews ? (activeSection === "tastes" ? tastes : settings) : <div className="profile-reviews">
         <div className="feed-column">
@@ -245,6 +299,11 @@ export default function Profile({
               </section>
             }
           />
+          {moreError && <p className="form-error" role="alert">{moreError}</p>}
+          <span className="sr-only" role="status">{pageMessage}</span>
+          {(nextOffset !== null || pageMessage) && <button type="button" className="secondary"
+            aria-disabled={loadingMore || refreshing || nextOffset === null}
+            onClick={() => void loadMore()}>{loadingMore ? "Loading reviews…" : nextOffset === null ? "All reviews loaded" : moreError ? "Retry loading reviews" : "Load more reviews"}</button>}
           </> : <section className="empty private-profile-notice">
             <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="5" y="10" width="14" height="11" rx="3" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /><path d="M12 14v3" /></svg>
             <h2>This profile is private.</h2>
@@ -287,11 +346,13 @@ function ProfileSettings({
   profile,
   onSaved,
   onOpenAccount,
+  onClose,
 }: {
   token: string;
   profile: ProfileData;
   onSaved: () => void;
   onOpenAccount: () => void;
+  onClose: () => void;
 }) {
   const [visibility, setVisibility] = useState(profile.visibility);
   const [privacyMessage, setPrivacyMessage] = useState("");
@@ -306,53 +367,86 @@ function ProfileSettings({
   const [pictureFile, setPictureFile] = useState<File | null>(null);
   const [pictureSaving, setPictureSaving] = useState(false);
   const [pictureError, setPictureError] = useState("");
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  const busy = saving || privacySaving || pictureSaving;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   async function uploadPicture(event: FormEvent) {
     event.preventDefault();
-    if (!pictureFile || pictureSaving) return;
+    if (!pictureFile || pending.current) return;
+    pending.current = true;
     setPictureSaving(true);
     setPictureError("");
     try {
       const jpeg = await encodeProfilePicture(pictureFile);
+      if (!mounted.current) return;
       await api("/api/me/profile/picture", token, { method: "PUT", body: JSON.stringify({ jpeg }) });
-      onSaved();
+      if (mounted.current) onSaved();
     } catch (err) {
-      setPictureError(err instanceof Error ? err.message : "The picture could not be uploaded.");
+      if (mounted.current) setPictureError(err instanceof Error ? err.message : "The picture could not be uploaded.");
     } finally {
-      setPictureSaving(false);
+      pending.current = false;
+      if (mounted.current) setPictureSaving(false);
     }
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
     setSaving(true);
     setError("");
     setMessage("");
     try {
       await saveProfile(token, { display_name: displayName, handle, bio });
+      if (!mounted.current) return;
       setMessage("Profile saved.");
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The profile could not be saved.");
+      if (mounted.current) setError(err instanceof Error ? err.message : "The profile could not be saved.");
     } finally {
-      setSaving(false);
+      pending.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  }
+
+  async function savePrivacy(event: FormEvent) {
+    event.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
+    setPrivacySaving(true); setPrivacyError(""); setPrivacyMessage("");
+    try {
+      await api("/api/me/profile/visibility", token, { method: "PATCH", body: JSON.stringify({ visibility }) });
+      if (!mounted.current) return;
+      setPrivacyMessage("Privacy saved."); onSaved();
+    } catch (err) {
+      if (mounted.current) setPrivacyError(err instanceof Error ? err.message : "Could not update privacy.");
+    } finally {
+      pending.current = false;
+      if (mounted.current) setPrivacySaving(false);
     }
   }
 
   return (
+    <Modal label="Edit profile" onClose={onClose} closeDisabled={busy}>
     <section className="profile-editor">
       <h2>Edit profile</h2>
       <p className="muted profile-editor-intro">Make yourself at home. Choose how you appear to other members.</p>
       <form className="account-form" onSubmit={uploadPicture}>
         <label htmlFor="profile-picture">Profile picture</label>
         <input id="profile-picture" type="file" accept="image/jpeg,image/png,image/webp"
-          disabled={pictureSaving} onChange={(event) => {
+          disabled={busy} onChange={(event) => {
             setPictureFile(event.target.files?.[0] ?? null);
             setPictureError("");
           }} />
         <p className="muted small">JPEG, PNG, or WebP up to 10 MB. Visible to members who can open your profile.</p>
         {pictureError && <p className="form-error" role="alert">{pictureError}</p>}
-        <button className="secondary" type="submit" disabled={!pictureFile || pictureSaving}>
+        <button className="secondary" type="submit" disabled={!pictureFile} aria-disabled={busy}>
           {pictureSaving ? "Uploading…" : "Upload picture"}
         </button>
       </form>
@@ -360,6 +454,7 @@ function ProfileSettings({
         <label htmlFor="profile-name">Display name</label>
         <input
           id="profile-name"
+          disabled={busy}
           value={displayName}
           maxLength={60}
           required
@@ -368,6 +463,7 @@ function ProfileSettings({
         <label htmlFor="profile-handle">Handle</label>
         <input
           id="profile-handle"
+          disabled={busy}
           value={handle}
           maxLength={30}
           required
@@ -378,6 +474,7 @@ function ProfileSettings({
         <label htmlFor="profile-bio">Bio</label>
         <textarea
           id="profile-bio"
+          disabled={busy}
           value={bio}
           maxLength={280}
           rows={3}
@@ -390,30 +487,24 @@ function ProfileSettings({
           </p>
         )}
         {message && <p role="status">{message}</p>}
-        <button className="primary" type="submit" disabled={saving}>
+        <button className="primary" type="submit" aria-disabled={busy}>
           {saving ? "Saving…" : "Save profile"}
         </button>
-        <button className="secondary" type="button" onClick={onOpenAccount}>
+        <button className="secondary" type="button" disabled={busy} onClick={onOpenAccount}>
           Manage tastes
         </button>
       </form>
-      <form className="account-form" onSubmit={async (event) => {
-        event.preventDefault(); setPrivacySaving(true); setPrivacyError(""); setPrivacyMessage("");
-        try {
-          await api("/api/me/profile/visibility", token, { method: "PATCH", body: JSON.stringify({ visibility }) });
-          setPrivacyMessage("Privacy saved."); onSaved();
-        } catch (err) { setPrivacyError(err instanceof Error ? err.message : "Could not update privacy."); }
-        finally { setPrivacySaving(false); }
-      }}>
+      <form className="account-form" onSubmit={savePrivacy}>
         <label htmlFor="profile-visibility">Profile privacy</label>
-        <select id="profile-visibility" value={visibility} onChange={event => setVisibility(event.target.value as "public" | "private")}>
+        <select id="profile-visibility" value={visibility} disabled={busy} onChange={event => setVisibility(event.target.value as "public" | "private")}>
           <option value="private">Private</option><option value="public">Public</option>
         </select>
         <p className="muted small">Making your profile public automatically approves pending follow requests.</p>
         {privacyError && <p className="form-error" role="alert">{privacyError}</p>}
         {privacyMessage && <p role="status">{privacyMessage}</p>}
-        <button type="submit" className="secondary" disabled={privacySaving}>Save privacy</button>
+        <button type="submit" className="secondary" aria-disabled={busy}>Save privacy</button>
       </form>
     </section>
+    </Modal>
   );
 }
