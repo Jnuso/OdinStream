@@ -1,9 +1,12 @@
+import TitleTile from "./TitleTile";
+import type { SearchFilter } from "../data/routes";
+import { ServicesFilterToggle, useServicesFilter } from "./ServicesFilter";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../data/api";
-import { formatYear, type MediaType } from "../data/social";
-import type { Actor, CreditRole } from "./ActorCredits";
+import { type MediaType } from "../data/social";
+import type { CastCrewMember } from "../pages/CastCrewPage";
+import RouteLink from "./RouteLink";
 import Poster from "./Poster";
-import ProviderBadge from "./ProviderBadge";
 import Skeleton from "./Skeleton";
 
 type Title = {
@@ -15,21 +18,25 @@ type Title = {
   poster_path: string | null;
   subscription_providers?: string[];
 };
-type Person = Actor & { known_for_department?: string };
+type Person = CastCrewMember & { known_for_department?: string };
 type SearchType = MediaType | "person" | null;
 type SearchPage = { items: (Title | Person)[]; page: number; total_pages: number };
 type PartialSearch = { missing: "titles" | "people"; available: SearchPage };
 
-export default function CatalogSearch({ token, active = true, externalQuery, onClearQuery, onOpenTitle, onOpenPerson }: {
+export default function CatalogSearch({ token, active = true, externalQuery, externalPage = 1, externalFilter = null, onViewChange, onClearQuery }: {
   token: string | null;
   active?: boolean;
   externalQuery?: string;
+  externalPage?: number;
+  externalFilter?: SearchFilter | null;
+  onViewChange?: (page: number, filter: SearchFilter | null) => void;
   onClearQuery?: () => void;
-  onOpenTitle: (type: MediaType, id: number) => void;
-  onOpenPerson: (person: Actor, role: CreditRole) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [serviceFilter, setServiceFilter] = useState(false);
+  const [localFilter, setLocalFilter] = useState(false);
+  const services = useServicesFilter();
+  const serviceFilter = Boolean(token) && (services?.enabled ?? localFilter);
+  const ready = !token || services?.ready !== false;
   const [mediaFilter, setMediaFilter] = useState<MediaType | "person" | null>(null);
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [resultPage, setResultPage] = useState(1);
@@ -113,10 +120,10 @@ export default function CatalogSearch({ token, active = true, externalQuery, onC
   }
 
   function toggleServiceFilter() {
-    if (!token && !serviceFilter) { setError("Sign in and add streaming services in Profile to use this filter."); return; }
+    if (!token && !serviceFilter) { setError("Sign in and add streaming services in Settings > Taste to use this filter."); return; }
     const next = !serviceFilter;
-    setServiceFilter(next); setError("");
-    if (submittedQuery) void loadSearch(submittedQuery, 1, next, mediaFilter);
+    (services?.setEnabled ?? setLocalFilter)(next); setError("");
+    if (submittedQuery && !external) void loadSearch(submittedQuery, 1, next, mediaFilter);
   }
 
   useEffect(() => {
@@ -127,7 +134,7 @@ export default function CatalogSearch({ token, active = true, externalQuery, onC
     searchRequest.current += 1;
     setLoading(false);
     if (serviceFilter) {
-      setServiceFilter(false);
+      setLocalFilter(false);
       setItems(null);
       setSubmittedQuery("");
       setError("");
@@ -135,23 +142,28 @@ export default function CatalogSearch({ token, active = true, externalQuery, onC
   }, [token, serviceFilter]);
 
   useEffect(() => {
-    if (!active || externalQuery === undefined) return;
+    if (!active || externalQuery === undefined || !ready) return;
     setSubmittedQuery("");
     setItems(null);
-    setMediaFilter(null);
-    setServiceFilter(false);
+    setMediaFilter(externalFilter);
     setError("");
     setPartial(null);
-    if (externalQuery) void loadSearch(externalQuery, 1, false, null);
+    if (externalQuery) void loadSearch(externalQuery, externalPage, serviceFilter, externalFilter);
     else setLoading(false);
     return () => { searchController.current?.abort(); searchRequest.current += 1; };
-  }, [active, externalQuery, loadSearch]);
+  }, [active, externalQuery, externalPage, externalFilter, loadSearch, ready, serviceFilter]);
+
+  function changeView(page: number, filter: SearchType) {
+    if (onViewChange && submittedQuery) onViewChange(page, filter);
+    else if (submittedQuery) void loadSearch(submittedQuery, page, serviceFilter, filter);
+    else setMediaFilter(filter);
+  }
 
   return (
-    <section className="discover-page">
-      <div className="discover-header">
+    <section className="catalog-page">
+      <div className="catalog-header">
         <div className="page-heading"><h1>Search</h1></div>
-        {!external && <form className="discover-search" onSubmit={search}>
+        {!external && <form className="catalog-search" onSubmit={search}>
           <label htmlFor="catalog-query">Search catalog</label>
           <div>
             <input
@@ -160,7 +172,7 @@ export default function CatalogSearch({ token, active = true, externalQuery, onC
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search movies, shows, or people"
+              placeholder="Search titles, cast & crew"
               maxLength={200}
             />
             <button className="primary" disabled={loading || !query.trim()} type="submit">
@@ -169,17 +181,16 @@ export default function CatalogSearch({ token, active = true, externalQuery, onC
           </div>
         </form>}
       </div>
-      {mediaFilter !== "person" && token && (!external || submittedQuery) && <div className="discover-services">
-        <button type="button" className="secondary" aria-pressed={serviceFilter} disabled={loading} onClick={toggleServiceFilter}>
-          Filter by my streaming services: {serviceFilter ? "On" : "Off"}
-        </button>
+      {mediaFilter !== "person" && token && (!external || submittedQuery) && <div className="catalog-services">
+        <ServicesFilterToggle enabled={serviceFilter} disabled={loading} onChange={toggleServiceFilter} />
       </div>}
       {error && <div role="alert"><p className="form-error">{error}</p>
+        {token && serviceFilter && <RouteLink to={{ name: "profile", id: "me", section: "settings", settingsSection: "taste" }}>Edit taste</RouteLink>}
         {submittedQuery && <button className="text-button" onClick={() => void loadSearch(submittedQuery, failedPage, serviceFilter, mediaFilter)}>Try again</button>}
       </div>}
       {partial && <div>
         <p role="status" className="muted">{partial.missing === "titles"
-          ? "Title results are temporarily unavailable." : "People results are temporarily unavailable."}</p>
+          ? "Title results are temporarily unavailable." : "Cast & crew results are temporarily unavailable."}</p>
         <button type="button" className="text-button"
           onClick={() => void loadSearch(submittedQuery, resultPage, serviceFilter, mediaFilter, partial)}>Retry search results</button>
       </div>}
@@ -187,9 +198,9 @@ export default function CatalogSearch({ token, active = true, externalQuery, onC
       {(!external || submittedQuery || error) && <div className="section-heading search-results-heading">
         {submittedQuery && <h2>Results for “{submittedQuery}”</h2>}
         <div className="search-filters" aria-label="Search categories">
-          {([[null, external ? "All results" : "All titles"], ["movie", "Movies"], ["tv", "Shows"], ["person", "People"]] as const).map(([type, label]) => (
+          {([[null, "All"], ["movie", "Movies"], ["tv", "Shows"], ["person", "Cast & crew"]] as const).map(([type, label]) => (
             <button key={label} className="secondary" aria-pressed={mediaFilter === type} disabled={loading}
-              onClick={() => submittedQuery ? void loadSearch(submittedQuery, 1, serviceFilter, type) : setMediaFilter(type)}>{label}</button>
+              onClick={() => changeView(1, type)}>{label}</button>
           ))}
           {submittedQuery && <button className="text-button" onClick={clearSearch}>Clear search</button>}
         </div>
@@ -199,34 +210,20 @@ export default function CatalogSearch({ token, active = true, externalQuery, onC
           ? "No matching titles on this page. Try another results page or turn off the filter."
           : "No results found. Try another search."}</p>
       )}
-      <div className="discover-results" aria-busy={loading}>
+      <div className="catalog-results" aria-busy={loading}>
         {items?.map((item) => "media_type" in item ? (
-          <button
-            key={`${item.media_type}-${item.id}`}
-            className="discover-result"
-            onClick={() => onOpenTitle(item.media_type, item.id)}
-          >
-            <Poster name={item.name} posterPath={item.poster_path} size="w185" />
-            <span>
-              <strong>{item.name}</strong>
-              <small>
-                {item.media_type === "tv" ? "TV show" : "Movie"}
-                {formatYear(item.release_date) ? ` · ${formatYear(item.release_date)}` : ""}
-              </small>
-              <ProviderBadge mediaType={item.media_type} id={item.id} providers={item.subscription_providers} inline />
-            </span>
-          </button>
+          <TitleTile key={`${item.media_type}-${item.id}`} title={item} providers={item.subscription_providers} inlineProvider />
         ) : (
-          <button key={`person-${item.id}`} className="discover-result" onClick={() => onOpenPerson(item, item.known_for_department === "Directing" ? "director" : "acting")}>
+          <RouteLink key={`person-${item.id}`} className="catalog-result" to={{ name: "cast-crew", id: item.id, role: item.known_for_department === "Directing" ? "director" : "acting" }}>
             <Poster name={item.name} posterPath={item.profile_path ?? null} size="w185" />
             <span><strong>{item.name}</strong><small>{item.known_for_department || "Person"}</small></span>
-          </button>
+          </RouteLink>
         ))}
       </div>
       {items && totalPages > 1 && <div className="pagination" aria-label="Search result pages">
-        <button className="secondary" disabled={loading || resultPage <= 1} onClick={() => void loadSearch(submittedQuery, resultPage - 1, serviceFilter, mediaFilter)}>Previous page</button>
+        <button className="secondary" disabled={loading || resultPage <= 1} onClick={() => changeView(resultPage - 1, mediaFilter)}>Previous page</button>
         <span> Page {resultPage} of {totalPages} </span>
-        <button className="secondary" disabled={loading || resultPage >= Math.min(totalPages, 500)} onClick={() => void loadSearch(submittedQuery, resultPage + 1, serviceFilter, mediaFilter)}>Next page</button>
+        <button className="secondary" disabled={loading || resultPage >= Math.min(totalPages, 500)} onClick={() => changeView(resultPage + 1, mediaFilter)}>Next page</button>
         {serviceFilter && mediaFilter !== "person" && <p className="muted small">Page numbers refer to all search results before filtering.</p>}
       </div>}
     </section>

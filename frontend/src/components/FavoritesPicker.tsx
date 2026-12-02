@@ -58,7 +58,7 @@ export default function FavoritesPicker({ scope = "all", selected, disabled, onA
   }, [disabled, selected]);
 
   return <fieldset ref={picker} className="favorite-picker" aria-disabled={disabled}>
-    {scope === "all" && <legend>Favorite movies, shows, actors and directors</legend>}
+    <legend>{scope === "titles" ? "Favorite titles" : scope === "people" ? "Favorite cast & crew" : "Favorite movies, shows, cast & crew"}</legend>
     <div className={scope === "people" ? undefined : "favorite-search-fields"}>
       {scope !== "people" && <div className="setup-field">
         <label htmlFor={`${id}-category`}>Search for</label>
@@ -69,7 +69,7 @@ export default function FavoritesPicker({ scope = "all", selected, disabled, onA
           <option value="titles">Movies and TV shows</option>
           <option value="movie">Movies</option>
           <option value="tv">TV shows</option>
-          {scope === "all" && <option value="people">Actors and directors</option>}
+          {scope === "all" && <option value="people">Cast &amp; crew</option>}
         </select>
       </div>}
       <div className="setup-field">

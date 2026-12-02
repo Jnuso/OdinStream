@@ -107,11 +107,11 @@ it("requires confirmation before removing a saved title", async () => {
 
 it("opens the selected title using its media type and TMDB id", async () => {
   fixture();
-  const open = vi.fn();
-  render(<Library token="token" onOpenTitle={open} />);
+  render(<Library token="token" />);
   selectView("Watchlist");
-  fireEvent.click(await screen.findByRole("button", { name: "Dune", exact: true }));
-  expect(open).toHaveBeenCalledWith("movie", 1);
+  fireEvent.click(await screen.findByRole("link", { name: "Dune", exact: true }));
+  expect(window.location.hash).toBe("#/title/movie/1");
+  window.history.replaceState(null, "", "/");
 });
 
 it("keeps the original status on failure and moves the title on success", async () => {

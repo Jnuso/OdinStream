@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import PostList from "../src/components/PostList";
+import PostList from "../src/components/ReviewList";
 import type { Post } from "../src/data/social";
 
 const post: Post = { id: "post", media_type: "movie", tmdb_id: 603, title_name: "The Matrix",

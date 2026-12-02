@@ -23,3 +23,7 @@ Do not add sequential commit numbers. If a change is associated with a GitHub is
 - The `Database migrations` GitHub Actions workflow tests pull requests using an isolated local database. After changes to Supabase files are reviewed and merged to `main`, it tests again and deploys pending migrations to the development project. Manual runs deploy only from `main`. No workflow has been configured for production.
 - The `supabase-development` GitHub environment needs the session pooler URL secret documented in `supabase/README.md`. Confirm the target and that Supabase's own GitHub automatic deployment is disabled for that same database; do not deploy using two mechanisms. Do not print, commit, or request credentials in chat. Ask a project administrator to enter secrets directly in GitHub.
 - Pull requests to `main` require a teammate's approval. Preserve uncommitted work and coordinate changes to shared branches. When implemented, the backend must verify Supabase Auth tokens and TMDB titles before account-owned writes; the migration does not implement those checks. Direct browser roles cannot access `saved_titles`, and privileged database roles can bypass RLS. Design and test a least-privilege backend role and server-side ownership checks before enabling application data access.
+
+## User-facing copy
+
+- Use the terms in [UI vocabulary](documentation/project/ui/vocabulary.md).

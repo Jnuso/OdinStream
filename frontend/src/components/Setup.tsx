@@ -10,10 +10,10 @@ type Visibility = "public" | "private" | "";
 
 const setupSteps = [
   { title: "Set up your profile", description: "Choose your username and who can see your profile." },
-  { title: "Your streaming services", description: "Select the services you use to filter Discover by US streaming availability." },
-  { title: "Your favorite genres", description: "Pick the genres you want to see more of in your recommendations." },
+  { title: "Your streaming services", description: "Select the services you use to filter Picks by US streaming availability." },
+  { title: "Your favorite genres", description: "Pick the genres you want to see more of in Picks." },
   { title: "Your favorite movies and shows", description: "Try adding three favorites to start. You can keep adding more." },
-  { title: "Your favorite actors and directors", description: "Pick people whose work you want to see more of. Try starting with three." },
+  { title: "Your favorite cast & crew", description: "Choose cast and crew whose work you want to see more of. Try starting with three." },
 ];
 
 export default function Setup({ token, onComplete, onSignOut }: {
@@ -126,11 +126,11 @@ export default function Setup({ token, onComplete, onSignOut }: {
         <div className="setup-privacy-options">
           <label className="setup-privacy-option">
             <input type="radio" name="visibility" value="public" required checked={visibility === "public"} onChange={() => setVisibility("public")} />
-            <span><strong>Public</strong><small>Signed-in users can see your posts and follow you.</small></span>
+            <span><strong>Public</strong><small>Signed-in users can see your reviews and follow you.</small></span>
           </label>
           <label className="setup-privacy-option">
             <input type="radio" name="visibility" value="private" required checked={visibility === "private"} onChange={() => setVisibility("private")} />
-            <span><strong>Private</strong><small>Approve follow requests before people can see your posts.</small></span>
+            <span><strong>Private</strong><small>Approve follow requests before people can see your reviews.</small></span>
           </label>
         </div>
       </fieldset>

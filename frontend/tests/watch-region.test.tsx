@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import TitleDetails from "../src/components/TitleDetails";
+import TitleDetails from "../src/pages/TitlePage";
 import { clearCatalogCache } from "../src/data/catalogCache";
 
 const us = { region: "US", link: "https://www.themoviedb.org/movie/603/watch?locale=US", flatrate: ["Netflix"], rent: [], buy: [],

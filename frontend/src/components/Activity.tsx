@@ -1,16 +1,17 @@
+import Tabs from "./Tabs";
+import { UnseenShareBadge } from "./ShareInbox";
 import { useEffect, useRef, useState } from "react";
-import { fetchFeed, type Post } from "../data/social";
-import PostList from "./PostList";
+import { fetchFeed, type Review } from "../data/social";
+import ReviewList from "./ReviewList";
 import Skeleton from "./Skeleton";
 import type { createPageCache } from "../data/pageCache";
 
-export default function Feed({
+export default function Activity({
   token,
   viewerId,
   scope,
   onScope,
-  onOpenProfile,
-  onOpenTitle,
+
   onEdit,
   onPostDeleted,
   people,
@@ -22,16 +23,14 @@ export default function Feed({
   viewerId: string;
   scope: "public" | "following";
   onScope: (scope: "public" | "following") => void;
-  onOpenProfile: (id: string) => void;
-  onOpenTitle: (mediaType: Post["media_type"], tmdbId: number) => void;
-  onEdit: (post: Post) => void;
+  onEdit: (post: Review) => void;
   onPostDeleted?: () => void;
   people?: React.ReactNode;
   reloadKey: number;
   cache?: ReturnType<typeof createPageCache<Awaited<ReturnType<typeof fetchFeed>>>>;
-  inbox?: { active: boolean; onOpen: () => void; content: React.ReactNode };
+  inbox?: { active: boolean; count?: number; onOpen: () => void; content: React.ReactNode };
 }) {
-  const [loaded, setLoaded] = useState<{ token: string; viewerId: string; scope: "public" | "following"; requestKey: string; items: Post[]; next_offset: number | null } | null>(() => {
+  const [loaded, setLoaded] = useState<{ token: string; viewerId: string; scope: "public" | "following"; requestKey: string; items: Review[]; next_offset: number | null } | null>(() => {
     const page = cache?.peek();
     return page ? { ...page, token, viewerId, scope, requestKey: "" } : null;
   });
@@ -61,7 +60,7 @@ export default function Feed({
     setError("");
     (cache?.load() ?? fetchFeed(token, scope))
       .then((page) => { if (active) setLoaded({ ...page, token, viewerId, scope, requestKey }); })
-      .catch((err) => active && setError(err instanceof Error ? err.message : "The feed could not be loaded."));
+      .catch((err) => active && setError(err instanceof Error ? err.message : "Activity could not be loaded."));
     return () => {
       active = false;
       generation.current += 1;
@@ -94,43 +93,36 @@ export default function Feed({
 
   return (
     <>
-      <div className="feed-tabs" role="group" aria-label="Activity views">
-        <button
-          aria-pressed={!inboxOpen && displayedScope === "following"}
-          className={!inboxOpen && displayedScope === "following" ? "active" : ""}
-          onClick={() => onScope("following")}
-        >
-          Following
-        </button>
-        <button
-          aria-pressed={!inboxOpen && displayedScope === "public"}
-          className={!inboxOpen && displayedScope === "public" ? "active" : ""}
-          onClick={() => onScope("public")}
-        >
-          Everyone
-        </button>
-        {inbox && <button aria-pressed={inboxOpen} className={inboxOpen ? "active" : ""} onClick={inbox.onOpen}>Inbox</button>}
-      </div>
+      <Tabs<"following" | "public" | "inbox"> className="feed-tabs" label="Activity views"
+        active={inboxOpen ? "inbox" : displayedScope}
+        onChange={id => id === "inbox" ? inbox?.onOpen() : onScope(id)}
+        options={[
+          { id: "following", label: "Following" },
+          { id: "public", label: "Everyone" },
+          ...(inbox ? [{ id: "inbox" as const, label: <>Inbox <UnseenShareBadge count={inbox.count ?? 0} /></> }] : []),
+        ]} />
       {inboxOpen ? inbox?.content : <>
-      {people}
-      <div aria-busy={pending && !error} aria-label="Feed posts">
+      {people && <details className="find-people-panel" open={displayedScope === "following" && posts?.length === 0}>
+        <summary>Find people to follow</summary>
+        {people}
+      </details>}
+      <div aria-busy={pending && !error} aria-label="Activity reviews">
       {error ? (
         <section className="empty">
-          <h2>The feed is unavailable.</h2>
+          <h2>Activity is unavailable.</h2>
           <p>{error}</p>
           <button className="primary" onClick={() => setAttempt((value) => value + 1)}>
             Try again
           </button>
         </section>
       ) : posts === null ? (
-        <Skeleton label="Loading the feed…" variant="posts" />
+        <Skeleton label="Loading activity…" variant="posts" />
       ) : (
-        <PostList
+        <ReviewList
           token={token}
           posts={posts}
           viewerId={viewerId}
-          onOpenProfile={onOpenProfile}
-          onOpenTitle={onOpenTitle}
+
           onEdit={onEdit}
           onDeleted={() => {
             cache?.invalidate();
@@ -139,8 +131,8 @@ export default function Feed({
           }}
           empty={
             <section className="empty">
-              <h2>{displayedScope === "following" ? "Nothing from people you follow yet." : "No ratings yet."}</h2>
-              <p>Follow people or rate a title to get started.</p>
+              <h2>{displayedScope === "following" ? "Nothing from people you follow yet." : "No reviews yet."}</h2>
+              <p>Follow people or write a review to get started.</p>
             </section>
           }
         />

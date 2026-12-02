@@ -71,8 +71,8 @@ it("opens with preloaded preferences and caches the server-confirmed save", asyn
   expect((screen.getByRole("checkbox", { name: "Drama" }) as HTMLInputElement).checked).toBe(true);
   expect(preferencesFetch).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("checkbox", { name: "Comedy" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
-  await screen.findByText("Preferences saved.");
+  fireEvent.click(screen.getByRole("button", { name: "Save taste" }));
+  await screen.findByText("Taste saved.");
   view.unmount();
   render(<TastePanel session={session("a")} preferencesCache={preferencesCache} />);
   expect((screen.getByRole("checkbox", { name: "Comedy" }) as HTMLInputElement).checked).toBe(true);
@@ -102,11 +102,11 @@ it("loads, saves, and reloads preferences separately for each account", async ()
   expect((screen.getByRole("checkbox", { name: "Comedy" }) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole("checkbox", { name: "Hulu" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Netflix" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
-  await screen.findByText("Preferences saved.");
+  fireEvent.click(screen.getByRole("button", { name: "Save taste" }));
+  await screen.findByText("Taste saved.");
   expect(requests.at(-1)).toEqual({ token: "refreshed-a", method: "PUT", body: { favorite_genres: ["Drama", "Comedy"], streaming_services: ["Netflix"] } });
   view.rerender(<TastePanel session={null} />);
-  expect(screen.queryByText("Genres and services")).toBeNull();
+  expect(screen.queryByText("Genres and streaming services")).toBeNull();
   view.rerender(<TastePanel session={session("b")} />);
   await screen.findByText(/Choose favorites/);
   expect((screen.getByRole("checkbox", { name: "Drama" }) as HTMLInputElement).checked).toBe(false);
@@ -122,8 +122,8 @@ it("allows a failed load to be retried without showing empty values as saved", a
     : response({ favorite_genres: ["Action"], streaming_services: [] })));
   render(<TastePanel session={session("a")} />);
   expect((await screen.findByRole("alert")).textContent).toBe("Preferences unavailable");
-  expect(screen.queryByRole("button", { name: "Save preferences" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Retry loading preferences" }));
+  expect(screen.queryByRole("button", { name: "Save taste" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Retry loading taste" }));
   expect((await screen.findByRole("checkbox", { name: "Action" }) as HTMLInputElement).checked).toBe(true);
 });
 
@@ -134,10 +134,10 @@ it("keeps edits visible and reports a failed save", async () => {
   render(<TastePanel session={session("a")} />);
   const comedy = await screen.findByRole("checkbox", { name: "Comedy" }) as HTMLInputElement;
   fireEvent.click(comedy);
-  fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save taste" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Save failed");
   expect(comedy.checked).toBe(true);
-  expect(screen.queryByText("Preferences saved.")).toBeNull();
+  expect(screen.queryByText("Taste saved.")).toBeNull();
 });
 
 it("requires explicit confirmation and password before deleting an account", async () => {
@@ -205,8 +205,8 @@ it("expands the ranked services and saves a selection from the full list", async
   fireEvent.click(screen.getByRole("checkbox", { name: "Crunchyroll" }));
   fireEvent.click(screen.getByRole("button", { name: "See fewer services" }));
   expect((screen.getByRole("checkbox", { name: "Crunchyroll" }) as HTMLInputElement).checked).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
-  await screen.findByText("Preferences saved.");
+  fireEvent.click(screen.getByRole("button", { name: "Save taste" }));
+  await screen.findByText("Taste saved.");
   expect(fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")?.[1]?.body).toBe(
     JSON.stringify({ ...initial, streaming_services: ["Crunchyroll"] }),
   );

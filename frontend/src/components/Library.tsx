@@ -1,3 +1,5 @@
+import Tabs from "./Tabs";
+import RouteLink from "./RouteLink";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../data/api";
 import Poster from "./Poster";
@@ -31,12 +33,13 @@ function catalogPath(entry: Entry) {
 }
 
 
-export default function Library({ token, cache, version = 0, progressVersion, onOpenTitle, onActivityChange, onBrowse, onSignIn, onImport, onStats }: {
+export default function Library({ token, cache, version = 0, progressVersion, routeFilter, onFilter, onActivityChange, onBrowse, onSignIn, onImport, onStats }: {
   token: string | null;
   cache?: ReturnType<typeof createLibraryCache>;
   version?: number;
   progressVersion?: number;
-  onOpenTitle?: (type: "movie" | "tv", id: number) => void;
+  routeFilter?: LibraryFilter;
+  onFilter?: (status: LibraryFilter) => void;
   onActivityChange?: () => void;
   onBrowse?: () => void;
   onSignIn?: () => void;
@@ -44,7 +47,8 @@ export default function Library({ token, cache, version = 0, progressVersion, on
   onStats?: () => void;
 }) {
   const libraryCache = useMemo(() => cache ?? createLibraryCache(token), [cache, token]);
-  const [filter, setFilter] = useState<LibraryFilter>("all");
+  const [localFilter, setFilter] = useState<LibraryFilter>("all");
+  const filter = routeFilter ?? localFilter;
   const firstPage = libraryCache.pages[filter];
   const [revision, setRevision] = useState(0);
   const [loadedFilter, setLoadedFilter] = useState<LibraryFilter | null>(firstPage.peek() ? filter : null);
@@ -176,9 +180,9 @@ export default function Library({ token, cache, version = 0, progressVersion, on
     </div>
     {!token ? <div className="empty"><p>Sign in to save titles and track what you watch.</p>
       {onSignIn && <button className="primary" onClick={onSignIn}>Sign in</button>}</div> : <>
-      <div className="library-tabs" role="group" aria-label="Library views">{libraryFilters.map(([value, label]) =>
-        <button key={value} aria-pressed={filter === value} className={filter === value ? "active" : ""}
-          disabled={busy !== null} onClick={() => { setFilter(value); setExpanded(null); }}>{label}</button>)}</div>
+      <Tabs className="library-tabs" label="Library views" active={filter} disabled={busy !== null}
+        options={libraryFilters.map(([id, label]) => ({ id, label }))}
+        onChange={value => { (onFilter ?? setFilter)(value); setExpanded(null); }} />
       <div role="status">{removalNotice && <p>{removalNotice}</p>}</div>
       {error && <div role="alert"><p className="form-error">{error}</p>
         {pageError && <button className="secondary" onClick={() => setRevision(value => value + 1)}>Try again</button>}
@@ -202,7 +206,7 @@ export default function Library({ token, cache, version = 0, progressVersion, on
           <div className="library-title">
             <Poster name={name} posterPath={item.title?.poster_path ?? null} size="w185" />
             <div>
-              {onOpenTitle ? <button className="library-title-link" onClick={() => onOpenTitle(item.media_type, item.tmdb_id)}>{name}</button> : <strong>{name}</strong>}
+              <RouteLink className="library-title-link" to={{ name: "title", mediaType: item.media_type, id: item.tmdb_id }}>{name}</RouteLink>
               <small>{mediaLabel}</small>
               {airLabel && <small><time dateTime={item.title?.next_episode_air_date ?? undefined}>{airLabel}</time></small>}
               {nextEpisode}

@@ -1,73 +1,94 @@
-import { useSyncExternalStore } from "react";
-import type { MediaType } from "./social";
+import { useEffect, useSyncExternalStore } from "react";
+import { hashToRoute, routeToHash, settingsSections, type Route, type SettingsSection } from "./routes";
 
-export type Page = "home" | "search" | "library" | "stats" | "account" | "feed" | "profile";
 export type ProfileSection = "overview" | "settings";
-export const profileSettingsSections = ["profile", "recommendations", "people", "data", "account"] as const;
-export type ProfileSettingsSection = typeof profileSettingsSections[number];
-type TitleSelection = { media_type: MediaType; id: number };
-type Navigation = {
-  page: Page;
-  feed: "following" | "public";
-  profileId: string;
-  profileSection?: ProfileSection;
-  profileSettingsSection?: ProfileSettingsSection;
-  searchQuery?: string;
-  inbox?: boolean;
-  linkedTitle?: TitleSelection;
-};
+export const profileSettingsSections = settingsSections;
+export type ProfileSettingsSection = SettingsSection;
+
+function scrollKey(hash: string) {
+  return `odin:scroll:${routeToHash(hashToRoute(hash))}`;
+}
+
+function saveScroll(hash: string, position: number) {
+  try { sessionStorage.setItem(scrollKey(hash), String(position)); } catch { /* Storage is optional. */ }
+}
 
 function subscribe(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
   return () => window.removeEventListener("hashchange", onChange);
 }
 
-const sections: Record<string, Page> = {
-  home: "home",
-  featured: "home",
-  search: "search",
-  discover: "home",
-  library: "library",
-  stats: "stats",
-  account: "account",
-  profile: "profile",
-  feed: "feed",
-  activity: "feed",
-};
+export function navigateRoute(next: Route, replace = false) {
+  writeHash(routeToHash(next), replace);
+}
 
-export function useNavigation() {
-  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
-  const [path, query] = hash.slice(1).split("?");
-  const [, section, profileId, profileTab, settingsPanel] = (path ?? "").split("/");
-  const titleMatch = /^\/title\/(movie|tv)\/([1-9]\d{0,9})\/?$/.exec(path ?? "");
-  const titleId = titleMatch ? Number(titleMatch[2]) : 0;
-  const params = new URLSearchParams(query);
-  const route: Navigation = {
-    page: Object.hasOwn(sections, section) ? sections[section] : "home",
-    feed: params.get("feed") === "public" ? "public" : "following",
-    profileId: profileId === "me" || /^[0-9a-f-]{36}$/i.test(profileId ?? "") ? profileId : "me",
-    profileSection: profileTab === "tastes" || profileTab === "settings" ? "settings" : "overview",
-    profileSettingsSection: profileTab === "tastes" ? "recommendations" : profileTab === "settings"
-      ? profileSettingsSections.find(panel => panel === settingsPanel) : undefined,
-    searchQuery: params.get("q")?.trim().slice(0, 200) ?? "",
-    inbox: (section === "activity" || section === "feed") && params.get("feed") === "inbox",
-    linkedTitle: titleMatch && titleId <= 2147483647 ? { media_type: titleMatch[1] as MediaType, id: titleId } : undefined,
-  };
-  function navigate(next: Navigation, replace = false) {
-    const settingsPath = next.profileSection === "settings"
-      ? `/settings${next.profileSettingsSection ? `/${next.profileSettingsSection}` : ""}` : "";
-    const target = next.linkedTitle ? `/title/${next.linkedTitle.media_type}/${next.linkedTitle.id}` : next.page === "profile"
-      ? `/profile/${next.profileId || "me"}${settingsPath}`
-      : next.page === "feed" ? "/activity" : `/${next.page}`;
-    const params = new URLSearchParams();
-    if (next.page === "feed" && next.inbox) params.set("feed", "inbox");
-    else if (next.feed === "public") params.set("feed", next.feed);
-    if (next.page === "search" && next.searchQuery) params.set("q", next.searchQuery);
-    const nextHash = `#${params.size ? `${target}?${params}` : target}`;
-    if (replace) {
-      window.history.replaceState(window.history.state, "", nextHash);
-      window.dispatchEvent(new HashChangeEvent("hashchange"));
-    } else window.location.hash = nextHash;
+function writeHash(hash: string, replace: boolean) {
+  if (window.location.hash === hash) return;
+  if (!replace) {
+    saveScroll(window.location.hash || "#/home", document.documentElement.scrollTop);
+    window.history.pushState({ odinPreviousRoute: true }, "", hash);
+    document.documentElement.scrollTop = 0;
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    return;
   }
-  return { ...route, navigate };
+  window.history.replaceState(window.history.state, "", hash);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+export function useRoute() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  const route = hashToRoute(hash);
+  useEffect(() => {
+    const previous = history.scrollRestoration;
+    history.scrollRestoration = "manual";
+    let cancelRestore = () => {};
+    function restore() {
+      cancelRestore();
+      const hash = location.hash;
+      let top = 0;
+      try { top = Number(sessionStorage.getItem(scrollKey(hash))) || 0; } catch { /* Storage is optional. */ }
+      const root = document.documentElement;
+      const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(apply);
+      const frame = requestAnimationFrame(apply);
+      const timeout = window.setTimeout(cancel, 2000);
+      function cancel() {
+        observer?.disconnect();
+        cancelAnimationFrame(frame);
+        window.clearTimeout(timeout);
+        window.removeEventListener("wheel", cancel);
+        window.removeEventListener("touchstart", cancel);
+      }
+      function apply() {
+        if (location.hash !== hash) { cancel(); return; }
+        root.scrollTop = top;
+        if (root.scrollTop >= top) cancel();
+      }
+      cancelRestore = cancel;
+      observer?.observe(document.body);
+      window.addEventListener("wheel", cancel, { passive: true });
+      window.addEventListener("touchstart", cancel, { passive: true });
+    }
+    window.addEventListener("popstate", restore);
+    return () => {
+      cancelRestore();
+      history.scrollRestoration = previous;
+      window.removeEventListener("popstate", restore);
+    };
+  }, []);
+  const canonical = routeToHash(route);
+  useEffect(() => {
+    // Auth callbacks can use a fragment without a route path.
+    // Title URLs may carry share parameters from an external link.
+    const queryIndex = hash.indexOf("?");
+    const titleQuery = route.name === "title" && queryIndex >= 0 ? hash.slice(queryIndex) : "";
+    if (hash === window.location.hash && hash.startsWith("#/") && route.name !== "title-not-found") {
+      writeHash(canonical + titleQuery, true);
+    }
+  }, [hash, canonical, route.name]);
+  return { route, navigate: navigateRoute };
+}
+
+export function goBack() {
+  if (window.history.state?.odinPreviousRoute) window.history.back();
+  else navigateRoute({ name: "home" }, true);
 }

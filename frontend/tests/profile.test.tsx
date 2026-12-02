@@ -531,7 +531,7 @@ it("shows private profile posts to approved followers", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith("/posts") ? { items: [] }
     : { ...profile, id: "other", bio: "Movie nights", viewer_follows: true, can_view_posts: true }))));
   render(<Profile {...props} profileId="other" />);
-  expect(await screen.findByText("No posts yet.")).toBeTruthy();
+  expect(await screen.findByText("No reviews yet.")).toBeTruthy();
   expect(screen.getByText("Movie nights")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "This profile is private." })).toBeNull();
 });

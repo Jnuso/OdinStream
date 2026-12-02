@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "@supabase/supabase-js";
 import App from "../src/App";
-import TitleDetails from "../src/components/TitleDetails";
+import TitleDetails from "../src/pages/TitlePage";
 import ShareTitle from "../src/components/ShareTitle";
 import ShareInbox, { SentToYou } from "../src/components/ShareInbox";
 import { clearCatalogCache } from "../src/data/catalogCache";
@@ -38,7 +38,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-it("opens a public title hash for a guest and shares or copies the public preview URL", async () => {
+it("opens a public title hash for a guest and shares the public preview URL and copies the direct title route", async () => {
   const share = vi.fn(async (_data: ShareData) => {});
   const writeText = vi.fn(async (_text: string) => {});
   Object.defineProperty(navigator, "share", { value: share, configurable: true });
@@ -49,14 +49,14 @@ it("opens a public title hash for a guest and shares or copies the public previe
   window.history.replaceState(null, "", "/#/title/tv/42");
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", null));
-  const dialog = within(await screen.findByRole("dialog", { name: "Severance details" }));
+  const dialog = within(await screen.findByRole("region", { name: "Severance details" }));
   expect(dialog.queryByRole("button", { name: "Send to a friend" })).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "Share", exact: true }));
   expect(share).toHaveBeenCalledWith({ title: "Severance", text: "Check out Severance on OdinStream.", url: expect.stringMatching(/\/s\/tv\/42$/) });
   fireEvent.click(dialog.getByRole("button", { name: "Copy link" }));
   await dialog.findByText("Link copied.");
-  expect(writeText).toHaveBeenCalledWith(share.mock.calls[0]?.[0]?.url);
-  fireEvent.click(dialog.getByRole("button", { name: "Close Severance details" }));
+  expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/#\/title\/tv\/42$/));
+  fireEvent.click(dialog.getByRole("button", { name: "Back" }));
   expect(window.location.hash).toBe("#/home");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
@@ -70,9 +70,9 @@ it("sends a verified title with a note to multiple selected friends", async () =
     return Response.json({ items: [] });
   });
   vi.stubGlobal("fetch", fetchMock);
-  render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token="token" onClose={vi.fn()} onOpenTitle={vi.fn()} />);
+  render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token="token" onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Send to a friend" }));
-  const picker = within(await screen.findByRole("dialog", { name: "Send to a friend" }));
+  const picker = within(await screen.findByRole("region", { name: "Send to a friend" }));
   fireEvent.click(await picker.findByRole("checkbox", { name: /Maya/ }));
   fireEvent.click(picker.getByRole("checkbox", { name: /Jules/ }));
   fireEvent.change(picker.getByRole("textbox", { name: "Note (optional)" }), { target: { value: "Try this!" } });
@@ -174,19 +174,19 @@ it("shows unseen shares on Home, opens the full inbox, and handles all three sha
   vi.stubGlobal("fetch", fetchMock);
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id: viewer } } as Session));
-  await screen.findByRole("heading", { name: "Sent to you" });
+  await screen.findByRole("heading", { name: "Inbox" });
   expect(screen.getByRole("img", { name: "1 unseen title share" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "View inbox" }));
-  await screen.findByRole("button", { name: "Inbox", pressed: true });
+  fireEvent.click(screen.getByRole("link", { name: "Open inbox" }));
+  await screen.findByRole("button", { name: /^Inbox/, pressed: true });
   await screen.findByText("Try this on Friday.");
 
   fireEvent.click(screen.getByRole("button", { name: "Add Severance to watchlist" }));
   await screen.findByText("Added to your watchlist.");
-  fireEvent.click(screen.getByRole("button", { name: "Open Severance" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "Severance details" }));
+  fireEvent.click(screen.getByRole("link", { name: "Open Severance" }));
+  const dialog = within(await screen.findByRole("region", { name: "Severance details" }));
   await waitFor(() => expect(screen.queryByRole("img", { name: "1 unseen title share" })).toBeNull());
-  fireEvent.click(dialog.getByRole("button", { name: "Close Severance details" }));
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss Severance" }));
-  await screen.findByText("No titles have been sent to you yet.");
-  expect(window.location.hash).toBe("#/activity?feed=inbox");
+  fireEvent.click(dialog.getByRole("button", { name: "Back" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Dismiss Severance" }));
+  await screen.findByText("Your Inbox is empty.");
+  expect(window.location.hash).toBe("#/activity/inbox");
 });

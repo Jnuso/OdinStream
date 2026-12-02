@@ -1,5 +1,7 @@
+import OverflowMenu from "./OverflowMenu";
+import RouteLink from "./RouteLink";
+import type { Route } from "../data/routes";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Page } from "../data/navigation";
 import { avatarColor, initials, type Profile } from "../data/social";
 import { RequestBadge } from "./FollowRequests";
 import { UnseenShareBadge } from "./ShareInbox";
@@ -7,26 +9,22 @@ import NavIcon from "./NavIcon";
 import BrandWordmark from "./BrandWordmark";
 
 const tabs = [
-  { page: "home", label: "Home", icon: "home" },
-  { page: "library", label: "Library", icon: "library" },
-  { page: "feed", label: "Activity", icon: "feed" },
-  { page: "profile", label: "Profile", icon: "profile" },
-] as const;
+  { page: "home", label: "Home", icon: "home", to: { name: "home" } },
+  { page: "library", label: "Library", icon: "library", to: { name: "library" } },
+  { page: "activity", label: "Activity", icon: "feed", to: { name: "activity", tab: "following" } },
+  { page: "profile", label: "Profile", icon: "profile", to: { name: "profile", id: "me", section: "overview" } },
+] as const satisfies readonly { page: Route["name"]; label: string; icon: "home" | "library" | "feed" | "profile"; to: Route }[];
 
 export default function AppShell({ page, query, signedIn, me, requestCount, hasMore, unseenShares,
-  onNavigate, onSearch, onProfile, onSettings, onFollowRequests, onSignOut, children }: {
-  page: Page;
+  onSearch, onSignOut, children }: {
+  page: Route["name"];
   query: string;
   signedIn: boolean;
   me: Profile | null;
   requestCount: number;
   hasMore: boolean;
   unseenShares: number;
-  onNavigate: (page: Page) => void;
   onSearch: (query: string) => void;
-  onProfile: () => void;
-  onSettings: () => void;
-  onFollowRequests?: () => void;
   onSignOut: () => void;
   children: ReactNode;
 }) {
@@ -41,62 +39,47 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
     closeMenu();
   }, [page, query]);
 
-  useEffect(() => {
-    function dismiss(event: PointerEvent) {
-      if (!menu.current?.contains(event.target as Node)) closeMenu();
-    }
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, []);
-
   return <>
     <a className="skip-link" href="#main" onClick={event => {
       event.preventDefault();
       document.getElementById("main")?.focus();
     }}>Skip to content</a>
     <header className="app-topbar">
-      <a className="app-brand" href="#/home" aria-label="OdinStream" onClick={event => {
-        event.preventDefault();
-        onNavigate("home");
-      }}><BrandWordmark /></a>
+      <RouteLink className="app-brand" aria-label="OdinStream" to={{ name: "home" }}><BrandWordmark /></RouteLink>
       <form className="app-search" role="search" onSubmit={event => {
         event.preventDefault();
         if (draft.trim()) onSearch(draft.trim());
       }}>
         <input id="catalog-query" type="search" aria-label="Search catalog"
-          placeholder="Search titles or people" maxLength={200}
+          placeholder="Search titles, cast & crew" maxLength={200}
           value={draft} onChange={event => setDraft(event.target.value)} />
         <button aria-label="Search" type="submit"><NavIcon name="search" /></button>
       </form>
-      {signedIn ? <details className="avatar-menu" ref={menu} onKeyDown={event => {
-        if (event.key === "Escape" && menu.current?.open) {
-          closeMenu();
-          menu.current.querySelector("summary")?.focus();
-        }
-      }}>
-        <summary aria-label={`${avatarInitials ? `${avatarInitials}, ` : ""}Profile menu${pendingLabel}`}>
+      {signedIn ? <OverflowMenu className="avatar-menu" menuRef={menu}
+        label={`${avatarInitials ? `${avatarInitials}, ` : ""}Profile menu${pendingLabel}`}
+        summary={<>
           <span aria-hidden="true" className={`avatar ${me ? avatarColor(me.id) : "blue"}`}>{avatarInitials ?? <NavIcon name="profile" />}</span>
           <RequestBadge count={requestCount} hasMore={hasMore} />
-        </summary>
+        </>}>
         <div className="avatar-menu-panel">
-          <button onClick={() => { closeMenu(); onProfile(); }}>Profile</button>
+          <RouteLink onClick={closeMenu} to={{ name: "profile", id: "me", section: "overview" }}>Profile</RouteLink>
           <div className="avatar-menu-settings">
-            <button onClick={() => { closeMenu(); onSettings(); }}>Settings</button>
-            {requestCount > 0 && onFollowRequests && <button type="button" className="avatar-menu-requests"
-              aria-label={`Follow requests${pendingLabel}`} onClick={() => { closeMenu(); onFollowRequests(); }}>
+            <RouteLink onClick={closeMenu} to={{ name: "profile", id: "me", section: "settings" }}>Settings</RouteLink>
+            {requestCount > 0 && <RouteLink className="avatar-menu-requests"
+              aria-label={`Follow requests${pendingLabel}`} onClick={closeMenu}
+              to={{ name: "profile", id: "me", section: "settings", settingsSection: "people" }}>
               <RequestBadge count={requestCount} hasMore={hasMore} />
-            </button>}
+            </RouteLink>}
           </div>
           <button onClick={() => { closeMenu(); onSignOut(); }}>Sign out</button>
         </div>
-      </details> : <button className="secondary app-sign-in" onClick={() => onNavigate("account")}>Sign in</button>}
+      </OverflowMenu> : <RouteLink className="secondary app-sign-in" to={{ name: "account" }}>Sign in</RouteLink>}
     </header>
     <nav className="app-navigation" aria-label="Main navigation">
-      {tabs.map(tab => <button key={tab.page} aria-current={page === tab.page || page === "stats" && tab.page === "library" ? "page" : undefined}
-        onClick={() => onNavigate(tab.page)}>
+      {tabs.map(tab => <RouteLink key={tab.page} to={tab.to} aria-current={page === tab.page || page === "stats" && tab.page === "library" ? "page" : undefined}>
         <NavIcon name={tab.icon} /><span>{tab.label}</span>
-        {tab.page === "feed" && <UnseenShareBadge count={unseenShares} />}
-      </button>)}
+        {tab.page === "activity" && <UnseenShareBadge count={unseenShares} />}
+      </RouteLink>)}
     </nav>
     <main id="main" className="app-main" tabIndex={-1}>
       {children}

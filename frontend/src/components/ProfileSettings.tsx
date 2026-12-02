@@ -1,3 +1,4 @@
+import SettingsSection from "./SettingsSection";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../data/api";
 import { profileSettingsSections, type ProfileSettingsSection } from "../data/navigation";
@@ -5,7 +6,7 @@ import { saveProfile, type Profile } from "../data/social";
 
 const sectionNames: Record<ProfileSettingsSection, string> = {
   profile: "Profile",
-  recommendations: "Recommendations",
+  taste: "Taste",
   people: "People",
   data: "Data",
   account: "Account",
@@ -19,29 +20,13 @@ export function ProfileSettings({ panels, activePanel, onPanelChange, requests }
   onPanelChange: (panel?: ProfileSettingsSection) => void;
   requests?: ReactNode;
 }) {
-  const activeButton = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    activeButton.current?.focus();
-  }, [activePanel]);
-
   return <section className="profile-settings" aria-label="Profile settings">
-    {profileSettingsSections.map(panel => {
-      const open = activePanel === panel;
-      const id = `profile-settings-${panel}`;
-      return <section className="profile-setting" key={panel}>
-        <h2>
-          <button ref={open ? activeButton : undefined} id={`${id}-trigger`} type="button"
-            aria-expanded={open} aria-controls={id} onClick={() => onPanelChange(open ? undefined : panel)}>
-            {sectionNames[panel]}{panel === "people" && requests}
-            <span className="profile-chevron" aria-hidden="true" />
-          </button>
-        </h2>
-        <div className="profile-setting-body" id={id} hidden={!open}>
-          {open && panels[panel]}
-        </div>
-      </section>;
-    })}
+    {profileSettingsSections.map(panel => <SettingsSection key={panel} id={`profile-settings-${panel}`}
+      label={sectionNames[panel]} open={activePanel === panel}
+      onToggle={() => onPanelChange(activePanel === panel ? undefined : panel)}
+      badge={panel === "people" ? requests : undefined}>
+      {panels[panel]}
+    </SettingsSection>)}
   </section>;
 }
 

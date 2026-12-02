@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api } from "../data/api";
-import { editPost, formatYear, publishPost, type MediaType, type Post, type TitleSummary } from "../data/social";
+import { editPost, formatYear, publishPost, type MediaType, type Review, type TitleSummary } from "../data/social";
 import Modal from "./Modal";
 import Poster from "./Poster";
 
 type Choice = { media_type: MediaType; id: number; name: string; poster_path: string | null; release_date: string | null };
 
-export default function PostComposer({
+export default function ReviewComposer({
   token,
   post,
   onClose,
@@ -14,7 +14,7 @@ export default function PostComposer({
   initialTitle,
 }: {
   token: string;
-  post?: Post;
+  post?: Review;
   onClose: () => void;
   onSaved: (message: string) => void;
   initialTitle?: TitleSummary | null;

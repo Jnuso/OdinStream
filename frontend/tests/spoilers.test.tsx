@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import PostCard from "../src/components/PostCard";
-import PostComposer from "../src/components/PostComposer";
+import PostCard from "../src/components/ReviewCard";
+import PostComposer from "../src/components/ReviewComposer";
 import type { Post } from "../src/data/social";
 
 const title = { id: 603, media_type: "movie" as const, name: "The Matrix", poster_path: "/p.jpg", release_date: "1999-03-31", overview: "" };
