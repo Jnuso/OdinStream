@@ -193,11 +193,13 @@ class _FakeSocialStore:
         self.posts[post_id] = row
         return shape_post(row)
 
-    def update(self, user_id, post_id, rating, review, spoiler=False):
+    def update(self, user_id, post_id, rating, review, spoiler=None):
         row = self.posts.get(str(post_id))
         if row is None or row["author_id"] != user_id:
             raise APIError(404, "post_not_found", "Post not found.")
-        row.update(rating=rating, review=review, spoiler=spoiler)
+        row.update(rating=rating, review=review)
+        if spoiler is not None:
+            row["spoiler"] = spoiler
         return shape_post(row)
 
     def delete(self, user_id, post_id):

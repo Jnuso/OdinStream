@@ -216,11 +216,11 @@ class PostgresSocialStore:
         return shape_post(row)
 
     def update(self, user_id: str, post_id: UUID, rating: float, review: str | None,
-               spoiler: bool = False) -> dict:
+               spoiler: bool | None = None) -> dict:
         row = self._run(user_id, f"""
             with updated as (
                 update public.posts
-                set rating = %s, review = %s, spoiler = %s
+                set rating = %s, review = %s, spoiler = coalesce(%s, spoiler)
                 where id = %s and user_id = %s
                 returning *
             )
@@ -600,8 +600,9 @@ def create_post(media_type: MediaType, tmdb_id: int, body: PostInput,
 @router.patch("/posts/{post_id}")
 def update_post(post_id: UUID, body: PostInput, user: AuthenticatedUser = Depends(current_user),
                 store: PostgresSocialStore = Depends(social_store)) -> dict:
-    review = body.review.strip() if body.review else None
-    return store.update(user.id, post_id, body.rating, review or None, spoiler=body.spoiler and bool(review))
+    review = (body.review or "").strip() or None
+    spoiler = body.spoiler if "spoiler" in body.model_fields_set else None
+    return store.update(user.id, post_id, body.rating, review, spoiler=spoiler if review else False)
 
 
 @router.put("/posts/{post_id}/report", status_code=204)

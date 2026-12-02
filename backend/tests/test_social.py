@@ -78,11 +78,13 @@ class FakeStore:
         self.posts[post_id] = row
         return shape_post(row)
 
-    def update(self, user_id, post_id, rating, review, spoiler=False):
+    def update(self, user_id, post_id, rating, review, spoiler=None):
         row = self.posts.get(str(post_id))
         if row is None or row["author_id"] != user_id:
             raise APIError(404, "post_not_found", "Post not found.")
-        row.update(rating=rating, review=review, spoiler=spoiler)
+        row.update(rating=rating, review=review)
+        if spoiler is not None:
+            row["spoiler"] = spoiler
         return shape_post(row)
 
     def delete(self, user_id, post_id):
@@ -229,6 +231,24 @@ class SocialTest(unittest.TestCase):
 
         self.assertFalse(self.publish(self.user_b).json()["spoiler"], "posts default to no spoiler")
         self.assertEqual(self.publish(self.user_b, spoiler="yes").status_code, 422)
+
+    def test_edit_without_spoiler_flag_preserves_it_until_review_is_removed(self):
+        created = self.publish(self.user_a, spoiler=True)
+        self.assertEqual(created.status_code, 201)
+        post_url = f"/api/posts/{created.json()['id']}"
+        headers = self.headers(self.user_a)
+
+        edited = self.client.patch(post_url, headers=headers,
+                                   json={"rating": 4.5, "review": "Still great."})
+        self.assertEqual(edited.status_code, 200)
+        self.assertTrue(edited.json()["spoiler"])
+
+        rating_only = self.client.patch(post_url, headers=headers,
+                                         json={"rating": 4.5, "review": "   "})
+        self.assertEqual(rating_only.status_code, 200)
+        self.assertIsNone(rating_only.json()["review"])
+        self.assertFalse(rating_only.json()["spoiler"])
+        self.assertFalse(self.store.posts[created.json()["id"]]["spoiler"])
 
     def test_half_star_and_review_length(self):
         response = self.publish(self.user_a, rating=4.5, review="x" * 2000)
