@@ -206,7 +206,7 @@ export default function App() {
         watchSummary={<ProfileWatchSummary cache={caches.stats} onOpenStats={() => setPage("stats")} />}
         settings={{
           recommendations: <>
-            <AccountPreferences key={viewerId} token={token} cache={caches.preferences} onChange={caches.refreshPicks} />
+            <AccountPreferences key={viewerId} token={token} cache={caches.preferences} onPersisted={caches.refreshPicks} />
             <AccountFavorites key={`favorites-${viewerId}`} token={token} onChange={caches.refreshFavorites} />
           </>,
           people: <>

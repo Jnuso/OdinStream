@@ -32,7 +32,9 @@ export function useAppCaches(token: string | null, viewerId: string, feed: "foll
   const refreshSocial = () => {
     if (activeViewer.current === viewerId) setSocialVersion(value => value + 1);
   };
-  const refreshPicks = () => setRecommendationVersion(value => value + 1);
+  const refreshPicks = () => {
+    if (activeViewer.current === viewerId) setRecommendationVersion(value => value + 1);
+  };
   return {
     library, preferences, activity, profile, recommendations, stats, socialVersion, libraryVersion, favoriteVersion, progressVersion,
     refreshSocial, refreshPicks,

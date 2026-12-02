@@ -17,7 +17,7 @@ function TastePanel({ session, preferencesCache }: { session: Session | null; pr
   return session ? <AccountPreferences key={session.user.id} token={session.access_token} cache={preferencesCache} /> : null;
 }
 
-it("ignores a preference save after switching accounts and prevents duplicate submissions", async () => {
+it("caches a completed save for its original account and prevents duplicate submissions", async () => {
   let finish!: (response: Response) => void;
   const initial = { favorite_genres: [], streaming_services: [] };
   const request = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === "PUT"
@@ -35,7 +35,7 @@ it("ignores a preference save after switching accounts and prevents duplicate su
   await screen.findByRole("button", { name: "Save preferences" });
   await act(async () => finish(response({ favorite_genres: ["Drama"], streaming_services: [] })));
   expect(changed).not.toHaveBeenCalled();
-  expect(store).not.toHaveBeenCalled();
+  expect(store).toHaveBeenCalledWith({ favorite_genres: ["Drama"], streaming_services: [] });
   expect((screen.getByRole("checkbox", { name: "Drama" }) as HTMLInputElement).checked).toBe(false);
 });
 
@@ -210,4 +210,45 @@ it("expands the ranked services and saves a selection from the full list", async
   expect(fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")?.[1]?.body).toBe(
     JSON.stringify({ ...initial, streaming_services: ["Crunchyroll"] }),
   );
+});
+
+
+it("keeps a confirmed save when the panel closes before the response", async () => {
+  let finish!: (response: Response) => void;
+  const initial = { favorite_genres: ["Drama"], streaming_services: [] };
+  const saved = { favorite_genres: ["Drama", "Comedy"], streaming_services: [] };
+  const cache = createPreferencesCache("a");
+  cache.store(initial);
+  vi.stubGlobal("fetch", vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === "PUT"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(response({}, 503))));
+  const persisted = vi.fn();
+  const view = render(<AccountPreferences token="a" cache={cache} onPersisted={persisted} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Comedy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+  view.unmount();
+  await act(async () => finish(response(saved)));
+  expect(persisted).toHaveBeenCalledOnce();
+  render(<AccountPreferences token="a" cache={cache} />);
+  expect((screen.getByRole("checkbox", { name: "Comedy" }) as HTMLInputElement).checked).toBe(true);
+});
+
+it("updates the renewed token cache when a pending preference save completes", async () => {
+  let finish!: (response: Response) => void;
+  const initial = { favorite_genres: [], streaming_services: [] };
+  const saved = { favorite_genres: ["Comedy"], streaming_services: [] };
+  const cache = createPreferencesCache("a");
+  const renewed = createPreferencesCache("renewed-a");
+  cache.store(initial);
+  renewed.store(initial);
+  vi.stubGlobal("fetch", vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === "PUT"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(response({}, 503))));
+  const view = render(<AccountPreferences token="a" cache={cache} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Comedy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+  view.rerender(<AccountPreferences token="renewed-a" cache={renewed} />);
+  await act(async () => finish(response(saved)));
+  expect(cache.peekFresh()).toEqual(saved);
+  expect(renewed.peekFresh()).toEqual(saved);
 });

@@ -67,8 +67,8 @@ export function AccountFavorites({ token, onChange }: { token: string; onChange?
   </section>;
 }
 
-export function AccountPreferences({ token, cache, onChange }: {
-  token: string; cache?: ReturnType<typeof createPreferencesCache>; onChange?: () => void;
+export function AccountPreferences({ token, cache, onChange, onPersisted }: {
+  token: string; cache?: ReturnType<typeof createPreferencesCache>; onChange?: () => void; onPersisted?: () => void;
 }) {
   const mounted = useRef(true);
   const pending = useRef(false);
@@ -116,8 +116,11 @@ export function AccountPreferences({ token, cache, onChange }: {
     setSaving(true); setError(""); setMessage("");
     try {
       const saved = await api<Preferences>("/api/me/preferences", tokenRef.current, { method: "PUT", body: JSON.stringify(preferences) });
-      if (!mounted.current) return;
       savingCache?.store(saved);
+      // The keyed editor retains its account identity through token renewal.
+      if (cacheRef.current !== savingCache) cacheRef.current?.store(saved);
+      onPersisted?.();
+      if (!mounted.current) return;
       onChange?.();
       setPreferences(saved); setMessage("Preferences saved.");
     } catch (err) { if (mounted.current) setError(err instanceof Error ? err.message : "Could not save preferences."); }
