@@ -39,7 +39,7 @@ it("caches a completed save for its original account and prevents duplicate subm
   expect((screen.getByRole("checkbox", { name: "Drama" }) as HTMLInputElement).checked).toBe(false);
 });
 
-it("ignores a favorite removal after settings closes and prevents duplicate requests", async () => {
+it("invalidates persisted favorites after settings closes without updating the closed panel", async () => {
   let finish!: (response: Response) => void;
   const request = vi.fn((input: RequestInfo | URL, init?: RequestInit) => init?.method === "DELETE"
     ? new Promise<Response>(resolve => { finish = resolve; })
@@ -47,12 +47,14 @@ it("ignores a favorite removal after settings closes and prevents duplicate requ
       ? [{ id: 603, media_type: "movie", name: "The Matrix" }] : [] })));
   vi.stubGlobal("fetch", request);
   const changed = vi.fn();
-  const view = render(<AccountFavorites token="a" onChange={changed} />);
+  const persisted = vi.fn();
+  const view = render(<AccountFavorites token="a" onChange={changed} onPersisted={persisted} />);
   const remove = await screen.findByRole("button", { name: "Remove The Matrix, movie" });
   act(() => { remove.click(); remove.click(); });
   expect(request.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
   view.unmount();
   await act(async () => finish(new Response(null, { status: 204 })));
+  expect(persisted).toHaveBeenCalledTimes(1);
   expect(changed).not.toHaveBeenCalled();
 });
 

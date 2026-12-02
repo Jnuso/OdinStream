@@ -9,7 +9,9 @@ import StreamingServicePicker from "./StreamingServicePicker";
 import { favoriteKey, fetchFavorites, type Favorite } from "../data/favorites";
 import { preferenceOptions, type createPreferencesCache, type Preferences } from "../data/preferencesCache";
 
-export function AccountFavorites({ token, onChange }: { token: string; onChange?: () => void }) {
+export function AccountFavorites({ token, onChange, onPersisted }: {
+  token: string; onChange?: () => void; onPersisted?: () => void;
+}) {
   const mounted = useRef(true);
   const pending = useRef(false);
   const [items, setItems] = useState<Favorite[] | null>(null);
@@ -42,6 +44,7 @@ export function AccountFavorites({ token, onChange }: { token: string; onChange?
     const path = item.media_type ? `favorite-titles/${item.media_type}/${item.id}` : `favorite-people/${item.id}`;
     try {
       await api(`/api/me/${path}`, token, { method });
+      onPersisted?.();
       if (!mounted.current) return;
       onChange?.();
       setNotice("Saved");

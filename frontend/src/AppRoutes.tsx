@@ -95,7 +95,7 @@ export default function AppRoutes({ route }: { route: Route }) {
         settings={{
           taste: <>
             <AccountPreferences key={viewerId} token={token} cache={caches.preferences} onPersisted={caches.refreshPicks} />
-            <AccountFavorites key={`favorites-${viewerId}`} token={token} onChange={caches.refreshFavorites} />
+            <AccountFavorites key={`favorites-${viewerId}`} token={token} onPersisted={caches.refreshFavorites} />
           </>,
           people: <>
             <FollowRequests model={requests} onOpenProfile={openProfile} showEmpty />
