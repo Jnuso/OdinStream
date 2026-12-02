@@ -1,5 +1,23 @@
 # Odin Stream project handoff
 
+## December 2 browser review
+
+The branch now includes develop's `d386ec8` wordmark and favicons and is published at [codex/mvp-completion](https://github.com/Jnuso/OdinStream/tree/codex/mvp-completion). Older no-push notes below describe the preceding local session. GitHub frontend and backend push checks passed for `6336894`.
+
+Browser testing used temporary accounts on isolated local Auth/PostgreSQL with fixture catalog data, plus a read-only visitor pass against the deployed development site. Local checks at 390px covered preferences, favorites, title saves, spoiler reviews, long review wrapping, library status, and statistics. The deployed visitor pass covered live Severance search, watch options, and season episodes without overflow. This does not verify hosted signed-in acceptance or deploy the branch.
+
+Fixed during review:
+
+- Submitted profile saves finish privacy writes after navigation; confirmed preference saves update the originating account's cache after the editor closes.
+- Title saves completing across token renewal recheck the library instead of leaving the dialog stuck on Checking library.
+- Preference saves retain keyboard focus. Settings clarify that streaming recommendations use U.S. availability while this branch's title details support other countries.
+- Favorites search fields retain full width rather than inheriting checkbox dimensions: 264px on mobile and 574px on desktop. Add/remove actions preserve pending focus and focus the selected favorite or search after completion without overriding focus moved elsewhere.
+- Review validation identifies and focuses the missing title or rating. The mobile statistics return button stays on one line.
+
+Verification passed 226 frontend tests with four workers, TypeScript, the production build, and lint with 13 existing warnings. An unrestricted parallel run had two focus-test failures; both passed individually and in the bounded full run. Backend and SQL code did not change. Temporary browser accounts and the runtime login were removed.
+
+The deployed public streaming-service endpoint returned 339 names. The Netflix-only local list was fixture data.
+
 ## Current branch review
 
 `codex/mvp-completion` was created from develop at `ad7c1f5` and now includes fetched develop `e101807` and main `b1756e7` through local integration commits. It adds review pagination and recovery, account/profile transition fixes, keyboard-focus fixes, frontend lint in CI, real local Auth/database integration checks, and reconciled documentation. The [current work review](develop-backlog-and-recommendation-plan.md#december-1-implementation-and-verification-review) records remaining hosted acceptance work.

@@ -85,7 +85,7 @@ it("rechecks the library when a save completes across token renewal", async () =
   persisted = true;
   await act(async () => finish(Response.json({ id: "saved" }, { status: 201 })));
   expect((await screen.findByRole("combobox", { name: "Viewing status" }) as HTMLSelectElement).value).toBe("watchlist");
-  expect(screen.queryByRole("button", { name: "Checking library…" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Checking libraryâ€¦" })).toBeNull();
   expect(props.onSaved).toHaveBeenCalledOnce();
 });
 
