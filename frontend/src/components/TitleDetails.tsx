@@ -85,11 +85,21 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
   const cast = detail?.cast ?? [];
   const detailRequest = useRef(0);
   const seasonRequest = useRef(0);
+  const savePending = useRef(false);
+  const statusControl = useRef<HTMLSelectElement>(null);
+  const focusSavedStatus = useRef(false);
   const currentLibraryCheck = detail && libraryCheck?.token === token && libraryCheck.mediaType === detail.media_type && libraryCheck.id === detail.id ? libraryCheck : null;
   const savedEntry = currentLibraryCheck?.entry;
   const ownReview = reviews?.items.find(post => post.author.id === viewerId);
   const followingReviews = reviews?.items.filter(post => post.viewer_follows) ?? [];
   const otherReviews = reviews?.items.filter(post => !post.viewer_follows) ?? [];
+
+  useEffect(() => {
+    if (focusSavedStatus.current && savedEntry?.id && !saving) {
+      focusSavedStatus.current = false;
+      statusControl.current?.focus();
+    }
+  }, [savedEntry?.id, saving]);
 
   useEffect(() => {
     const request = ++detailRequest.current;
@@ -113,9 +123,10 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
     }
   }
 
-  async function saveStatus(status: string) {
-    if (!token || !detail || !currentLibraryCheck || currentLibraryCheck.error || saving || savedEntry?.status === status) return;
+  async function saveStatus(status: string, trigger: HTMLElement) {
+    if (!token || !detail || !currentLibraryCheck || currentLibraryCheck.error || savePending.current || savedEntry?.status === status) return;
     const request = detailRequest.current;
+    savePending.current = true;
     setSaving(true);
     setSaveMessage("");
     try {
@@ -126,15 +137,19 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
         : await api<SavedEntry>("/api/me/saved-titles", token, {
           method: "POST", body: JSON.stringify({ media_type: detail.media_type, tmdb_id: detail.id, status }),
         });
-      onSaved?.();
       if (request !== detailRequest.current) return;
+      onSaved?.();
+      focusSavedStatus.current = !savedEntry && document.activeElement === trigger;
       setSaveMessage(savedEntry ? `Status changed to ${viewingStatusLabels[status]}.` : "Added to your watchlist.");
       setLibraryCheck({ token, mediaType: detail.media_type, id: detail.id,
         entry: { id: entry?.id ?? savedEntry?.id ?? "", media_type: detail.media_type, tmdb_id: detail.id, status } });
     } catch (err) {
       if (request === detailRequest.current) setSaveMessage(err instanceof Error ? err.message : "Could not save title.");
     } finally {
-      if (request === detailRequest.current) setSaving(false);
+      if (request === detailRequest.current) {
+        savePending.current = false;
+        setSaving(false);
+      }
     }
   }
 
@@ -196,12 +211,12 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
               {token ? (
                 <>
                 {currentLibraryCheck?.error ? <button className="secondary" onClick={() => { setLibraryCheck(null); setLibraryRetry(value => value + 1); }}>Retry library check</button>
-                  : savedEntry?.id ? <select className="library-status" aria-label="Viewing status" value={savedEntry.status}
-                      disabled={saving} onChange={event => void saveStatus(event.target.value)}>
+                  : savedEntry?.id ? <select ref={statusControl} className="library-status" aria-label="Viewing status" value={savedEntry.status}
+                      aria-disabled={saving} onChange={event => void saveStatus(event.target.value, event.currentTarget)}>
                       {viewingStatuses[detail.media_type].map(status => <option key={status} value={status}>{viewingStatusLabels[status]}</option>)}
                     </select>
-                    : <button className={savedEntry ? "secondary" : "primary"} disabled={saving || !currentLibraryCheck || !!savedEntry}
-                        onClick={() => void saveStatus("watchlist")}>
+                    : <button className={savedEntry ? "secondary" : "primary"} disabled={!currentLibraryCheck || !!savedEntry} aria-disabled={saving}
+                        onClick={event => void saveStatus("watchlist", event.currentTarget)}>
                         {saving ? "Adding…" : !currentLibraryCheck ? "Checking library…" : savedEntry?.status === "watchlist"
                           ? "✓ In your watchlist" : savedEntry ? viewingStatusLabels[savedEntry.status] : "Add to watchlist"}
                       </button>}

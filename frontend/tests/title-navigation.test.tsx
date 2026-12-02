@@ -25,6 +25,44 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); clearCatalogCache(); vi.useRealTimers(); vi.unstubAllGlobals(); auth.changed = null; window.history.replaceState(null, "", "/"); });
 
+it.each([false, true])("preserves title-save focus without stealing it after the viewer moves away (%s)", async moveAway => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return new Promise<Response>(resolve => { finish = resolve; });
+    return Promise.resolve(Response.json(String(input).endsWith("/api/catalog/tv/42") ? title : { items: [] }));
+  });
+  vi.stubGlobal("fetch", request);
+  const saved = vi.fn();
+  render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token="token"
+    onClose={vi.fn()} onOpenTitle={vi.fn()} onSaved={saved} />);
+  const add = await screen.findByRole("button", { name: "Add to watchlist" });
+  add.focus();
+  act(() => { add.click(); add.click(); });
+  expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  expect(document.activeElement).toBe(add);
+  expect(add.getAttribute("aria-disabled")).toBe("true");
+  const close = screen.getByRole("button", { name: "Close Severance details" });
+  if (moveAway) close.focus();
+  await act(async () => finish(Response.json({ id: "saved" }, { status: 201 })));
+  const status = await screen.findByRole("combobox", { name: "Viewing status" });
+  expect(document.activeElement).toBe(moveAway ? close : status);
+  expect(saved).toHaveBeenCalledOnce();
+});
+
+it("does not refresh a different account after an obsolete title save completes", async () => {
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json(String(input).endsWith("/api/catalog/tv/42") ? title : { items: [] }))));
+  const saved = vi.fn();
+  const view = render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token="old-token"
+    onClose={vi.fn()} onOpenTitle={vi.fn()} onSaved={saved} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
+  view.unmount();
+  await act(async () => finish(Response.json({ id: "saved" }, { status: 201 })));
+  expect(saved).not.toHaveBeenCalled();
+});
+
 it("reuses public metadata already loaded by another title surface", async () => {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith("/api/catalog/tv/42")
     ? Response.json(title)
