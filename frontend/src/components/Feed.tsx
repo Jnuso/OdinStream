@@ -37,6 +37,9 @@ export default function Feed({
   });
   const generation = useRef(0);
   const [loadingMore, setLoadingMore] = useState(false);
+  const morePending = useRef(false);
+  const [moreError, setMoreError] = useState("");
+  const [pageMessage, setPageMessage] = useState("");
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const requestKey = JSON.stringify([token, viewerId, scope, attempt, reloadKey]);
@@ -51,7 +54,10 @@ export default function Feed({
     if (inboxOpen) return;
     let active = true;
     generation.current += 1;
+    morePending.current = false;
     setLoadingMore(false);
+    setMoreError("");
+    setPageMessage("");
     setError("");
     (cache?.load() ?? fetchFeed(token, scope))
       .then((page) => { if (active) setLoaded({ ...page, token, viewerId, scope, requestKey }); })
@@ -63,15 +69,27 @@ export default function Feed({
   }, [cache, token, viewerId, scope, requestKey, inboxOpen]);
 
   async function loadMore() {
-    if (nextOffset === null || pending || loadingMore) return;
+    if (nextOffset === null || pending || morePending.current) return;
     const started = generation.current;
+    morePending.current = true;
     setLoadingMore(true);
+    setMoreError("");
     try {
       const page = await fetchFeed(token, scope, nextOffset);
       if (started !== generation.current) return;
-      setLoaded(previous => previous?.requestKey === requestKey ? { ...previous, items: [...previous.items, ...page.items], next_offset: page.next_offset } : previous);
-    } catch (err) { if (started === generation.current) setError(err instanceof Error ? err.message : "Could not load more posts."); }
-    finally { if (started === generation.current) setLoadingMore(false); }
+      setLoaded(previous => {
+        if (previous?.requestKey !== requestKey) return previous;
+        const known = new Set(previous.items.map(post => post.id));
+        return { ...previous, items: [...previous.items, ...page.items.filter(post => !known.has(post.id))], next_offset: page.next_offset };
+      });
+      setPageMessage(page.next_offset === null ? "All posts loaded." : "More posts loaded.");
+    } catch (err) { if (started === generation.current) setMoreError(err instanceof Error ? err.message : "Could not load more posts."); }
+    finally {
+      if (started === generation.current) {
+        morePending.current = false;
+        setLoadingMore(false);
+      }
+    }
   }
 
   return (
@@ -127,7 +145,12 @@ export default function Feed({
           }
         />
       )}
-      {posts && nextOffset !== null && <button className="secondary" disabled={loadingMore || pending} onClick={() => void loadMore()}>Load more posts</button>}
+      {moreError && <p className="form-error" role="alert">{moreError}</p>}
+      <span className="sr-only" role="status">{pageMessage}</span>
+      {posts && (nextOffset !== null || pageMessage) && <button type="button" className="secondary"
+        aria-disabled={loadingMore || pending || nextOffset === null} onClick={() => void loadMore()}>
+        {loadingMore ? "Loading posts…" : nextOffset === null ? "All posts loaded" : moreError ? "Retry loading posts" : "Load more posts"}
+      </button>}
       </div>
       </>}
     </>
