@@ -1,5 +1,11 @@
 # Odin Stream project handoff
 
+## December 2 scroll restoration follow-up
+
+The separate `codex/scroll-restoration` branch follows ready-for-review PR #25. History restoration previously disconnected its layout observer as soon as the outgoing page was tall enough to reach the destination position. A subsequent loading skeleton could then clamp the position to zero. Keep observing through the existing two-second restoration window, and stop immediately on wheel, touch, pointer, or scroll-key input. Ignore queued observer callbacks after cancellation.
+
+All **281 frontend tests**, TypeScript, and lint on the changed files pass. A local browser harness importing the actual router verified Back at approximately 630px and Forward at 2,944px while both routes briefly collapsed to a short loading layout and expanded again. This closes the reproduced asynchronous-layout failure; full hosted signed-in acceptance remains separate. No database or deployment change was made.
+
 ## December 2 sharing and CI review
 
 The review branch now includes develop `d054bb0` (text sharing and optional profile links) and [PR #26](https://github.com/Jnuso/OdinStream/pull/26) (CI coverage and dependency audits). The combined branch passes **280 frontend tests**, **260 backend tests**, TypeScript, the production build, and lint with **13 existing warnings**. Both frontend and backend dependency audits report no known vulnerabilities.
