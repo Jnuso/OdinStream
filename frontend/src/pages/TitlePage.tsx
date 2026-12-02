@@ -1,0 +1,251 @@
+import { useLibraryEntry, useTitleDetails, useTitleReviews } from "./useTitlePageData";
+import { useEffect, useRef, useState } from "react";
+import RouteLink from "../components/RouteLink";
+import Poster from "../components/Poster";
+import ReviewCard from "../components/ReviewCard";
+import ShowProgress from "../components/ShowProgress";
+import ShareTitle from "../components/ShareTitle";
+import Skeleton from "../components/Skeleton";
+import { ActorPortrait, type CastCrewMember } from "./CastCrewPage";
+import { cachedCatalog } from "../data/catalogCache";
+import { viewingStatuses, viewingStatusLabels } from "../data/libraryCache";
+import { formatYear, type MediaType, type Review, type TitleSummary } from "../data/social";
+
+const CAST_PAGE_SIZE = 7;
+
+type Episode = { episode_number: number; name: string; overview: string; air_date: string | null; directors?: CastCrewMember[] };
+function PeopleCredits({ people, role, Heading = "h3" }: {
+  people?: CastCrewMember[]; role: "director" | "creator"; Heading?: "h3" | "h4";
+}) {
+  if (!people?.length) return null;
+  return (
+    <section className="title-cast">
+      <Heading>{role === "director" ? "Directed by" : "Created by"}</Heading>
+      <ul className="title-cast-list">
+        {people.map(person => (
+          <li key={person.id}>
+            <RouteLink className="title-cast-card" to={{ name: "cast-crew", id: person.id, role }}>
+              <ActorPortrait actor={person} size="w185" />
+              <strong>{person.name}</strong>
+              <span className="muted" aria-hidden="true">{role === "director" ? "Director" : "Creator"}</span>
+            </RouteLink>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export default function TitlePage({ selection, token, viewerId, reloadKey = 0, onClose, onReview, onEdit, progressAnchor, onSaved, onProgressChange }: {
+  selection: { media_type: MediaType; id: number }; token: string | null; viewerId?: string; reloadKey?: number;
+  onClose: () => void; onReview?: (title: TitleSummary) => void;
+  onEdit?: (post: Review) => void;
+  progressAnchor?: boolean;
+  onSaved?: () => void;
+  onProgressChange?: () => void;
+}) {
+  const [episodes, setEpisodes] = useState<Episode[] | null>(null);
+  const [episodeError, setEpisodeError] = useState("");
+  const [selectedSeason, setSelectedSeason] = useState<number>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const progress = useRef<HTMLElement>(null);
+  const [visibleCastCount, setVisibleCastCount] = useState(CAST_PAGE_SIZE);
+  const seasonRequest = useRef(0);
+  const { detail, detailError, notFound, retryDetails } = useTitleDetails(selection);
+  const { reviews, reviewError, retryReviews } = useTitleReviews(detail, token, reloadKey);
+  const { currentLibraryCheck, savedEntry, saving, saveMessage, saveStatus, retryLibrary } =
+    useLibraryEntry(detail, token, onSaved);
+  const cast = detail?.cast ?? [];
+
+  useEffect(() => () => { seasonRequest.current += 1; }, [selection.media_type, selection.id]);
+  useEffect(() => {
+    if (!detail) return;
+    document.title = `${detail.name} · OdinStream`;
+    heading.current?.focus({ preventScroll: true });
+    return () => { document.title = "OdinStream"; };
+  }, [detail]);
+
+  useEffect(() => {
+    if (progressAnchor && savedEntry?.id) progress.current?.scrollIntoView?.({ block: "start" });
+  }, [progressAnchor, savedEntry?.id]);
+
+  const ownReview = reviews?.items.find(post => post.author.id === viewerId);
+  const followingReviews = reviews?.items.filter(post => post.author.id !== viewerId && post.viewer_follows) ?? [];
+  const otherReviews = reviews?.items.filter(post => post.author.id !== viewerId && !post.viewer_follows) ?? [];
+
+  async function openSeason(season: number) {
+    if (!detail) return;
+    const request = ++seasonRequest.current;
+    setSelectedSeason(season);
+    setEpisodes(null);
+    setEpisodeError("");
+    try {
+      const data = await cachedCatalog<{ episodes: Episode[] }>(`/api/catalog/tv/${detail.id}/seasons/${season}`);
+      if (request === seasonRequest.current) setEpisodes(data.episodes);
+    } catch (err) {
+      if (request === seasonRequest.current) setEpisodeError(err instanceof Error ? err.message : "Could not load episodes.");
+    }
+  }
+
+  const reviewList = (items: Review[]) => <div className="post-list">{items.map(post =>
+    <ReviewCard key={post.id} post={post} isOwn={post.author.id === viewerId} token={token} compact
+      onEdit={() => {}} onDelete={() => {}} />)}</div>;
+
+  return <><section className="title-page" aria-label={detail ? `${detail.name} details` : "Title details"}>
+    <div className="title-back"><button className="secondary" onClick={onClose}>Back</button></div>
+    {notFound ? <><h1>Title not found</h1><RouteLink to={{ name: "home" }}>Home</RouteLink></>
+      : detailError ? <><h1>Couldn’t load this title</h1><p className="form-error" role="alert">{detailError}</p><button className="secondary" onClick={retryDetails}>Try again</button></>
+      : !detail ? <Skeleton label="Loading title details…" variant="rows" count={1} waking />
+      : <>
+          <div className="catalog-detail">
+            <Poster name={detail.name} posterPath={detail.poster_path} size="w342" />
+            <div>
+              <h1 ref={heading} tabIndex={-1}>{detail.name}</h1>
+              <p className="title-detail-meta muted">
+                {detail.media_type === "tv" ? "TV show" : "Movie"}
+                {formatYear(detail.release_date) ? ` · ${formatYear(detail.release_date)}` : ""}
+                {detail.runtime ? ` · ${detail.runtime} min` : ""}
+              </p>
+              {detail.genres.length > 0 && <p className="muted">{detail.genres.join(", ")}</p>}
+              <p>{detail.overview || "No description available."}</p>
+            <div className="catalog-save">
+              {token ? (
+                <>
+                {currentLibraryCheck?.error ? <button className="secondary" onClick={retryLibrary}>Retry library check</button>
+                  : savedEntry?.id ? <select className="library-status" aria-label="Viewing status" value={savedEntry.status}
+                      disabled={saving} onChange={event => void saveStatus(event.target.value)}>
+                      {viewingStatuses[detail.media_type].map(status => <option key={status} value={status}>{viewingStatusLabels[status]}</option>)}
+                    </select>
+                    : <button className={savedEntry ? "secondary" : "primary"} disabled={saving || !currentLibraryCheck || !!savedEntry}
+                        onClick={() => void saveStatus("watchlist")}>
+                        {saving ? "Adding…" : !currentLibraryCheck ? "Checking library…" : savedEntry?.status === "watchlist"
+                          ? "✓ In your watchlist" : savedEntry ? viewingStatusLabels[savedEntry.status] : "Add to watchlist"}
+                      </button>}
+                {onReview && <button className="secondary" disabled={!reviews} onClick={() => {
+                  if (ownReview && onEdit) onEdit(ownReview); else onReview(detail);
+                }}>{ownReview && onEdit ? "Edit review" : "Write review"}</button>}
+                </>
+              ) : (
+                <p><RouteLink to={{ name: "account" }}>Sign in</RouteLink> to save or review this title.</p>
+              )}
+              {saveMessage && <p role="status">{saveMessage}</p>}
+              {currentLibraryCheck?.error && <p className="form-error" role="alert">{currentLibraryCheck.error}</p>}
+            </div>
+            <ShareTitle title={detail} token={token} />
+            </div>
+          </div>
+          {token && detail.media_type === "tv" && savedEntry?.id && <section ref={progress} className="title-progress" aria-label="Episode progress">
+            <h2>Episode progress</h2>
+            <ShowProgress key={savedEntry.id} token={token}
+              entry={{ ...savedEntry, title: detail }} expanded onActivityChange={onProgressChange} showNext={false} />
+          </section>}
+          <div className="title-detail-panels">
+            <section className="catalog-watch">
+              <h3>Where to watch in the United States</h3>
+              {([
+                ["flatrate", "Stream"],
+                ["rent", "Rent"],
+                ["buy", "Buy"],
+              ] as const).map(
+                ([key, label]) =>
+                  detail.availability[key].length > 0 && (
+                    <p className="title-provider-row" key={key}>
+                      <strong>{label}</strong> <span>{detail.availability[key].join(", ")}</span>
+                    </p>
+                  ),
+              )}
+              {!detail.availability.flatrate.length &&
+                !detail.availability.rent.length &&
+                !detail.availability.buy.length && (
+                  <p>Availability information is not available for this country.</p>
+                )}
+              {detail.availability.link && (
+                <a href={detail.availability.link} target="_blank" rel="noreferrer">
+                  View watch options on TMDB
+                </a>
+              )}
+              <p className="muted">Availability data provided by JustWatch.</p>
+            </section>
+            <section className="title-reviews">
+              <h3>Reviews</h3>
+              {!token ? <p className="muted">Sign in to read and share reviews.</p>
+                : reviewError ? <div role="alert"><p className="form-error">{reviewError}</p>
+                  <button className="text-button" onClick={retryReviews}>Retry reviews</button></div>
+                : reviews === null ? <Skeleton label="Loading reviews…" variant="posts" count={2} />
+                : reviews.items.length === 0 ? <p className="muted">No reviews yet. Share what you thought.</p>
+                : <>
+                  {ownReview && reviewList([ownReview])}
+                  {reviews.following && reviews.following.count > 0 && reviews.following.average !== null && <div className="following-reviews">
+                    <p>{reviews.following.count} {reviews.following.count === 1 ? "person" : "people"} you follow rated this <strong>{Number(reviews.following.average.toFixed(1))}★</strong> on average</p>
+                    {reviewList(followingReviews)}
+                  </div>}
+                  {reviewList(otherReviews)}
+                </>}
+            </section>
+          </div>
+          {detail.seasons.length > 0 && (
+            <section className="catalog-seasons">
+              <h3>Seasons</h3>
+              {detail.seasons.map((season) => (
+                <button className="secondary" key={season.season_number} aria-expanded={selectedSeason === season.season_number}
+                  onClick={() => {
+                    if (selectedSeason === season.season_number) {
+                      seasonRequest.current += 1;
+                      setSelectedSeason(undefined);
+                    } else void openSeason(season.season_number);
+                  }}>
+                  {season.name} ({season.episode_count})
+                </button>
+              ))}
+              {episodeError && selectedSeason !== undefined && <div>
+                <p className="form-error" role="alert">{episodeError}</p>
+                <button type="button" className="secondary" onClick={() => void openSeason(selectedSeason)}>Retry season episodes</button>
+              </div>}
+              {selectedSeason !== undefined && !episodes && !episodeError && <Skeleton label="Loading season episodes…" variant="episodes" />}
+              {episodes &&
+                (episodes.length ? (
+                  <ol>
+                    {episodes.map((episode) => (
+                      <li key={episode.episode_number}>
+                        <strong>{episode.name || `Episode ${episode.episode_number}`}</strong>
+                        {episode.air_date && ` · ${episode.air_date}`}
+                        {episode.overview && <p>{episode.overview}</p>}
+                        <PeopleCredits people={episode.directors} role="director" Heading="h4" />
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p>No episode information available.</p>
+                ))}
+            </section>
+          )}
+          {detail.media_type === "tv"
+            ? <PeopleCredits people={detail.creators} role="creator" />
+            : <PeopleCredits people={detail.directors} role="director" />}
+          {(detail.media_type === "tv" || cast.length > 0) && (
+            <section className="title-cast">
+              <h3>Cast &amp; crew</h3>
+              {cast.length === 0 ? <p className="muted">Cast information is unavailable.</p> : (
+                <ul className="title-cast-list">
+                  {cast.slice(0, visibleCastCount).map(actor => (
+                    <li key={actor.id}>
+                      <RouteLink className="title-cast-card" to={{ name: "cast-crew", id: actor.id, role: "acting" }}>
+                        <ActorPortrait actor={actor} size="w185" />
+                        <strong>{actor.name}</strong>
+                        {actor.characters.length > 0 && <span className="muted">{actor.characters.join(", ")}</span>}
+                      </RouteLink>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {cast.length > visibleCastCount && (
+                <button className="secondary" onClick={() => setVisibleCastCount(count => count + CAST_PAGE_SIZE)}>
+                  Show more cast
+                </button>
+              )}
+            </section>
+          )}
+      </>}
+  </section>
+  </>;
+}

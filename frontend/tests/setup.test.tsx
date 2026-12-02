@@ -49,7 +49,7 @@ describe("account setup", () => {
     next();
     expect(screen.getByRole("heading", { name: "Your favorite movies and shows" })).toBeTruthy();
     next();
-    expect(screen.getByRole("heading", { name: "Your favorite actors and directors" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Your favorite cast & crew" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
     await waitFor(() => expect(complete).toHaveBeenCalledOnce());
     const save = fetchMock.mock.calls.find(([, options]) => options.method === "PUT");

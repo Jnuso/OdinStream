@@ -17,7 +17,7 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
   renderPanel?: (panel: ReactNode) => ReactNode;
   showNext?: boolean;
   quickMark?: boolean;
-  quickFallback?: RefObject<HTMLButtonElement | null>;
+  quickFallback?: RefObject<HTMLElement | null>;
   version?: number;
 }) {
   const [progress, setProgress] = useState<Progress | null>(null);

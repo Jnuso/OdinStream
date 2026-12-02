@@ -1,3 +1,4 @@
+import OverflowMenu from "./OverflowMenu";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../data/api";
 import Modal from "./Modal";
@@ -68,13 +69,8 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
   }
 
   return <div className="profile-safety-actions">
-    <details ref={menu} className="profile-overflow" onKeyDown={event => {
-      if (event.key === "Escape" && menu.current?.open && !blockedDialog) {
-        menu.current.open = false;
-        menu.current.querySelector("summary")?.focus();
-      }
-    }}>
-      <summary className="secondary" aria-label="More profile actions"><span aria-hidden="true">⋯</span></summary>
+    <OverflowMenu menuRef={menu} className="profile-overflow" label="More profile actions"
+      summaryClassName="secondary" summary={<span aria-hidden="true">⋯</span>} keepOpen={blockedDialog}>
       <div className="profile-overflow-panel">
         <button type="button" disabled={muted === null} aria-disabled={busy || muted === null}
           onClick={() => void save("mute")}>{muted ? "Unmute" : "Mute"}</button>
@@ -89,10 +85,10 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
         {error && !blockedDialog && <p className="form-error" role="alert">{error}</p>}
         <div className="profile-overflow-status" role="status">{muteNotice && <p>{muteNotice}</p>}</div>
       </div>
-    </details>
+    </OverflowMenu>
     {blockedDialog && <Modal label="Block profile" closeDisabled={busy} initialFocus={cancelBlock} onClose={() => setBlockedDialog(false)}>
       <h2>Block {name}?</h2>
-      <p>This removes follows in both directions and hides their profile, posts, and shares. You can unblock them in Settings.</p>
+      <p>This removes follows in both directions and hides their profile, reviews, and shared titles. You can unblock them in Settings.</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="confirmation-actions">
         <button ref={cancelBlock} type="button" className="secondary" disabled={busy} onClick={() => setBlockedDialog(false)}>Cancel</button>

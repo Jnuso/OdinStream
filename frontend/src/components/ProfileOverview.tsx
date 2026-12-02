@@ -1,22 +1,18 @@
 import { useEffect, useState } from "react";
 import { favoriteKey, fetchFavorites, type Favorite } from "../data/favorites";
 import type { createPageCache } from "../data/pageCache";
-import type { MediaType } from "../data/social";
 import type { StatsPage } from "../data/viewingStats";
-import ActorCredits, { ActorPortrait } from "./ActorCredits";
+import { ActorPortrait } from "../pages/CastCrewPage";
+import RouteLink from "./RouteLink";
 import Poster from "./Poster";
 
 const favoriteLimit = 4;
 
-export function ProfileFavorites({ token, version, onManage, onOpenTitle, onChanged }: {
+export function ProfileFavorites({ token, version }: {
   token: string;
   version: number;
-  onManage: () => void;
-  onOpenTitle: (type: MediaType, id: number) => void;
-  onChanged: () => void;
 }) {
   const [favorites, setFavorites] = useState<Favorite[]>();
-  const [selected, setSelected] = useState<Favorite | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -35,7 +31,7 @@ export function ProfileFavorites({ token, version, onManage, onOpenTitle, onChan
   return <section className="profile-panel" aria-labelledby="profile-favorites-heading">
     <div className="profile-panel-heading">
       <h2 id="profile-favorites-heading">Favorites</h2>
-      <button className="text-button" onClick={onManage}>Manage favorites</button>
+      <RouteLink className="text-button" to={{ name: "profile", id: "me", section: "settings", settingsSection: "taste" }}>Edit taste</RouteLink>
     </div>
     {error && <p className="form-error" role="alert">Couldn’t load your favorites.{" "}
       <button className="text-button" onClick={() => { setError(false); setAttempt(value => value + 1); }}>Retry</button>
@@ -46,16 +42,15 @@ export function ProfileFavorites({ token, version, onManage, onOpenTitle, onChan
       {favorites.map(item => {
         const mediaType = item.media_type;
         return <li key={favoriteKey(item)}>
-          <button type="button" onClick={() => mediaType ? onOpenTitle(mediaType, item.id) : setSelected(item)}>
+          <RouteLink to={mediaType ? { name: "title", mediaType, id: item.id } : { name: "cast-crew", id: item.id, role: "acting" }}>
             {mediaType ? <Poster name={item.name} posterPath={item.poster_path ?? null} size="w185" />
               : <ActorPortrait actor={item} size="w185" />}
             <span><strong>{item.name}</strong><small>{mediaType === "movie" ? "Movie" : mediaType === "tv" ? "TV show" : "Person"}</small></span>
-          </button>
+          </RouteLink>
         </li>;
       })}
     </ul>}
-    {selected && <ActorCredits key={selected.id} actor={selected} token={token}
-      onFavoriteChange={onChanged} onClose={() => setSelected(null)} onOpenTitle={onOpenTitle} />}
+
   </section>;
 }
 

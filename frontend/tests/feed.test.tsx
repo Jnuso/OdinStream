@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import Feed from "../src/components/Feed";
+import Activity from "../src/components/Activity";
 import { clearCatalogCache } from "../src/data/catalogCache";
 import { fetchFeed, type Post } from "../src/data/social";
 
@@ -24,9 +24,9 @@ it("reports another viewer's post and confirms the submission", async () => {
   fetchMock.mockResolvedValue({ items: [own, other], next_offset: null });
   const report = vi.fn(async (_path: string, _options: RequestInit) => new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", report);
-  render(<Feed {...props} />);
+  render(<Activity {...props} />);
   const foreignPost = within(await screen.findByRole("article", { name: "Other on Their review" }));
-  const reportButton = foreignPost.getByRole("button", { name: "Report post" });
+  const reportButton = foreignPost.getByRole("button", { name: "Report review" });
   reportButton.focus();
   fireEvent.click(reportButton);
   await foreignPost.findByRole("button", { name: "Report sent" });
@@ -35,7 +35,7 @@ it("reports another viewer's post and confirms the submission", async () => {
   expect(reportButton.getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(reportButton);
   expect(report).toHaveBeenCalledOnce();
-  expect(within(screen.getByRole("article", { name: "Me on My review" })).queryByRole("button", { name: "Report post" })).toBeNull();
+  expect(within(screen.getByRole("article", { name: "Me on My review" })).queryByRole("button", { name: "Report review" })).toBeNull();
   expect(report.mock.calls[0][0]).toMatch(/\/api\/posts\/report-target\/report$/);
   expect(report.mock.calls[0][1].method).toBe("PUT");
 });
@@ -48,8 +48,8 @@ it("can retry a failed report from the same focused button", async () => {
     .mockResolvedValueOnce(Response.json({}, { status: 503 }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", report);
-  render(<Feed {...props} />);
-  const button = await screen.findByRole("button", { name: "Report post" });
+  render(<Activity {...props} />);
+  const button = await screen.findByRole("button", { name: "Report review" });
   button.focus();
   fireEvent.click(button);
   const retry = await screen.findByRole("button", { name: "Retry report" });
@@ -66,8 +66,8 @@ it("fills in missing posters from the catalog without duplicate title requests",
   fetchMock.mockResolvedValueOnce({ items: [first, second], next_offset: null });
   const catalog = vi.fn().mockResolvedValue(new Response(JSON.stringify({ poster_path: "/poster.jpg" })));
   vi.stubGlobal("fetch", catalog);
-  render(<Feed {...props} />);
-  const posters = await screen.findAllByRole("button", { name: "Open First review details" });
+  render(<Activity {...props} />);
+  const posters = await screen.findAllByRole("link", { name: "Open First review details" });
   await waitFor(() => {
     expect(posters.map(button => button.querySelector("img")?.getAttribute("src"))).toEqual([
       "https://image.tmdb.org/t/p/w185/poster.jpg",
@@ -81,39 +81,39 @@ it("fills in missing posters from the catalog without duplicate title requests",
 it("keeps the current feed visible until the next tab is ready", async () => {
   const pending = deferred();
   fetchMock.mockResolvedValueOnce(page("Following title")).mockReturnValueOnce(pending.promise);
-  const view = render(<Feed {...props} />);
-  await screen.findByRole("button", { name: /^Following title/ });
-  view.rerender(<Feed {...props} scope="public" />);
-  expect(screen.queryByText("Loading the feed…")).toBeNull();
+  const view = render(<Activity {...props} />);
+  await screen.findByRole("link", { name: /^Following title/ });
+  view.rerender(<Activity {...props} scope="public" />);
+  expect(screen.queryByText("Loading activity…")).toBeNull();
   expect(screen.getByRole("button", { name: /^Following$/, pressed: true })).toBeTruthy();
-  expect(screen.getByRole("button", { name: /^Following title/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /^Following title/ })).toBeTruthy();
   await act(async () => pending.resolve(page("Public title")));
   expect(screen.getByRole("button", { name: "Everyone", pressed: true })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /^Following title/ })).toBeNull();
-  expect(screen.getByRole("button", { name: /^Public title/ })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /^Following title/ })).toBeNull();
+  expect(screen.getByRole("link", { name: /^Public title/ })).toBeTruthy();
 });
 
 it("ignores late responses when switching tabs quickly", async () => {
   const publicRequest = deferred();
   fetchMock.mockResolvedValueOnce(page("First following"))
     .mockReturnValueOnce(publicRequest.promise).mockResolvedValueOnce(page("Fresh following"));
-  const view = render(<Feed {...props} />);
-  await screen.findByRole("button", { name: /^First following/ });
-  view.rerender(<Feed {...props} scope="public" />);
-  view.rerender(<Feed {...props} scope="following" />);
-  await screen.findByRole("button", { name: /^Fresh following/ });
+  const view = render(<Activity {...props} />);
+  await screen.findByRole("link", { name: /^First following/ });
+  view.rerender(<Activity {...props} scope="public" />);
+  view.rerender(<Activity {...props} scope="following" />);
+  await screen.findByRole("link", { name: /^Fresh following/ });
   await act(async () => publicRequest.resolve(page("Stale public")));
-  expect(screen.queryByRole("button", { name: /^Stale public/ })).toBeNull();
-  expect(screen.getByRole("button", { name: /^Fresh following/ })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /^Stale public/ })).toBeNull();
+  expect(screen.getByRole("link", { name: /^Fresh following/ })).toBeTruthy();
 });
 
 it("does not retain another account's feed when the session changes", async () => {
   const pending = deferred();
   fetchMock.mockResolvedValueOnce(page("Private title")).mockReturnValueOnce(pending.promise);
-  const view = render(<Feed {...props} />);
-  await screen.findByRole("button", { name: /^Private title/ });
-  view.rerender(<Feed {...props} token="another-token" viewerId="another-user" />);
-  expect(screen.queryByRole("button", { name: /^Private title/ })).toBeNull();
-  expect(screen.getByText("Loading the feed…")).toBeTruthy();
+  const view = render(<Activity {...props} />);
+  await screen.findByRole("link", { name: /^Private title/ });
+  view.rerender(<Activity {...props} token="another-token" viewerId="another-user" />);
+  expect(screen.queryByRole("link", { name: /^Private title/ })).toBeNull();
+  expect(screen.getByText("Loading activity…")).toBeTruthy();
   await act(async () => pending.resolve(page("New account title")));
 });

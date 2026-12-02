@@ -1,3 +1,4 @@
+import Tabs from "./Tabs";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   avatarColor,
@@ -5,10 +6,10 @@ import {
   fetchProfilePosts,
   initials,
   setFollow,
-  type Post,
+  type Review,
   type Profile as ProfileData,
 } from "../data/social";
-import PostList from "./PostList";
+import ReviewList from "./ReviewList";
 import { api } from "../data/api";
 import ProfileConnections, { type ConnectionDirection } from "./ProfileConnections";
 import { ProfileSafetyActions } from "./ProfileSafety";
@@ -28,7 +29,7 @@ export default function Profile({
   profileId,
   reloadKey,
   onOpenProfile,
-  onOpenTitle,
+
   onEdit,
   onChanged,
   onPostDeleted,
@@ -47,8 +48,7 @@ export default function Profile({
   profileId: string;
   reloadKey: number;
   onOpenProfile: (id: string) => void;
-  onOpenTitle: (mediaType: Post["media_type"], tmdbId: number) => void;
-  onEdit: (post: Post) => void;
+  onEdit: (post: Review) => void;
   onChanged: () => void;
   onPostDeleted?: () => void;
   onSafetyChanged?: () => void;
@@ -61,14 +61,14 @@ export default function Profile({
   requestCount?: ReactNode;
   ownProfile?: {
     summary: ReturnType<typeof createPageCache<ProfileData>>;
-    posts: ReturnType<typeof createPageCache<Post[]>>;
+    posts: ReturnType<typeof createPageCache<Review[]>>;
   };
 }) {
   const target = profileId === "me" ? viewerId : profileId;
   const isSelf = target === viewerId;
   const showOverview = !isSelf || activeSection === "overview";
   const [profile, setProfile] = useState<ProfileData | null>(() => (isSelf && ownProfile?.summary.peek()) || null);
-  const [posts, setPosts] = useState<Post[] | null>(() => (isSelf && ownProfile?.posts.peek()) || null);
+  const [posts, setPosts] = useState<Review[] | null>(() => (isSelf && ownProfile?.posts.peek()) || null);
   const [loadedFor, setLoadedFor] = useState<{ token: string; target: string } | null>(() =>
     isSelf && ownProfile?.summary.peek() ? { token, target } : null);
   const [error, setError] = useState("");
@@ -175,7 +175,7 @@ export default function Profile({
         </div>
           {canViewPosts && <div className="profile-stats" aria-label="Profile statistics">
             <span>
-              <strong>{profile.post_count}</strong> Posts
+              <strong>{profile.post_count}</strong> Reviews
             </span>
             {(["followers", "following"] as const).map((direction) => {
               const stat = direction === "followers"
@@ -191,12 +191,13 @@ export default function Profile({
           </div>}
       </section>
       {isSelf && onSectionChange && <div className="profile-tabs feed-tabs">
-        <div className="profile-tab-list" role="group" aria-label="Profile sections">
-          <button className={showOverview ? "active" : ""} aria-pressed={showOverview}
-            onClick={() => onSectionChange("overview")}>Overview</button>
-          <button className={showOverview ? "" : "active"} aria-pressed={!showOverview}
-            onClick={() => { if (showOverview) onSectionChange("settings", "profile"); }}>Settings</button>
-        </div>
+        <Tabs<ProfileSection> className="profile-tab-list" label="Profile sections"
+          active={showOverview ? "overview" : "settings"}
+          options={[{ id: "overview", label: "Overview" }, { id: "settings", label: <>Settings {requestCount}</> }]}
+          onChange={section => {
+            if (section === "overview") onSectionChange(section);
+            else if (showOverview) onSectionChange(section, "profile");
+          }} />
         {requestCount && <button className="profile-requests-shortcut" onClick={() => onSectionChange("settings", "people")}>
           Follow requests {requestCount}
         </button>}
@@ -216,7 +217,7 @@ export default function Profile({
       {!showOverview && onSectionChange && <ProfileSettings activePanel={settingsSection}
         onPanelChange={panel => onSectionChange("settings", panel)} requests={requestCount}
         panels={{
-          recommendations: settings?.recommendations,
+          taste: settings?.taste,
           people: settings?.people,
           data: settings?.data,
           account: settings?.account,
@@ -232,13 +233,12 @@ export default function Profile({
           {canViewPosts ? <><div className="section-heading">
             <h2>{isSelf ? "Recent" : `${profile.display_name.split(" ")[0]}’s`} ratings &amp; reviews</h2>
           </div>
-          {posts ? <PostList
+          {posts ? <ReviewList
             token={token}
             posts={posts}
             showProfileLink={false}
             viewerId={viewerId}
-            onOpenProfile={onOpenProfile}
-            onOpenTitle={onOpenTitle}
+
             onEdit={onEdit}
             onDeleted={() => {
               ownProfile?.posts.invalidate();
@@ -247,7 +247,7 @@ export default function Profile({
             }}
             empty={
               <section className="empty">
-                <h2>No posts yet.</h2>
+                <h2>No reviews yet.</h2>
                 <p>Ratings and reviews will appear here.</p>
               </section>
             }

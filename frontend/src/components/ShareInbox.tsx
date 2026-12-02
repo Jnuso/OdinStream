@@ -1,6 +1,7 @@
+import RouteLink from "./RouteLink";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../data/api";
-import { formatYear, type MediaType } from "../data/social";
+import { formatYear } from "../data/social";
 import { dismissShare, fetchShares, markShareSeen, type InboxCursor, type TitleShare } from "../data/titleShares";
 import Poster from "./Poster";
 import Skeleton from "./Skeleton";
@@ -8,7 +9,6 @@ import "./TitleShares.css";
 
 type ShareActions = {
   token: string;
-  onOpenTitle: (type: MediaType, id: number) => void;
   onSharesChanged: () => void;
   onSaved: () => void;
 };
@@ -19,14 +19,24 @@ export function UnseenShareBadge({ count }: { count: number }) {
   </span> : null;
 }
 
-export function SentToYou({ items, onInbox, ...actions }: ShareActions & { items: TitleShare[]; onInbox: () => void }) {
+export function InboxTeaser({ items, token, onSharesChanged }: Pick<ShareActions, "token" | "onSharesChanged"> & { items: TitleShare[] }) {
   if (!items.length) return null;
   return <section className="sent-to-you" aria-labelledby="sent-to-you-heading">
     <div className="home-section-heading">
-      <h2 id="sent-to-you-heading">Sent to you</h2>
-      <button className="text-button" onClick={onInbox}>View inbox</button>
+      <h2 id="sent-to-you-heading">Inbox</h2>
+      <RouteLink className="text-button" to={{ name: "activity", tab: "inbox" }}>Open inbox</RouteLink>
     </div>
-    <ul className="title-share-list title-share-row">{items.map(item => <ShareCard key={item.id} item={item} {...actions} />)}</ul>
+    <ul className="title-share-list title-share-row">{items.map(item => <li key={item.id}>
+      <RouteLink className="title-share-card" to={{ name: "title", mediaType: item.media_type, id: item.tmdb_id }}
+        onClick={event => {
+          if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+            void markShareSeen(token, item.id).then(onSharesChanged).catch(() => {});
+          }
+        }}>
+        <Poster name={item.title_name} posterPath={item.poster_path} size="w185" />
+        <div className="title-share-copy"><strong>{item.title_name}</strong><p className="muted">From {item.sender_name}</p></div>
+      </RouteLink>
+    </li>)}</ul>
   </section>;
 }
 
@@ -70,7 +80,7 @@ export default function ShareInbox(actions: ShareActions) {
     {!items && !error && <Skeleton label="Loading your inbox…" variant="rows" />}
     {items && (items.length > 0 ? <ul className="title-share-list">
       {items.map(item => <ShareCard key={item.id} item={item} {...actions} onItemChanged={dismissed => updateItem(item.id, dismissed)} />)}
-    </ul> : <p className="empty">{next ? "More shares are available." : "No titles have been sent to you yet."}</p>)}
+    </ul> : <p className="empty">{next ? "More shares are available." : "Your Inbox is empty."}</p>)}
     {(next || error) && <button className="secondary" disabled={loading} onClick={() => {
       if (!controller.current) return;
       setLoading(true);
@@ -80,7 +90,7 @@ export default function ShareInbox(actions: ShareActions) {
   </section>;
 }
 
-function ShareCard({ item, token, onOpenTitle, onSharesChanged, onSaved, onItemChanged }: ShareActions & {
+function ShareCard({ item, token, onSharesChanged, onSaved, onItemChanged }: ShareActions & {
   item: TitleShare; onItemChanged?: (dismissed: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -95,7 +105,6 @@ function ShareCard({ item, token, onOpenTitle, onSharesChanged, onSaved, onItemC
   }
 
   async function open() {
-    onOpenTitle(item.media_type, item.tmdb_id);
     if (seen || item.seen_at) return;
     setBusy(true);
     setError("");
@@ -153,7 +162,11 @@ function ShareCard({ item, token, onOpenTitle, onSharesChanged, onSaved, onItemC
       <p className="muted">From {item.sender_name}{!seen && !item.seen_at && <span className="share-unseen"> · New</span>}</p>
       {item.note && <p className="title-share-note">{item.note}</p>}
       <div className="share-buttons">
-        <button className="secondary" aria-label={`Open ${item.title_name}`} disabled={busy} onClick={() => void open()}>Open</button>
+        <RouteLink className="secondary" aria-label={`Open ${item.title_name}`}
+          to={{ name: "title", mediaType: item.media_type, id: item.tmdb_id }}
+          onClick={event => {
+            if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && !busy) void open();
+          }}>Open</RouteLink>
         <button className="secondary" aria-label={`Add ${item.title_name} to watchlist`} disabled={busy || Boolean(saved)}
           onClick={() => void save()}>Add to watchlist</button>
         <button className="text-button" aria-label={`Dismiss ${item.title_name}`} disabled={busy} onClick={() => void dismiss()}>Dismiss</button>
