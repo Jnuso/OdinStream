@@ -18,14 +18,18 @@ export default function FollowRequests({ model, onOpenProfile, showEmpty = false
     if (!model.items.some(item => item.user_id === pending.id)) {
       if (document.activeElement === pending.trigger || document.activeElement === document.body) heading.current?.focus();
       restoreFocus.current = null;
-    } else if (!model.busy) restoreFocus.current = null;
+    }
   }, [model.items, model.busy]);
 
   function resolve(id: string, action: "approve" | "decline", trigger: HTMLButtonElement) {
     if (model.busy || model.loadingMore) return;
     setInteracted(true);
     restoreFocus.current = document.activeElement === trigger ? { id, trigger } : null;
-    void model.resolve(id, action);
+    void model.resolve(id, action).then(saved => {
+      if (restoreFocus.current?.trigger !== trigger) return;
+      if (saved && (document.activeElement === trigger || document.activeElement === document.body)) heading.current?.focus();
+      restoreFocus.current = null;
+    });
   }
 
   if (!showEmpty && !model.items.length && !model.error && !interacted) return null;

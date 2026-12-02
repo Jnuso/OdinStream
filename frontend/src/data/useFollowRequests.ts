@@ -72,8 +72,10 @@ export function useFollowRequests(token: string | null, owner: string, enabled: 
       if (loadedRange.current.owner === owner) loadedRange.current.count = Math.max(0, loadedRange.current.count - 1);
       setSnapshot(previous => previous?.owner === owner ? { ...previous, items: previous.items.filter(item => item.user_id !== id), next_offset: previous.next_offset === null ? null : Math.max(0, previous.next_offset - 1), error: "" } : previous);
       onChanged();
+      return true;
     } catch (err) {
       if (current === lifecycle.current) setSnapshot(previous => previous?.owner === owner ? { ...previous, error: err instanceof Error ? err.message : "Could not update follow request." } : previous);
+      return false;
     } finally {
       if (current === lifecycle.current) {
         mutation.current = false;
