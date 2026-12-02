@@ -258,7 +258,7 @@ time {
   padding: 4px 0;
 }
 .post-footer button:hover {
-  text-decoration: underline;
+  color: var(--accent-text);
 }
 .post-footer button span {
   margin-left: 8px;
@@ -908,7 +908,7 @@ footer button {
 .primary, .secondary { gap: 9px; border-radius: 8px; font-size: 14px; min-height: 42px; }
 .secondary:hover { background: var(--accent-soft); border-color: var(--line); }
 .text-button { color: var(--accent-text); padding: 10px 0; font-size: 13px; }
-.text-button:hover { text-decoration: underline; }
+.text-button:hover { color: var(--ink); }
 .section-heading { gap: 16px; align-items: baseline; flex-wrap: wrap; border-bottom-color: var(--line); }
 .section-heading h2 { font-weight: 600; font-size: 17px; }
 .section-heading .small { max-width: 55ch; font-size: 12px; line-height: 1.6; }
@@ -987,7 +987,7 @@ footer button {
 .actor-overview p { margin: 8px 0; }
 .actor-role em, .actor-read-more { color: var(--accent-text); }
 .actor-bio { line-height: 1.55; white-space: pre-line; }
-.actor-read-more { margin-left: 8px; padding: 2px 4px; background: transparent; border: 0; text-decoration: underline; }
+.actor-read-more { margin-left: 8px; padding: 2px 4px; background: transparent; border: 0; color: var(--accent-text); }
 .actor-featured { border-top: 1px solid #ffffff26; margin-top: 16px; }
 .actor-featured h3, .actor-filmography-title { margin: 14px 0 10px; }
 .actor-featured .title-cast-list { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -1227,7 +1227,7 @@ h1, .page-heading h1, dialog h2, .account-auth h1, .actor-heading h1 {
 .provider-badge-inline.has-provider { display: inline-block; margin-top: var(--space-1); }
 .recommendation-grid .poster-image { object-fit: cover; }
 .empty button { margin: var(--space-2) var(--space-1) 0; }
-footer a { text-decoration: underline; text-underline-offset: 2px; }
+footer a { color: var(--accent-text); }
 
 .poster-image, .poster-fallback, .recommendation-grid :is(.poster-image, .poster-fallback) {
   border-radius: var(--radius-poster);
