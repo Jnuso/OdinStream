@@ -116,3 +116,23 @@ it("clears the recovery password draft when a different account becomes active",
   }));
   expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
 });
+
+it("gives settings sections distinct identities and retains credential drafts on token refresh", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    window.location.hash = "#/profile/me/settings";
+    mocks.api.mockImplementation(async path => path === "/api/me/setup" ? { setup_complete: true }
+      : path === "/api/me/profile" ? { id: "test-user", display_name: "Viewer", handle: "viewer", bio: "",
+        visibility: "public", post_count: 0, follower_count: 0, following_count: 0 }
+        : { items: [], next_offset: null });
+    render(<App />);
+    await act(async () => mocks.authChanged!("SIGNED_IN", session));
+    const email = await screen.findByLabelText("New email");
+    fireEvent.change(email, { target: { value: "draft@example.test" } });
+    await act(async () => mocks.authChanged!("TOKEN_REFRESHED", { ...session, access_token: "refreshed-token" }));
+    expect((await screen.findByLabelText("New email") as HTMLInputElement).value).toBe("draft@example.test");
+    expect(errors.mock.calls.filter(call => String(call[0]).includes("same key"))).toEqual([]);
+  } finally {
+    errors.mockRestore();
+  }
+});

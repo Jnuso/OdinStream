@@ -9,7 +9,7 @@ const changed = vi.fn();
 const open = vi.fn();
 function Harness({ owner = "me" }: { owner?: string }) {
   const model = useFollowRequests(owner, owner, true, 0, changed);
-  return <FollowRequests model={model} onOpenProfile={open} />;
+  return <FollowRequests key={owner} model={model} onOpenProfile={open} />;
 }
 const people = [
   { user_id: "maya", display_name: "Maya", handle: "maya.watches", created_at: "2026-11-19T12:00:00Z" },
@@ -34,11 +34,17 @@ function fixture({ fail = false, paginated = false } = {}) {
 it("approves and declines requests, updating the badge until none remain", async () => {
   const fetchMock = fixture(); render(<Harness />);
   await screen.findByRole("img", { name: "2 pending follow requests" });
-  fireEvent.click(screen.getByRole("button", { name: "Approve Maya" }));
+  const approve = screen.getByRole("button", { name: "Approve Maya" });
+  approve.focus();
+  fireEvent.click(approve);
   await screen.findByRole("img", { name: "1 pending follow request" });
   expect(screen.queryByRole("button", { name: "Approve Maya" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Decline Leo" }));
-  await waitFor(() => expect(screen.queryByRole("heading", { name: "Follow requests" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow requests" })));
+  const decline = screen.getByRole("button", { name: "Decline Leo" });
+  decline.focus();
+  fireEvent.click(decline);
+  await screen.findByText("No pending follow requests.");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow requests" })));
   expect(screen.queryByRole("img")).toBeNull();
   expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/maya/approve") && init?.method === "POST")).toBe(true);
   expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/leo/decline") && init?.method === "POST")).toBe(true);
@@ -46,10 +52,23 @@ it("approves and declines requests, updating the badge until none remain", async
 
 it("retains a request and its count when approval fails", async () => {
   fixture({ fail: true }); render(<Harness />);
-  fireEvent.click(await screen.findByRole("button", { name: "Approve Maya" }));
+  const approve = await screen.findByRole("button", { name: "Approve Maya" });
+  approve.focus();
+  fireEvent.click(approve);
   expect((await screen.findByRole("alert")).textContent).toContain("Could not save");
   expect(screen.getByRole("button", { name: "Approve Maya" })).toBeTruthy();
   expect(screen.getByRole("img", { name: "2 pending follow requests" })).toBeTruthy();
+  expect(document.activeElement).toBe(approve);
+});
+
+it("does not move focus back when the viewer leaves a resolving request", async () => {
+  fixture(); render(<><Harness /><button>Other action</button></>);
+  const approve = await screen.findByRole("button", { name: "Approve Maya" });
+  const other = screen.getByRole("button", { name: "Other action" });
+  approve.focus();
+  act(() => { approve.click(); other.focus(); });
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Approve Maya" })).toBeNull());
+  expect(document.activeElement).toBe(other);
 });
 
 it("loads additional requests and opens requester profiles", async () => {

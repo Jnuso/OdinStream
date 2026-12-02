@@ -140,7 +140,7 @@ export default function App() {
     }} onSignOut={() => void signOut("local")} />;
   }
 
-  const account = (embedded = false) => <Account key={viewerId || "guest"} session={session} recovery={recovery} callbackError={auth.authError}
+  const account = (embedded = false) => <Account key={`account-${viewerId || "guest"}`} session={session} recovery={recovery} callbackError={auth.authError}
     embedded={embedded} onClearCallbackError={auth.dismissAuthError} onRecoveryComplete={auth.finishRecovery}
     onSignedIn={() => setPage("home")} onDeleted={() => {
       void supabase?.auth.signOut({ scope: "local" });
@@ -206,7 +206,7 @@ export default function App() {
           <AccountFavorites key={`favorites-${viewerId}`} token={token} onChange={caches.refreshFavorites} />
         </div>}
         settings={<div className="profile-settings-content">
-          <FollowRequests model={requests} onOpenProfile={openProfile} />
+          <FollowRequests key={`requests-${viewerId}`} model={requests} onOpenProfile={openProfile} />
           <ProfileSafetySettings key={viewerId} token={token} onChanged={refreshSafety} />
           <section className="account-preferences library-import-settings">
             <h2>Import your library</h2>
