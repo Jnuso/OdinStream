@@ -1,5 +1,37 @@
 # OdinStream Develop Backlog and Recommendation Plan
 
+## December 1 implementation and verification review
+
+The `codex/mvp-completion` branch starts from fetched `origin/develop` at `ad7c1f5`. Review covered repository Markdown guides, course assignment text, proposal PDFs, and syllabus text, followed by code and automated checks. Older planning documents list work that is already implemented; their unchecked boxes are not proof of a missing feature.
+
+Release status checked through GitHub on December 1: [PR #19](https://github.com/Jnuso/OdinStream/pull/19) and [PR #18](https://github.com/Jnuso/OdinStream/pull/18) are merged. [PR #21](https://github.com/Jnuso/OdinStream/pull/21) subsequently added spoilers and country selection to `main` at `b1756e7`; `develop` remains at `ad7c1f5`. The latest main [frontend](https://github.com/Jnuso/OdinStream/actions/runs/46783551936), [backend](https://github.com/Jnuso/OdinStream/actions/runs/46783552148), and [migration](https://github.com/Jnuso/OdinStream/actions/runs/46783552000) workflows passed. This branch retains the requested develop base; the team should reconcile the newer main changes before promotion. The U.S.-only and no-spoilers descriptions below describe this branch's implementation, not the newer main release.
+
+Completed in this branch:
+
+- Profile reviews expose the API's `next_offset` through **Load more reviews**, including the owner's cached first page. Failed requests preserve visible reviews and retry the same offset. Navigation, session changes, and refreshes discard obsolete page responses. Overlapping review IDs appear once, and the final-page control retains keyboard focus.
+- Feed pagination failures preserve displayed posts and offer a retry for the failed offset. Appended pages remove overlapping IDs, ignore obsolete responses after switching feeds, and retain keyboard focus when the last page arrives.
+- Frontend CI runs the existing lint command as well as tests and the production build.
+- Follow approvals and request pagination no longer block a newly selected account. Late follow responses from a previous profile cannot replace the current profile with an error. Review save/delete dialogs prevent duplicate requests, keep pending operations open, retain keyboard focus, and ignore completions after unmount.
+- Account deletion, onboarding, profile edits, preferences, favorites, unblock/unmute, and title-share operations ignore obsolete completions after account changes or unmount. Pending writes reject duplicate submissions; profile edit drafts survive same-account token refreshes.
+- An opt-in local integration suite and a separate CI workflow exercise real Auth, PostgreSQL, and RLS using temporary accounts and a generated least-privilege login. It includes signup and recovery through captured local email, private follows, shares, block/mute, persistence, account-deletion cascades, concurrent duplicate saves, and RLS isolation across reused pooled connections. The preparation script keeps the existing local stack intact and rejects another project's configuration or unexpected port mappings.
+- A root README links setup, verification, current API behavior, and deployment/demo guides. The contract and setup guides no longer describe follow-request management, profile visibility, and account-deletion forms as missing.
+
+Verification: the frontend suite passed **180 tests** on bundled Node 24.22.3, TypeScript and the production build passed, and lint completed with the existing React warnings. Backend verification includes **253 unit tests**, **215 database assertions**, **three real local integration paths**, and **nine deployment-smoke logic tests**. The offline recommendation scorecard passed its status, eligibility, fill, relevance, and upstream-budget gates (synthetic mean nDCG 0.363 → 1.000). Browser checks verified visitor movie/TV search, watch options, TV episodes, mobile layout at 390px, dialog focus wrapping, and Escape returning focus to the result. The development frontend/API public post-deploy smoke passed with readiness, security headers, frontend assets, catalog, and CORS checks enabled. Authenticated hosted smoke was skipped because disposable-account credentials were not configured. Local integration passes do not establish hosted configuration, persistence, or email delivery; the new CI workflow has not yet run on GitHub.
+
+A separate ignored compatibility snapshot combined these changes with `main` at `b1756e7` without changing this branch. Its latest frontend check passed 189 tests and TypeScript, including the Settings and share guards. Earlier backend checks passed 256 unit tests, 220 database assertions, and two local integration paths. This is scratch verification, not a merge or a substitute for CI after reconciliation. The backend dependency audit reported no known advisories across 29 installed packages.
+
+The hosted smoke workflow showed zero runs in GitHub. No dispatch was made: the available GitHub connector cannot dispatch workflows, the browser is signed out, and the GitHub CLI is unavailable. The isolated integration workflow added here also awaits its first GitHub run.
+
+Next work, in priority order:
+
+1. Run authenticated deployment smoke with the dedicated disposable account configured through the secret store. Record API and frontend revisions and confirm their intended Supabase project in the hosting dashboards.
+2. Complete hosted signup confirmation/resend, recovery, expired-link, and deletion checks using a disposable mailbox. Confirm deletion cascades and the behavior of an already-issued token. Configure dedicated SMTP if the release needs reliable delivery beyond the development service.
+3. Exercise the two-account private-profile path: request, approve, review visibility, unfollow/remove, block/unblock, mute/unmute, and shares. Repeat core visitor/library/progress paths on mobile and with a keyboard. Check a profile with more than 30 reviews, including a failed older-page request.
+4. Measure hosted recommendation latency and ask viewers to assess picks; the synthetic scorecard is regression evidence rather than a substitute for those judgments.
+5. Reconcile develop with the newer main changes for spoilers and country selection, then agree on a promotion PR for this work and obtain teammate review. PRs #18/#19 are already merged. Confirm the target migration environment and rehearse the demo using the current script. Keep original proposal assignments and dates provisional until the team confirms them.
+
+The sections below preserve earlier planning and evaluation history. Their PR states are superseded by the release check above; deployment snapshots and historical test counts remain historical.
+
 November 30, 2026 · The local recommendation review branch is based on `develop` at `a63c428`. The offline scorecard retains `af92be4` as its comparison point. The immediate work is to verify hosted flows and agree on the release path to `main`. [Current development base](https://github.com/Jnuso/OdinStream/commit/a63c428da4b06cc344a62477233e19716b27f111) · [Comparison snapshot](https://github.com/Jnuso/OdinStream/commit/af92be47ce71e904d27d0694401013624ec650e4)
 
 ## Remaining work

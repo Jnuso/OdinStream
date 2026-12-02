@@ -27,6 +27,31 @@ From `backend`, install the test dependencies and run the suite:
 
 GitHub Actions runs the same suite on pushes, pull requests, and manual runs. It checks the HTTP responses in the test client, not database connectivity or a deployed server.
 
+## Local Auth and database integration
+
+The opt-in suite in `integration/` uses real local Supabase Auth and PostgreSQL through a generated non-superuser login with membership in `odin_api`. Only TMDB is stubbed. It verifies onboarding, persisted library data, owner boundaries, RLS without an explicit owner filter, episode marks, private follow approval, numeric ratings, shares, block/mute, password-confirmed deletion with database cascades, concurrent duplicate saves, and RLS isolation across reused pooled connections. A separate path verifies real locally captured signup and recovery emails, PKCE, password replacement, and rejection of reused/invalid links.
+
+With Docker running and the test requirements installed, prepare and verify a separate project from the repository root using Python 3.11+:
+
+```powershell
+.\backend\.venv\Scripts\python backend/scripts/prepare_local_qa.py
+npx --yes supabase@2.95.3 --workdir .secrets/mvp-qa start --exclude realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,postgrest
+npx --yes supabase@2.95.3 --workdir .secrets/mvp-qa test db
+$env:ODIN_LOCAL_STACK_DIR = (Resolve-Path .secrets/mvp-qa).Path
+cd backend
+.\.venv\Scripts\python -m unittest discover -s integration -v
+```
+
+The preparation script copies migrations and database tests into ignored `.secrets/mvp-qa`, uses project `odin-mvp-qa`, and maps ports to 56320–56329. It leaves the normal local project intact. Refresh the copied configuration before testing new migrations. No database reset is needed. Keep the CLI's generated local keys out of logs and chat; CI captures startup output in an ignored file.
+
+The suite refuses non-loopback Auth/database targets and projects that are not named `odin-*-qa`. It generates temporary accounts and a runtime login and removes them after each check. With no `ODIN_LOCAL_STACK_DIR`, the integration tests are skipped. Hosted configuration, email delivery, browser rendering, and live TMDB behavior still require separate acceptance checks. GitHub Actions runs this suite in **Local Auth and database integration** using an ephemeral runner with no hosted secrets.
+
+From the repository root, stop only this test project when finished:
+
+```powershell
+npx --yes supabase@2.95.3 --workdir .secrets/mvp-qa stop
+```
+
 ## Production architecture and security hardening
 
 - **Connection pooling (`backend/app/db.py`):** Database access uses a shared `psycopg-pool` `ConnectionPool` (`connect_timeout=5`) with transaction-local `set local role odin_api` and `set_config('app.user_id', ..., true)`.
@@ -42,13 +67,13 @@ GitHub Actions runs the same suite on pushes, pull requests, and manual runs. It
 
 New profiles remain private until setup is complete. Use `PATCH /api/me/profile/visibility` with `{"visibility":"private"}` or `{"visibility":"public"}` to change it. `PUT /api/profiles/{user_id}/follow` follows a public profile or requests a private one; inspect `viewer_follows` and `viewer_requested` on the profile to distinguish them. `DELETE` on the same route cancels a request or unfollows. The profile owner can list `GET /api/me/follow-requests`, then POST to `/api/me/follow-requests/{requester_id}/approve` or `/decline`; `DELETE /api/me/followers/{user_id}` removes a follower. Existing followers remain when a profile becomes private. When a private profile becomes public, pending requests are automatically approved. Private posts are excluded from public feeds and are visible only to approved followers and the owner.
 
-The frontend exposes profile privacy settings and follow-request management. Account deletion is described below. Deployment still requires separate frontend configuration, a provisioned least-privilege database login, secrets, and hosted end-to-end checks. The broader API contract remains a proposal and differs from the implemented paths and response formats.
+The frontend exposes profile privacy settings and follow-request management. Account deletion is described below. Deployment still requires separate frontend configuration, a provisioned least-privilege database login, secrets, and hosted end-to-end checks. The [API contract](../documentation/project/api-contract.md) documents the implemented paths, response formats, and remaining limitations.
 
 ## Account deletion
 
 `DELETE /api/me` requires a verified bearer token and JSON `{"password":"..."}`. The backend checks the password with Supabase, verifies that the returned user ID matches the session, and requests a hard deletion through Supabase Auth. Existing foreign keys cascade to the app-owned tables. Configure `SUPABASE_PUBLISHABLE_KEY` and the server-only `SUPABASE_SECRET_KEY` (or legacy service-role key); never expose the secret to the browser. Missing configuration, an incorrect password, an upstream failure, or an account without an email/password fails closed. The frontend requires the current password and an explicit `DELETE` confirmation.
 
-Supabase access tokens already issued before deletion can remain valid until expiration because this backend verifies JWTs locally. Database cascades remove the account-owned data, but the token may still access authenticated public endpoints until it expires. The frontend presents a password confirmation and requires typing `DELETE` before calling this endpoint. The endpoint also does not remove future external copies or Storage objects. Validate the deletion flow against a disposable hosted account and resolve those limits before production use. See [Supabase user management](https://supabase.com/docs/guides/auth/managing-user-data).
+Supabase access tokens issued before deletion can still pass local JWT signature and expiration checks. The database setup guard rejects application endpoints after the profile is deleted. In the isolated local integration check, an old token received `setup_complete: false` from `/api/me/setup` and `403 setup_required` from `/api/feed`; the API did not recreate the deleted profile. This is not token revocation. The frontend requires the current password and an explicit `DELETE` confirmation. The endpoint does not remove future external copies or Storage objects. Repeat the deletion and old-session checks against a disposable hosted account before release. See [Supabase user management](https://supabase.com/docs/guides/auth/managing-user-data).
 
 ## First-time setup
 

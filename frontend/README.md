@@ -48,6 +48,12 @@ Open the deployed HTTPS site in your phone’s browser. In Chrome, use **Install
 
 The frontend uses FastAPI and Supabase Auth for accounts, profiles, following, feeds, and reviews. The post composer supports ratings from 0.5 to 5 stars in half-star increments, with an optional written review. Viewers can edit or delete their own posts. Profile Tastes saves genre and streaming-service preferences for recommendations, and watch availability covers the United States.
 
+Profiles show the first 30 reviews and offer **Load more reviews** when another page exists. Failed page requests keep the displayed reviews and offer a retry. Changing profiles or sessions ignores late page responses. The owner's in-memory cache retains the first page and its pagination metadata; returning to Reviews starts from that page. Offset pagination may shift during concurrent changes; refreshing reloads the newest page.
+
+Feeds also keep loaded posts visible when an older-page request fails. **Retry loading posts** retries that offset. Appended feed and profile pages remove overlapping post IDs. Their final-page buttons remain focusable with `aria-disabled` so keyboard users retain focus and hear the completion status.
+
+Review save/delete dialogs stay open while submitting and reject duplicate submissions. Their submit buttons retain focus during the request; failures keep the draft or confirmation available for retry. Leaving a screen or switching accounts discards obsolete UI completions. Follow-request busy state belongs to the current account, and a late follow failure from a previously opened profile cannot replace the current profile with an error.
+
 Navigation is encoded in the URL hash. Refresh and browser Back/Forward retain the selected feed or profile and Following/Public tab.
 
 ## Import a library

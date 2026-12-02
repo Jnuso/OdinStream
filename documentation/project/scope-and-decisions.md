@@ -2,6 +2,8 @@
 
 Status: draft for team review. The decisions explicitly made in this project chat are distinguished from proposed details and unresolved questions.
 
+Implementation note: `develop` now supports private profiles and approval requests, 0.5–5 ratings in half-star increments, persisted watch dates, and recommendations using favorites, ratings, and library activity. The [API contract](api-contract.md) records those implemented rules; the [current work review](develop-backlog-and-recommendation-plan.md#december-1-implementation-and-verification-review) separates verification gaps from missing code. The proposals and questions below retain their original planning context and do not imply that these features remain unimplemented or that the team has approved every implementation choice.
+
 ## Product and users
 
 Odin Stream is a browser-based movie and television tracking application. It helps viewers discover titles and where to watch them, maintain a personal library and episode progress, and share ratings and reviews. See [users and goals](users/users-and-goals.md).

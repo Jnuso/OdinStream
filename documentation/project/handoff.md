@@ -1,14 +1,22 @@
 # Odin Stream project handoff
 
+## Current branch review
+
+`codex/mvp-completion` starts from `origin/develop` at `ad7c1f5`. It adds profile-review pagination, feed pagination recovery, account/profile transition fixes, safer review dialogs, frontend lint in CI, real local Auth/database integration checks and their CI workflow, and reconciled documentation. The [current work review](develop-backlog-and-recommendation-plan.md#december-1-implementation-and-verification-review) records remaining acceptance work and verification evidence.
+
+GitHub now shows PRs #18/#19 merged, with [PR #21](https://github.com/Jnuso/OdinStream/pull/21) adding spoilers and country selection to main afterward. `main` is at `b1756e7`, while develop remains at this branch's base. Main's latest frontend, backend, and migration workflows passed. Reconcile that difference before promoting this branch; its API documentation and local checks cover the develop implementation.
+
+Local checks passed 180 frontend tests, 253 backend unit tests, 215 database assertions, three real local Auth/API integration paths, nine smoke-logic tests, and the offline recommendation scorecard. Browser visitor paths passed on desktop and mobile, and public post-deploy checks passed against the development Render frontend/API. Signed-in hosted smoke was skipped because disposable-account credentials were not configured. The backend dependency audit found no known advisories across 29 installed packages. The new local integration CI workflow awaits its first GitHub run; the hosted smoke workflow still has zero runs and was not dispatched. The reviewed frontend fixes and local integration suite are committed on `codex/mvp-completion`. No hosted database migrations, deployments, pushes, or merges were performed as part of this branch review. The temporary QA stack and preview were stopped; the existing local Supabase project was preserved.
+
 ## Develop verification on December 1, 2026
 
 The development Render frontend, API health and readiness endpoints, and a sampled catalog title returned HTTP 200. The first health check took 28 seconds, followed by 0.22 seconds for a repeat request. Backend TMDB responses use a shared catalog cache, and the local develop changes add a three-minute per-viewer recommendation cache. [Deployment runbook](deployment-runbook.md)
 
 Signup confirmation and password recovery passed on an isolated local Supabase project with Mailpit. The local develop work also includes a repeatable three-viewer seed, a verified Chromium install manifest, and an authenticated deployment smoke mode. Hosted email delivery, the automatic post-deploy workflow, and hosted error tracking still need deployment configuration or verification. [Email verification](email-delivery.md) · [Demo script](demo-script.md)
 
-## Original planning status
+## Original planning status (historical)
 
-The repository is https://github.com/Jnuso/OdinStream. The planning documents, draft backlog, and TMDB live checks were prepared on `test/tmdb-api`; check Git status and the remote before making changes. The `main` branch was at `4b010a2` when this handoff was updated. Remote branches `chore/frontend-setup` and `feat/social-prototype` contain frontend work; check their current status before integrating. The social prototype was described as using mock data and local storage rather than a live backend.
+The repository is https://github.com/Jnuso/OdinStream. Initial planning documents, the draft backlog, and TMDB live checks were prepared on `test/tmdb-api`. The original handoff recorded `main` at `4b010a2` and unintegrated frontend prototype branches. This describes the early planning snapshot; current application profiles, posts, follows, and preferences use the API and Supabase rather than those fixtures.
 
 ## Planning and design
 
