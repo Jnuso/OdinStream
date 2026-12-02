@@ -1,12 +1,14 @@
 # Odin Stream project handoff
 
+Entries are newest first. Older sections retain the evidence and open issues from that review; use the latest entry for current status.
+
 ## December 2 PR 27 review fixes
 
-[PR #27](https://github.com/Jnuso/OdinStream/pull/27) collects the follow-up fixes in separate commits and is stacked on ready-for-review PR #25. Retarget it to develop after #25 merges. It fixes loading-layout scroll restoration and stores separate scroll positions for repeated visits to the same route. Native browser traversal preserved two Library positions (approximately 630px and 1,259px) and the intervening title position (2,944px).
+[PR #27](https://github.com/Jnuso/OdinStream/pull/27) collects the follow-up fixes in separate commits. Native GitHub stack #28 orders ready-for-review [PR #25](https://github.com/Jnuso/OdinStream/pull/25) before #27, with `develop` as the stack base. Manage their dependency through the native stack rather than manually retargeting #27. It fixes loading-layout scroll restoration and stores separate scroll positions for repeated visits to the same route. Native browser traversal preserved two Library positions (approximately 630px and 1,259px) and the intervening title position (2,944px).
 
 Successful cast/crew favorites, episode marking/unmarking, and block/mute changes now notify their account-scoped caches even after leaving the screen. Redirects, focus, and panel state remain mounted-only. Suggested follows reject duplicate clicks before React renders the busy state. Enter in the review title search now searches instead of submitting a review for the previous title; a native browser check confirmed the draft and rating survive without publishing.
 
-Combined validation passes **284 frontend tests** and **260 backend tests**. TypeScript, production build, and lint pass with **13 existing warnings**. GitHub frontend/backend checks passed the earlier combined fixes at `0ff4309`; later commits need their own remote checks. No database or deployment changes were made. Hosted acceptance and the missing disposable-viewer smoke configuration remain open.
+Combined validation passes **284 frontend tests** and **260 backend tests**. TypeScript, production build, and lint pass with **13 existing warnings**. GitHub [frontend](https://github.com/Jnuso/OdinStream/actions/runs/46975584773) and [backend](https://github.com/Jnuso/OdinStream/actions/runs/46975584475) checks passed at `085c1d9`, which contains all seven fixes. Subsequent documentation-only changes have their own CI runs. No database or deployment changes were made. Hosted acceptance and the missing disposable-viewer smoke configuration remain open.
 
 ## December 2 scroll restoration follow-up
 

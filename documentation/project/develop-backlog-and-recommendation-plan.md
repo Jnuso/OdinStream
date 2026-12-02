@@ -1,5 +1,9 @@
 # OdinStream Develop Backlog and Recommendation Plan
 
+## December 2 review update
+
+For the latest implementation and validation evidence, see the [PR #27 handoff](handoff.md#december-2-pr-27-review-fixes). Ready-for-review PRs #25 and #27 form native GitHub stack #28, based on `develop`. The follow-up includes scroll restoration, delayed-save cache refreshes, review-search keyboard behavior, and duplicate-follow protection. Local checks pass 284 frontend and 260 backend tests; hosted acceptance, email delivery, monitoring, disposable-viewer smoke configuration, and teammate approval remain release work. The dated reviews below retain their original context.
+
 ## December 1 implementation and verification review
 
 The `codex/mvp-completion` branch started from develop `ad7c1f5` and now includes fetched develop `e101807` and main `b1756e7`. Review covered repository Markdown guides, course assignment text, proposal PDFs, and syllabus text, followed by implementation, local integration, and browser acceptance. Historical unchecked boxes are not proof of a missing feature.
