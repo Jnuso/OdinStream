@@ -3,6 +3,7 @@ import { createLibraryCache } from "./libraryCache";
 import { createPageCache } from "./pageCache";
 import { createPreferencesCache } from "./preferencesCache";
 import { createRecommendationCaches, fetchFeed, fetchMyProfile, fetchProfilePosts } from "./social";
+import { fetchViewingStats } from "./viewingStats";
 
 export function useAppCaches(token: string | null, viewerId: string, feed: "following" | "public") {
   const [socialVersion, setSocialVersion] = useState(0);
@@ -23,13 +24,15 @@ export function useAppCaches(token: string | null, viewerId: string, feed: "foll
   const picksVersion = libraryVersion + favoriteVersion + recommendationVersion;
   const picksKey = useMemo(() => ({ token, picksVersion }), [token, picksVersion]);
   const recommendations = useMemo(() => picksKey.token ? createRecommendationCaches(picksKey.token) : undefined, [picksKey]);
+  const statsKey = useMemo(() => ({ token, libraryVersion, progressVersion }), [token, libraryVersion, progressVersion]);
+  const stats = useMemo(() => createPageCache(() => fetchViewingStats(statsKey.token!)), [statsKey]);
 
   const refreshSocial = () => setSocialVersion(value => value + 1);
   const refreshPicks = () => setRecommendationVersion(value => value + 1);
   return {
-    library, preferences, activity, profile, recommendations, socialVersion, libraryVersion, favoriteVersion, progressVersion,
+    library, preferences, activity, profile, recommendations, stats, socialVersion, libraryVersion, favoriteVersion, progressVersion,
     refreshSocial, refreshPicks,
-    refreshReviews: () => { refreshSocial(); refreshPicks(); },
+    refreshReviews: () => { stats.invalidate(); refreshSocial(); refreshPicks(); },
     refreshProgress: () => { setProgressVersion(value => value + 1); refreshPicks(); },
     refreshFavorites: () => setFavoriteVersion(value => value + 1),
     refreshLibrary: () => { library.invalidate(); setLibraryVersion(value => value + 1); },

@@ -1,16 +1,7 @@
 import { useEffect, useState } from "react";
-import { api } from "../data/api";
+import type { createPageCache } from "../data/pageCache";
+import { fetchViewingStats, type CatalogStats, type StatsPage } from "../data/viewingStats";
 import Skeleton from "./Skeleton";
-
-type CatalogStats = { minutes: number; runtime_titles: number; genre_titles: number; genres: { name: string; count: number }[] };
-type StatsPage = {
-  titles: number;
-  movies: number;
-  shows: number;
-  ratings: { stars: number; count: number }[];
-  catalog: CatalogStats;
-  next_offset: number | null;
-};
 
 function mergeCatalog(first: CatalogStats, extra: CatalogStats): CatalogStats {
   const totals = new Map(first.genres.map(({ name, count }) => [name, count]));
@@ -28,7 +19,9 @@ function formatTime(minutes: number) {
   return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
 }
 
-export default function ViewingStats({ token, onLibrary }: { token: string; onLibrary: () => void }) {
+export default function ViewingStats({ token, cache, onLibrary }: {
+  token: string; cache?: ReturnType<typeof createPageCache<StatsPage>>; onLibrary: () => void;
+}) {
   const [pages, setPages] = useState<Record<number, StatsPage>>({});
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -37,14 +30,15 @@ export default function ViewingStats({ token, onLibrary }: { token: string; onLi
 
   useEffect(() => {
     const controller = new AbortController();
-    void api<StatsPage>(`/api/me/stats?offset=${offset}`, token, { signal: controller.signal }).then(page => {
+    const request = offset === 0 && cache ? cache.load() : fetchViewingStats(token, offset, controller.signal);
+    void request.then(page => {
       if (controller.signal.aborted) return;
       setPages(previous => ({ ...previous, [offset]: page }));
     }).catch(err => {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Couldn’t load your viewing stats.");
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [token, offset, attempt]);
+  }, [token, cache, offset, attempt]);
 
   const first = pages[0];
   const nextOffset = (pages[offset] ?? first)?.next_offset ?? null;

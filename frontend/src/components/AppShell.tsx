@@ -13,7 +13,7 @@ const tabs = [
 ] as const;
 
 export default function AppShell({ page, query, signedIn, me, requestCount, hasMore, unseenShares,
-  onNavigate, onSearch, onProfile, onSettings, onSignOut, children }: {
+  onNavigate, onSearch, onProfile, onSettings, onFollowRequests, onSignOut, children }: {
   page: Page;
   query: string;
   signedIn: boolean;
@@ -25,6 +25,7 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
   onSearch: (query: string) => void;
   onProfile: () => void;
   onSettings: () => void;
+  onFollowRequests?: () => void;
   onSignOut: () => void;
   children: ReactNode;
 }) {
@@ -78,7 +79,13 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
         </summary>
         <div className="avatar-menu-panel">
           <button onClick={() => { closeMenu(); onProfile(); }}>Profile</button>
-          <button onClick={() => { closeMenu(); onSettings(); }}>Settings <RequestBadge count={requestCount} hasMore={hasMore} /></button>
+          <div className="avatar-menu-settings">
+            <button onClick={() => { closeMenu(); onSettings(); }}>Settings</button>
+            {requestCount > 0 && onFollowRequests && <button type="button" className="avatar-menu-requests"
+              aria-label={`Follow requests${pendingLabel}`} onClick={() => { closeMenu(); onFollowRequests(); }}>
+              <RequestBadge count={requestCount} hasMore={hasMore} />
+            </button>}
+          </div>
           <button onClick={() => { closeMenu(); onSignOut(); }}>Sign out</button>
         </div>
       </details> : <button className="secondary app-sign-in" onClick={() => onNavigate("account")}>Sign in</button>}
