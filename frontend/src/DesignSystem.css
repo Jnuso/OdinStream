@@ -1697,3 +1697,22 @@ html {
   .app-search button { width: 34px; }
   .app-topbar .avatar { width: 34px; height: 34px; }
 }
+
+/* Spoiler-marked reviews */
+.spoiler-option { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 18px; cursor: pointer; }
+.spoiler-option input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--accent); }
+.spoiler-option input:disabled + span { opacity: 0.55; }
+.spoiler-option small { display: block; margin-top: 2px; font-size: 13px; }
+.spoiler-cover { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; margin-top: 8px;
+  border: 1px dashed var(--line); border-radius: 8px; background: var(--surface-raised); }
+.spoiler-cover .review-text { margin: 0; }
+.spoiler-badge { display: inline-block; margin-top: 8px; padding: 2px 8px; border-radius: 999px; font-size: 12px;
+  color: var(--accent-text); border: 1px solid var(--line); }
+
+/* Where-to-watch country picker */
+.watch-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
+.catalog-watch .watch-heading h3 { margin-bottom: 0; }
+.watch-region { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.watch-region select { max-width: 14rem; padding: 6px 8px; color: inherit; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 5px; font: inherit; }
+.watch-region select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

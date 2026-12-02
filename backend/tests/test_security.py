@@ -172,7 +172,7 @@ class _FakeSocialStore:
     def posts_for_title(self, user_id, media_type, tmdb_id, limit):
         return {"items": [], "following": {"count": 0, "average": None}}
 
-    def create(self, user_id, media_type, tmdb_id, title, rating, review):
+    def create(self, user_id, media_type, tmdb_id, title, rating, review, spoiler=False):
         post_id = str(uuid4())
         row = {
             "id": post_id,
@@ -183,6 +183,7 @@ class _FakeSocialStore:
             "release_date": title["release_date"],
             "rating": rating,
             "review": review,
+            "spoiler": spoiler,
             "created_at": datetime.now(timezone.utc),
             "updated_at": datetime.now(timezone.utc),
             "author_id": user_id,
@@ -192,11 +193,13 @@ class _FakeSocialStore:
         self.posts[post_id] = row
         return shape_post(row)
 
-    def update(self, user_id, post_id, rating, review):
+    def update(self, user_id, post_id, rating, review, spoiler=None):
         row = self.posts.get(str(post_id))
         if row is None or row["author_id"] != user_id:
             raise APIError(404, "post_not_found", "Post not found.")
         row.update(rating=rating, review=review)
+        if spoiler is not None:
+            row["spoiler"] = spoiler
         return shape_post(row)
 
     def delete(self, user_id, post_id):
