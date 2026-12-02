@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "@supabase/supabase-js";
 import App from "../src/App";
 import TitleDetails from "../src/components/TitleDetails";
+import ShareTitle from "../src/components/ShareTitle";
+import { SentToYou } from "../src/components/ShareInbox";
 import { clearCatalogCache } from "../src/data/catalogCache";
 import type { TitleShare } from "../src/data/titleShares";
 
@@ -78,6 +80,48 @@ it("sends a verified title with a note to multiple selected friends", async () =
   await screen.findByText("Sent to 2 friends.");
   const submission = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/titles/tv/42/shares"));
   expect(submission?.[1]).toMatchObject({ method: "POST", body: JSON.stringify({ recipient_ids: friends.map(friend => friend.user_id), note: "Try this!" }) });
+});
+
+it.each(["Open", "Add to watchlist", "Dismiss"])("ignores obsolete %s share completions and duplicate clicks", async action => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+  vi.stubGlobal("fetch", request);
+  const changed = vi.fn();
+  const saved = vi.fn();
+  const open = vi.fn();
+  const view = render(<SentToYou items={[incoming]} token="token" onInbox={vi.fn()}
+    onOpenTitle={open} onSharesChanged={changed} onSaved={saved} />);
+  const button = screen.getByRole("button", { name: action === "Add to watchlist" ? "Add Severance to watchlist" : `${action} Severance` });
+  act(() => { button.click(); button.click(); });
+  expect(request).toHaveBeenCalledOnce();
+  if (action === "Open") expect(open).toHaveBeenCalledOnce();
+  view.unmount();
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(changed).not.toHaveBeenCalled();
+  expect(saved).not.toHaveBeenCalled();
+});
+
+it("keeps focus and the friend dialog open while one send is pending", async () => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json({ items: friends, next_offset: null })));
+  vi.stubGlobal("fetch", request);
+  render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Send to a friend" }));
+  const dialog = await screen.findByRole("dialog", { name: "Send to a friend" });
+  fireEvent.click(await within(dialog).findByRole("checkbox", { name: /Maya/ }));
+  const button = within(dialog).getByRole("button", { name: "Send", exact: true });
+  button.focus();
+  act(() => { button.click(); button.click(); });
+  expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  expect(document.activeElement).toBe(button);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(screen.getByRole("dialog", { name: "Send to a friend" })).toBe(dialog);
+  await act(async () => finish(Response.json({ sent: 1, already_sent: 0 }, { status: 201 })));
+  await screen.findByText("Sent to 1 friend.");
+  expect(screen.queryByRole("dialog", { name: "Send to a friend" })).toBeNull();
 });
 
 it("shows unseen shares on Home, opens the full inbox, and handles all three share actions", async () => {

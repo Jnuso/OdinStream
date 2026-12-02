@@ -62,6 +62,13 @@ function SendToFriend({ token, title, onClose, onSent }: {
   const [selected, setSelected] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const controller = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  const pending = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const load = useCallback(async (next: number, signal: AbortSignal) => {
     try {
@@ -87,18 +94,21 @@ function SendToFriend({ token, title, onClose, onSent }: {
   }, [load]);
 
   async function send() {
-    if (sending || !selected.length) return;
+    if (pending.current || !selected.length) return;
+    pending.current = true;
     setSending(true);
     setSendError("");
     try {
       const result = await sendTitleShare(token, title.media_type, title.id, selected, note);
+      if (!mounted.current) return;
       const sent = result.sent ? `Sent to ${result.sent} ${result.sent === 1 ? "friend" : "friends"}.` : "";
       const repeated = result.already_sent ? `Already sent to ${result.already_sent} ${result.already_sent === 1 ? "friend" : "friends"}.` : "";
       onSent([sent, repeated].filter(Boolean).join(" "));
     } catch (error) {
-      setSendError(error instanceof Error ? error.message : "Couldn’t send this title.");
+      if (mounted.current) setSendError(error instanceof Error ? error.message : "Couldn’t send this title.");
     } finally {
-      setSending(false);
+      pending.current = false;
+      if (mounted.current) setSending(false);
     }
   }
 
@@ -132,7 +142,7 @@ function SendToFriend({ token, title, onClose, onSent }: {
       {friends.length > 0 && <>
         <label className="share-note">Note (optional)<textarea maxLength={280} rows={3} value={note}
           onChange={event => setNote(event.target.value)} disabled={sending} /></label>
-        <button className="primary" disabled={sending || !selected.length} type="submit">{sending ? "Sending…" : "Send"}</button>
+        <button className="primary" disabled={!selected.length} aria-disabled={sending} type="submit">{sending ? "Sending…" : "Send"}</button>
       </>}
       {sendError && <p className="form-error" role="alert">{sendError}</p>}
     </form>

@@ -83,11 +83,18 @@ export default function ShareInbox(actions: ShareActions) {
 function ShareCard({ item, token, onOpenTitle, onSharesChanged, onSaved, onItemChanged }: ShareActions & {
   item: TitleShare; onItemChanged?: (dismissed: boolean) => void;
 }) {
+  const mounted = useRef(true);
+  const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [seen, setSeen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [saved, setSaved] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   function changed(removed: boolean) {
     if (onItemChanged) onItemChanged(removed);
@@ -95,52 +102,66 @@ function ShareCard({ item, token, onOpenTitle, onSharesChanged, onSaved, onItemC
   }
 
   async function open() {
+    if (pending.current) return;
     onOpenTitle(item.media_type, item.tmdb_id);
     if (seen || item.seen_at) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
       await markShareSeen(token, item.id);
+      if (!mounted.current) return;
       setSeen(true);
       changed(false);
     } catch (err) {
+      if (!mounted.current) return;
       if (err instanceof ApiError && err.status === 404) {
         setDismissed(true);
         changed(true);
       } else setError(err instanceof Error ? err.message : "Couldn’t mark this share as seen.");
     } finally {
-      setBusy(false);
+      pending.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 
   async function save() {
+    if (pending.current || saved) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
       await api("/api/me/saved-titles", token, { method: "POST", body: JSON.stringify({
         media_type: item.media_type, tmdb_id: item.tmdb_id, status: "watchlist",
       }) });
+      if (!mounted.current) return;
       onSaved();
       setSaved("Added to your watchlist.");
     } catch (err) {
+      if (!mounted.current) return;
       if (err instanceof ApiError && err.code === "duplicate_title") setSaved("Already in your library.");
       else setError(err instanceof Error ? err.message : "Couldn’t save this title.");
     } finally {
-      setBusy(false);
+      pending.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 
   async function dismiss() {
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
       await dismissShare(token, item.id);
+      if (!mounted.current) return;
       setDismissed(true);
       changed(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn’t dismiss this share.");
+      if (mounted.current) setError(err instanceof Error ? err.message : "Couldn’t dismiss this share.");
     } finally {
-      setBusy(false);
+      pending.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 
