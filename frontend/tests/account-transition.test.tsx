@@ -120,7 +120,7 @@ it("clears the recovery password draft when a different account becomes active",
 it("gives settings sections distinct identities and retains credential drafts on token refresh", async () => {
   const errors = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    window.location.hash = "#/profile/me/settings";
+    window.location.hash = "#/profile/me/settings/account";
     mocks.api.mockImplementation(async path => path === "/api/me/setup" ? { setup_complete: true }
       : path === "/api/me/profile" ? { id: "test-user", display_name: "Viewer", handle: "viewer", bio: "",
         visibility: "public", post_count: 0, follower_count: 0, following_count: 0 }

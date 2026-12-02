@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { avatarColor, initials } from "../data/social";
 import type { useFollowRequests } from "../data/useFollowRequests";
 import "./FollowRequests.css";
@@ -6,7 +7,7 @@ export function RequestBadge({ count, hasMore = false }: { count: number; hasMor
   return count > 0 ? <span className="request-badge" role="img" aria-label={`${count}${hasMore ? " or more" : ""} pending follow request${count === 1 ? "" : "s"}`}>{count > 99 ? "99+" : `${count}${hasMore ? "+" : ""}`}</span> : null;
 }
 
-export default function FollowRequests({ model, onOpenProfile }: { model: ReturnType<typeof useFollowRequests>; onOpenProfile: (id: string) => void }) {
+export default function FollowRequests({ model, onOpenProfile, showEmpty = false }: { model: ReturnType<typeof useFollowRequests>; onOpenProfile: (id: string) => void; showEmpty?: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const restoreFocus = useRef<{ id: string; trigger: HTMLButtonElement } | null>(null);
   const [interacted, setInteracted] = useState(false);
@@ -27,7 +28,7 @@ export default function FollowRequests({ model, onOpenProfile }: { model: Return
     void model.resolve(id, action);
   }
 
-  if (!model.items.length && !model.error && !interacted) return null;
+  if (!showEmpty && !model.items.length && !model.error && !interacted) return null;
   return <section className="follow-requests" aria-labelledby="follow-requests-heading">
     <div className="follow-requests-heading"><h2 ref={heading} tabIndex={-1} id="follow-requests-heading">Follow requests</h2><RequestBadge count={model.items.length} hasMore={model.hasMore} /></div>
     {!model.items.length && !model.error && <p role="status">No pending follow requests.</p>}
@@ -44,4 +45,3 @@ export default function FollowRequests({ model, onOpenProfile }: { model: Return
     </>
   </section>;
 }
-import { useEffect, useRef, useState } from "react";

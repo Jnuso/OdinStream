@@ -402,7 +402,7 @@ it("defaults Home to saved services, preserves the viewer's choice, and refreshe
   await screen.findByText("Unfiltered original");
   expect(requests).toEqual(["Streaming original", "Unfiltered original"]);
 
-  await visit("profile/me/tastes");
+  await visit("profile/me/settings/recommendations");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Max" }));
   fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
   await screen.findByText("Preferences saved.");
@@ -438,7 +438,7 @@ it("reuses fresh Discover results after following another account", async () => 
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
   await screen.findByText("Severance");
   await visit(`profile/${other.id}`);
-  fireEvent.click(await screen.findByRole("button", { name: "+ Follow" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Follow", exact: true }));
   await screen.findByRole("button", { name: "Unfollow" });
   await visit("discover");
   await screen.findByText("Severance");

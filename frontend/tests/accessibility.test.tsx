@@ -52,6 +52,7 @@ it("gives the block confirmation an accessible name and labelled actions", async
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [] })));
   const view = render(<ProfileSafetyActions token="fixture" profileId="other" name="Other Viewer"
     onChanged={vi.fn()} onBlocked={vi.fn()} />);
+  fireEvent.click(screen.getByLabelText("More profile actions"));
   await screen.findByRole("button", { name: "Mute" });
   const opener = screen.getByRole("button", { name: "Block", exact: true });
   opener.focus();

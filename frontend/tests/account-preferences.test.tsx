@@ -48,7 +48,6 @@ it("ignores a favorite removal after settings closes and prevents duplicate requ
   vi.stubGlobal("fetch", request);
   const changed = vi.fn();
   const view = render(<AccountFavorites token="a" onChange={changed} />);
-  fireEvent.click(screen.getByRole("button", { name: "Edit favorites" }));
   const remove = await screen.findByRole("button", { name: "Remove The Matrix, movie" });
   act(() => { remove.click(); remove.click(); });
   expect(request.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);

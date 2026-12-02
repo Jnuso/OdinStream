@@ -13,6 +13,7 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
   token: string; profileId: string; name: string; onChanged: () => void; onBlocked: () => void;
 }) {
   const [blockedDialog, setBlockedDialog] = useState(false);
+  const menu = useRef<HTMLDetailsElement>(null);
   const cancelBlock = useRef<HTMLButtonElement>(null);
   const [muted, setMuted] = useState<boolean | null>(null);
   const [muteLoadFailed, setMuteLoadFailed] = useState(false);
@@ -27,6 +28,14 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+
+  useEffect(() => {
+    function dismiss(event: PointerEvent) {
+      if (menu.current && !blockedDialog && !menu.current.contains(event.target as Node)) menu.current.open = false;
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [blockedDialog]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -69,18 +78,28 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
   }
 
   return <div className="profile-safety-actions">
-    <button type="button" className="text-button" disabled={muted === null} aria-disabled={busy || muted === null}
-      onClick={() => void save("mute")}>{muted ? "Unmute" : "Mute"}</button>
-    <button type="button" className="text-button" disabled={busy} onClick={() => { setError(""); setBlockedDialog(true); }}>Block</button>
-    {muteLoadFailed && <div>
-      <p className="form-error" role="alert">Couldn’t load mute status.</p>
-      <button type="button" className="text-button" onClick={() => {
-        setMuteLoadFailed(false);
-        setMuteAttempt(value => value + 1);
-      }}>Retry mute status</button>
-    </div>}
-    {error && !blockedDialog && <p className="form-error" role="alert">{error}</p>}
-    <div role="status">{muteNotice && <p>{muteNotice}</p>}</div>
+    <details ref={menu} className="profile-overflow" onKeyDown={event => {
+      if (event.key === "Escape" && menu.current?.open && !blockedDialog) {
+        menu.current.open = false;
+        menu.current.querySelector("summary")?.focus();
+      }
+    }}>
+      <summary className="secondary" aria-label="More profile actions"><span aria-hidden="true">⋯</span></summary>
+      <div className="profile-overflow-panel">
+        <button type="button" disabled={muted === null} aria-disabled={busy || muted === null}
+          onClick={() => void save("mute")}>{muted ? "Unmute" : "Mute"}</button>
+        <button type="button" disabled={busy} onClick={() => { setError(""); setBlockedDialog(true); }}>Block</button>
+        {muteLoadFailed && <div>
+          <p className="form-error" role="alert">Couldn’t load mute status.</p>
+          <button type="button" onClick={() => {
+            setMuteLoadFailed(false);
+            setMuteAttempt(value => value + 1);
+          }}>Retry mute status</button>
+        </div>}
+        {error && !blockedDialog && <p className="form-error" role="alert">{error}</p>}
+        <div className="profile-overflow-status" role="status">{muteNotice && <p>{muteNotice}</p>}</div>
+      </div>
+    </details>
     {blockedDialog && <Modal label="Block profile" closeDisabled={busy} initialFocus={cancelBlock} onClose={() => setBlockedDialog(false)}>
       <h2>Block {name}?</h2>
       <p>This removes follows in both directions and hides their profile, posts, and shares. You can unblock them in Settings.</p>

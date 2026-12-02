@@ -5,7 +5,7 @@ import { api } from "../data/api";
 import Skeleton from "./Skeleton";
 import FavoritesPicker from "./FavoritesPicker";
 import StreamingServicePicker from "./StreamingServicePicker";
-import { favoriteKey, type Favorite } from "../data/favorites";
+import { favoriteKey, fetchFavorites, type Favorite } from "../data/favorites";
 import { preferenceOptions, type createPreferencesCache, type Preferences } from "../data/preferencesCache";
 
 export function AccountFavorites({ token, onChange }: { token: string; onChange?: () => void }) {
@@ -15,7 +15,6 @@ export function AccountFavorites({ token, onChange }: { token: string; onChange?
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -23,18 +22,14 @@ export function AccountFavorites({ token, onChange }: { token: string; onChange?
   }, []);
 
   useEffect(() => {
-    if (!expanded || items) return;
-    let active = true;
-    void Promise.all([
-      api<{ items: Favorite[] }>("/api/me/favorite-titles", token),
-      api<{ items: Favorite[] }>("/api/me/favorite-people", token),
-    ]).then(([titles, people]) => {
-      if (active) setItems([...titles.items, ...people.items]);
+    const controller = new AbortController();
+    void fetchFavorites(token, controller.signal).then(({ titles, people }) => {
+      if (!controller.signal.aborted) setItems([...titles, ...people]);
     }).catch((err: unknown) => {
-      if (active) setError(err instanceof Error ? err.message : "Could not load favorites.");
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Could not load favorites.");
     });
-    return () => { active = false; };
-  }, [token, attempt, expanded, items]);
+    return () => controller.abort();
+  }, [token, attempt]);
 
   async function change(item: Favorite, method: "PUT" | "DELETE") {
     if (pending.current) return;
@@ -59,17 +54,16 @@ export function AccountFavorites({ token, onChange }: { token: string; onChange?
   }
 
   return <section className="account-preferences preferences">
-    <h2>Recommendation favorites</h2>
-    <button type="button" className="secondary" aria-expanded={expanded}
-      onClick={() => setExpanded(value => !value)}>{expanded ? "Close favorites" : "Edit favorites"}</button>
-    {expanded && error && <p className="form-error" role="alert">{error}</p>}
-    {expanded && (items ? <FavoritesPicker selected={items} disabled={saving}
+    <h2>Favorites</h2>
+    <p className="muted">Favorites update as you add or remove them.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {items ? <FavoritesPicker selected={items} disabled={saving}
       onAdd={item => void change(item, "PUT")} onRemove={item => void change(item, "DELETE")} />
       : error ? <button type="button" className="secondary" onClick={() => {
         setError("");
         setAttempt(value => value + 1);
       }}>Retry loading favorites</button>
-        : <Skeleton label="Loading favorites…" variant="form" />)}
+        : <Skeleton label="Loading favorites…" variant="form" />}
   </section>;
 }
 
@@ -311,7 +305,7 @@ export default function Account({ session, recovery, callbackError, onClearCallb
   }
 
   if (session && !recovery && mode !== "recovery") return <section className="account-page">
-    {embedded ? <h2>Account settings</h2> : <div className="page-heading"><h1>Account settings</h1></div>}
+    {!embedded && <div className="page-heading"><h1>Account settings</h1></div>}
     {callbackError && <p className="form-error" role="alert">{callbackError}</p>}
     <section className="account-preferences">
       <h3>Sign-in details</h3>
@@ -319,7 +313,9 @@ export default function Account({ session, recovery, callbackError, onClearCallb
       <ChangeCredential key={`${session.user.id}:email`} field="email" />
       <ChangeCredential key={`${session.user.id}:password`} field="password" />
     </section>
-    <DeleteAccount key={session.user.id} token={session.access_token} onDeleted={onDeleted} />
+    {embedded ? <details className="profile-danger-zone"><summary>Danger zone</summary>
+      <DeleteAccount key={session.user.id} token={session.access_token} onDeleted={onDeleted} />
+    </details> : <DeleteAccount key={session.user.id} token={session.access_token} onDeleted={onDeleted} />}
   </section>;
 
   return <section className="account-page account-auth"><span className="eyebrow">Your next watch starts here</span><h1>{mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : mode === "recovery" ? "Choose a new password" : "Welcome back"}</h1><p className="muted">{mode === "signup" ? "Save your favorites and share what’s worth watching." : mode === "signin" ? "Sign in to your library, reviews, and recommendations." : "Let’s get you back into your account."}</p>

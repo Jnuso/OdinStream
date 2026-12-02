@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./data/auth";
-import { useNavigation, type Page, type ProfileSection } from "./data/navigation";
+import { useNavigation, type Page, type ProfileSection, type ProfileSettingsSection } from "./data/navigation";
 import { useAppSession } from "./data/useAppSession";
 import { useAppCaches } from "./data/useAppCaches";
 import type { MediaType, Post, Profile, TitleSummary } from "./data/social";
@@ -18,9 +18,9 @@ import FindPeople from "./components/FindPeople";
 import Library from "./components/Library";
 import LibraryImport from "./components/LibraryImport";
 import ViewingStats from "./components/ViewingStats";
-import FavoritePeople from "./components/FavoritePeople";
 import PostComposer from "./components/PostComposer";
 import ProfileScreen from "./components/Profile";
+import { ProfileFavorites, ProfileWatchSummary } from "./components/ProfileOverview";
 import ProfileSafetySettings from "./components/ProfileSafety";
 import TitleDetails from "./components/TitleDetails";
 import FollowRequests, { RequestBadge } from "./components/FollowRequests";
@@ -28,7 +28,7 @@ import ShareInbox, { SentToYou } from "./components/ShareInbox";
 import "./DesignSystem.css";
 
 export default function App() {
-  const { page, feed, profileId, profileSection, searchQuery, inbox, linkedTitle, navigate } = useNavigation();
+  const { page, feed, profileId, profileSection, profileSettingsSection, searchQuery, inbox, linkedTitle, navigate } = useNavigation();
   const auth = useAppSession();
   const { session, token, viewerId, setupStatus, recovery } = auth;
   const caches = useAppCaches(token, viewerId, feed);
@@ -59,7 +59,7 @@ export default function App() {
   useEffect(() => {
     setSelection(null);
     setPerson(null);
-  }, [page, profileId, profileSection, searchQuery, linkedTitle?.media_type, linkedTitle?.id]);
+  }, [page, profileId, profileSection, profileSettingsSection, searchQuery, linkedTitle?.media_type, linkedTitle?.id]);
 
   useEffect(() => { document.documentElement.scrollTop = 0; }, [page, profileId]);
 
@@ -78,12 +78,12 @@ export default function App() {
 
   useEffect(() => {
     if (page === "account" && signedIn && !recovery && !auth.authError) {
-      navigate({ page: "profile", feed, profileId: "me", profileSection: "settings" });
+      navigate({ page: "profile", feed, profileId: "me", profileSection: "settings", profileSettingsSection: "account" });
     }
   }, [page, signedIn, recovery, auth.authError, feed, navigate]);
 
-  function openProfile(id: string, section: ProfileSection = "reviews") {
-    navigate({ page: "profile", feed, profileId: id, profileSection: section });
+  function openProfile(id: string, section: ProfileSection = "overview", panel?: ProfileSettingsSection) {
+    navigate({ page: "profile", feed, profileId: id, profileSection: section, profileSettingsSection: panel });
   }
 
   function setPage(next: Page) {
@@ -117,8 +117,9 @@ export default function App() {
   }
 
   const signIn = () => setPage("account");
-  const openTastes = () => openProfile("me", "tastes");
-  const openSettings = () => openProfile("me", "settings");
+  const openTastes = () => openProfile("me", "settings", "recommendations");
+  const openSettings = () => openProfile("me", "settings", "profile");
+  const openFollowRequests = () => openProfile("me", "settings", "people");
   const openLibraryImport = () => setImportOwner(viewerId);
   const openInbox = () => navigate({ page: "feed", feed, profileId: "me", inbox: true });
   const refreshSafety = () => {
@@ -167,7 +168,7 @@ export default function App() {
         onImport={signedIn ? openLibraryImport : undefined} onStats={() => setPage("stats")} />;
       break;
     case "stats":
-      content = token ? <ViewingStats key={viewerId} token={token} onLibrary={() => setPage("library")} />
+      content = token ? <ViewingStats key={viewerId} token={token} cache={caches.stats} onLibrary={() => setPage("library")} />
         : <section><div className="page-heading"><h1>Viewing stats</h1></div>
           <SignInPrompt text="Sign in to see your viewing stats." onSignIn={signIn} /></section>;
       break;
@@ -193,28 +194,32 @@ export default function App() {
       </section>;
       break;
     case "profile":
-      content = token ? <ProfileScreen ownProfile={caches.profile} token={token} viewerId={viewerId} profileId={profileId}
+      content = token ? <ProfileScreen key={`${viewerId}:${profileId}`} ownProfile={caches.profile} token={token} viewerId={viewerId} profileId={profileId}
         reloadKey={caches.socialVersion} onOpenProfile={openProfile} onOpenTitle={openTitle} onEdit={editReview}
-        onChanged={caches.refreshSocial} onPostDeleted={caches.refreshReviews} onOpenAccount={openTastes}
+        onChanged={caches.refreshSocial} onPostDeleted={caches.refreshReviews}
         onSafetyChanged={refreshSafety}
-        activeSection={profileSection} onSectionChange={section => openProfile("me", section)}
-        requestCount={<RequestBadge count={requests.items.length} hasMore={requests.hasMore} />}
-        tastes={<div className="profile-tastes">
-          <AccountPreferences key={viewerId} token={token} cache={caches.preferences} onChange={caches.refreshPicks} />
-          <FavoritePeople key={`people-${viewerId}`} token={token} version={caches.favoriteVersion}
-            onChange={caches.refreshFavorites} onOpenTitle={openTitle} />
-          <AccountFavorites key={`favorites-${viewerId}`} token={token} onChange={caches.refreshFavorites} />
-        </div>}
-        settings={<div className="profile-settings-content">
-          <FollowRequests key={`requests-${viewerId}`} model={requests} onOpenProfile={openProfile} />
-          <ProfileSafetySettings key={viewerId} token={token} onChanged={refreshSafety} />
-          <section className="account-preferences library-import-settings">
+        activeSection={profileSection} settingsSection={profileSettingsSection}
+        onSectionChange={(section, panel) => openProfile("me", section, panel)}
+        requestCount={requests.items.length > 0 && <RequestBadge count={requests.items.length} hasMore={requests.hasMore} />}
+        favorites={<ProfileFavorites token={token} version={caches.favoriteVersion}
+          onManage={openTastes} onOpenTitle={openTitle} onChanged={caches.refreshFavorites} />}
+        watchSummary={<ProfileWatchSummary cache={caches.stats} onOpenStats={() => setPage("stats")} />}
+        settings={{
+          recommendations: <>
+            <AccountPreferences key={viewerId} token={token} cache={caches.preferences} onChange={caches.refreshPicks} />
+            <AccountFavorites key={`favorites-${viewerId}`} token={token} onChange={caches.refreshFavorites} />
+          </>,
+          people: <>
+            <FollowRequests key={`requests-${viewerId}`} model={requests} onOpenProfile={openProfile} showEmpty />
+            <ProfileSafetySettings key={viewerId} token={token} onChanged={refreshSafety} />
+          </>,
+          data: <section className="account-preferences library-import-settings">
             <h2>Import your library</h2>
             <p className="muted">Bring over your movies from Letterboxd or your movie and TV history from Trakt.</p>
             <button className="secondary" onClick={openLibraryImport}>Import library</button>
-          </section>
-          {account(true)}
-        </div>} /> : <section>
+          </section>,
+          account: account(true),
+        }} /> : <section>
           <div className="page-heading"><h1>Profile</h1></div>
           <SignInPrompt text="Sign in to see your reviews and manage your tastes and settings." onSignIn={signIn} />
         </section>;
@@ -225,7 +230,7 @@ export default function App() {
     <AppShell page={page} query={searchQuery ?? ""} signedIn={signedIn} me={me}
       requestCount={requests.items.length} hasMore={requests.hasMore} unseenShares={unseenShares.count}
       onNavigate={setPage} onSearch={submitSearch} onProfile={() => openProfile("me")}
-      onSettings={openSettings} onSignOut={() => void signOut()}>
+      onSettings={openSettings} onFollowRequests={openFollowRequests} onSignOut={() => void signOut()}>
       {content}
     </AppShell>
     {signedIn && !recovery && token && importOwner === viewerId && <LibraryImport key={viewerId} token={token}

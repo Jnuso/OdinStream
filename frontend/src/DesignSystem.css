@@ -1012,8 +1012,6 @@ button.title-cast-card:hover, button.title-cast-card:focus-visible { background:
 }
 .actor-credit-row:hover, .actor-credit-row:focus-visible { background: var(--surface); }
 .actor-credit-row .poster-w185 { width: 42px; height: 60px; }
-.favorite-people { margin: 32px 0 20px; }
-.favorite-people .title-cast-list { grid-template-columns: repeat(auto-fill, minmax(100px, 132px)); }
 
 @media (max-width: 600px) {
   .actor-profile { grid-template-columns: 1fr; gap: 12px; }
@@ -1210,7 +1208,6 @@ h1, .page-heading h1, dialog h2, .account-auth h1, .actor-heading h2 {
   color: var(--on-accent);
 }
 
-.profile-page .profile-toolbar-read-only { display: none; }
 .discover-services, .search-filters { display: flex; align-items: center; gap: var(--space-2); }
 .discover-services, .search-filters { flex-wrap: wrap; }
 .recommendation-grid .discover-result { text-align: left; }
@@ -1533,6 +1530,12 @@ html:has(dialog.title-dialog[open]) {
   font-size: var(--type-ui);
 }
 .avatar-menu-panel button:hover, .avatar-menu-panel button:focus-visible { background: var(--surface-raised); }
+.avatar-menu-settings { display: flex; }
+.avatar-menu-panel .avatar-menu-requests {
+  flex: 0 0 var(--control-height);
+  justify-content: center;
+  padding: 0;
+}
 .app-navigation {
   position: fixed;
   inset: 68px auto 0 0;
@@ -1633,7 +1636,7 @@ html:has(dialog.title-dialog[open]) {
 }
 
 /* Activity and profile */
-.activity-page, .profile-reviews, .profile-tastes, .profile-settings-content { max-width: 850px; }
+.activity-page { max-width: 850px; }
 .find-people {
   margin-bottom: var(--space-5);
   padding: var(--space-3) var(--space-4);
@@ -1645,9 +1648,6 @@ html:has(dialog.title-dialog[open]) {
 .find-people[open] summary { margin-bottom: var(--space-4); }
 .find-people .suggested-user { justify-content: space-between; }
 .find-people .suggested-user + .suggested-user { margin-top: var(--space-3); }
-.profile-tabs { margin-top: var(--space-5); }
-.profile-tabs button { display: flex; align-items: center; gap: var(--space-2); }
-.profile-tastes > section { margin-block: 0 var(--space-5); }
 .review-actions summary { cursor: pointer; color: var(--muted); font-size: var(--type-ui); }
 .review-actions[open] summary { margin-bottom: var(--space-2); }
 .review-actions > button { margin-right: var(--space-2); }
