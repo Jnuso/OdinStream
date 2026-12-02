@@ -7,11 +7,12 @@ export type SearchFilter = MediaType | "person";
 export type CreditRole = "acting" | "director" | "creator";
 
 export type Route =
-  | { name: "home" | "stats" | "account" | "title-not-found" }
+  | { name: "home" | "stats" | "title-not-found" }
+  | { name: "account"; profile?: string }
   | { name: "library"; status?: LibraryFilter; media?: LibraryMedia; hidden?: boolean }
   | { name: "search"; query: string; filter?: SearchFilter; page?: number }
   | { name: "activity"; tab: "following" | "everyone" | "inbox" }
-  | { name: "title"; mediaType: MediaType; id: number; section?: "progress" }
+  | { name: "title"; mediaType: MediaType; id: number; section?: "progress"; sharedProfile?: string }
   | { name: "cast-crew"; id: number; role: CreditRole }
   | { name: "profile"; id: string; section: "overview" | "settings"; settingsSection?: SettingsSection };
 
@@ -32,12 +33,17 @@ export function routeToHash(route: Route): string {
       return `#/search?${params}`;
     }
     case "activity": return route.tab === "following" ? "#/activity" : `#/activity/${route.tab}`;
-    case "title": return `#/title/${route.mediaType}/${route.id}${route.section ? "/progress" : ""}`;
+    case "account": return `#/account${route.profile ? `?profile=${route.profile}` : ""}`;
+    case "title": return `#/title/${route.mediaType}/${route.id}${route.section ? "/progress" : ""}${route.sharedProfile ? `?profile=${route.sharedProfile}` : ""}`;
     case "cast-crew": return `#/cast-crew/${route.id}/${route.role}`;
     case "profile": return `#/profile/${route.id}${route.section === "settings"
       ? `/settings${route.settingsSection ? `/${route.settingsSection}` : ""}` : ""}`;
     default: return `#/${route.name}`;
   }
+}
+
+export function sharedProfileId(value: string | null | undefined) {
+  return value && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : undefined;
 }
 
 function catalogId(value: string | undefined) {
@@ -58,8 +64,8 @@ export function hashToRoute(hash: string): Route {
       return { name, status, media: status !== "watching" && (type === "movie" || type === "tv") ? type : undefined,
         hidden: status === "watched" && (first === "dropped" || params.get("hidden") === "1") || undefined };
     }
-    case "stats":
-    case "account": return { name };
+    case "stats": return { name };
+    case "account": return { name, profile: sharedProfileId(params.get("profile")) };
     case "search": {
       const query = params.get("q")?.trim().slice(0, 200) ?? "";
       const type = params.get("type");
@@ -78,7 +84,7 @@ export function hashToRoute(hash: string): Route {
       const id = catalogId(second);
       if (!id || rest.length || (first !== "movie" && first !== "tv") ||
         (third !== undefined && (first !== "tv" || third !== "progress"))) return { name: "title-not-found" };
-      return { name, mediaType: first, id, section: third === "progress" ? third : undefined };
+      return { name, mediaType: first, id, section: third === "progress" ? third : undefined, sharedProfile: sharedProfileId(params.get("profile")) };
     }
     case "cast-crew": {
       const id = catalogId(first);

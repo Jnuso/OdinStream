@@ -19,6 +19,7 @@ import "./DesignSystem.css";
 
 export default function App() {
   const { route } = useRoute();
+  const returnProfile = route.name === "account" ? route.profile : undefined;
   const feed = route.name === "activity" && route.tab === "everyone" ? "public" : "following";
   const auth = useAppSession();
   const { session, token, viewerId, setupStatus, recovery } = auth;
@@ -58,9 +59,10 @@ export default function App() {
 
   useEffect(() => {
     if (route.name === "account" && signedIn && !recovery && !auth.authError) {
-      navigateRoute({ name: "profile", id: "me", section: "settings", settingsSection: "account" }, true);
+      navigateRoute(returnProfile ? { name: "profile", id: returnProfile, section: "overview" }
+        : { name: "profile", id: "me", section: "settings", settingsSection: "account" }, true);
     }
-  }, [route.name, signedIn, recovery, auth.authError]);
+  }, [route.name, returnProfile, signedIn, recovery, auth.authError]);
 
   async function signOut(scope: "global" | "local" = "global") {
     const result = await supabase?.auth.signOut({ scope });
@@ -74,13 +76,13 @@ export default function App() {
     if (setupStatus === "error") return <AccountStatus error onRetry={auth.retrySetup} onSignOut={() => void signOut("local")} />;
     if (setupStatus === "needed") return <Setup key={viewerId} token={token} onComplete={() => {
       auth.finishSetup();
-      navigateRoute({ name: "home" });
+      if (!returnProfile && route.name !== "title") navigateRoute({ name: "home" });
     }} onSignOut={() => void signOut("local")} />;
   }
 
   const account = (embedded = false) => <Account key={`account-${viewerId || "guest"}`} session={session} recovery={recovery} callbackError={auth.authError}
     embedded={embedded} onClearCallbackError={auth.dismissAuthError} onRecoveryComplete={auth.finishRecovery}
-    onSignedIn={() => navigateRoute({ name: "home" })} onDeleted={() => {
+    onSignedIn={() => { if (!returnProfile) navigateRoute({ name: "home" }); }} onDeleted={() => {
       void supabase?.auth.signOut({ scope: "local" });
       auth.clearSession();
       navigateRoute({ name: "home" });

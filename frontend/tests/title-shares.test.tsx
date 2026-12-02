@@ -2,9 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "@supabase/supabase-js";
+import ShareTitle from "../src/components/ShareTitle";
 import App from "../src/App";
 import TitleDetails from "../src/pages/TitlePage";
-import ShareTitle from "../src/components/ShareTitle";
 import ShareInbox from "../src/components/ShareInbox";
 import { clearCatalogCache } from "../src/data/catalogCache";
 import type { TitleShare } from "../src/data/titleShares";
@@ -38,7 +38,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-it("opens a public title hash for a guest and shares the public preview URL and copies the direct title route", async () => {
+it("opens a public title hash for a guest and shares and copies the public preview URL", async () => {
   const share = vi.fn(async (_data: ShareData) => {});
   const writeText = vi.fn(async (_text: string) => {});
   Object.defineProperty(navigator, "share", { value: share, configurable: true });
@@ -55,10 +55,69 @@ it("opens a public title hash for a guest and shares the public preview URL and 
   expect(share).toHaveBeenCalledWith({ title: "Severance", text: "Check out Severance on OdinStream.", url: expect.stringMatching(/\/s\/tv\/42$/) });
   fireEvent.click(dialog.getByRole("button", { name: "Copy link" }));
   await dialog.findByText("Link copied.");
-  expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/#\/title\/tv\/42$/));
+  expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\/s\/tv\/42$/));
   fireEvent.click(dialog.getByRole("button", { name: "Back" }));
   expect(window.location.hash).toBe("#/home");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("prepares a text with the title and optional sender profile", async () => {
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" viewerId={viewer} />);
+
+  const text = screen.getByRole("link", { name: "Text a friend" });
+  const body = () => decodeURIComponent(text.getAttribute("href")!.split("body=")[1]);
+  expect(body()).toMatch(new RegExp(`Check out Severance on OdinStream\\. .*/s/tv/42\\?profile=${viewer}$`));
+  fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+  await screen.findByText("Link copied.");
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining(`/s/tv/42?profile=${viewer}`));
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Include my profile in the link" }));
+  expect(body()).toMatch(/\/s\/tv\/42$/);
+});
+
+it.each([
+  ["iPhone", "sms:&body="],
+  ["Android", "sms:?body="],
+])("uses the %s Messages URL format", (userAgent, prefix) => {
+  const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+  try {
+    render(<ShareTitle title={{ ...title, media_type: "tv" }} token={null} />);
+    const href = screen.getByRole("link", { name: "Text a friend" }).getAttribute("href")!;
+    expect(href.startsWith(prefix)).toBe(true);
+    expect(decodeURIComponent(href.slice(prefix.length))).toMatch(/\/s\/tv\/42$/);
+  } finally {
+    agent.mockRestore();
+  }
+});
+
+it("opens a shared title for a guest and resumes the requested profile after sign-in", async () => {
+  const sender = friends[0].user_id;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const path = new URL(String(input)).pathname;
+    if (path === "/api/catalog/tv/42") return Response.json(title);
+    if (path === "/api/me/setup") return Response.json({ setup_complete: true });
+    if (path === "/api/me/profile") return Response.json({ id: viewer, display_name: "Viewer" });
+    if (path === `/api/profiles/${sender}`) return Response.json({
+      id: sender, display_name: "Maya", handle: "maya", visibility: "private",
+    });
+    return Response.json({ items: [], next_offset: null });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  window.history.replaceState(null, "", `/#/title/tv/42?profile=${sender}`);
+  render(<App />);
+  await act(async () => auth.changed!("INITIAL_SESSION", null));
+  await screen.findByRole("heading", { name: "Severance" });
+  fireEvent.click(screen.getByRole("link", { name: "View shared profile" }));
+  expect(window.location.hash).toBe(`#/account?profile=${sender}`);
+  expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith(`/api/profiles/${sender}`))).toBe(false);
+
+  await act(async () => auth.changed!("SIGNED_IN", { access_token: "token", user: { id: viewer } } as Session));
+  await screen.findByRole("heading", { name: "Maya" });
+  expect(window.location.hash).toBe(`#/profile/${sender}`);
+  expect(screen.getByRole("button", { name: "Request to follow" })).toBeTruthy();
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`/api/profiles/${sender}/posts`))).toBe(false);
 });
 
 it("sends a verified title with a note to multiple selected friends", async () => {

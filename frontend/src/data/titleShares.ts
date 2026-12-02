@@ -17,8 +17,10 @@ export type TitleShare = {
 export type InboxCursor = { before: string; before_id: string };
 type InboxPage = { items: TitleShare[]; unseen_count: number; next_cursor: InboxCursor | null };
 
-export function titleShareUrl(mediaType: MediaType, id: number) {
-  return new URL(apiUrl(`/s/${mediaType}/${id}`), window.location.origin).href;
+export function titleShareUrl(mediaType: MediaType, id: number, profile?: string) {
+  const url = new URL(apiUrl(`/s/${mediaType}/${id}`), window.location.origin);
+  if (profile) url.searchParams.set("profile", profile);
+  return url.href;
 }
 
 export function fetchShareFriends(token: string, offset: number, signal?: AbortSignal) {

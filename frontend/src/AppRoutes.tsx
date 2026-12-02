@@ -109,11 +109,12 @@ export default function AppRoutes({ route }: { route: Route }) {
           account: account(true),
         }} /> : <section>
           <div className="page-heading"><h1>Profile</h1></div>
-          <SignInPrompt text="Sign in to see your reviews and manage your settings." onSignIn={signIn} />
+          <SignInPrompt text={route.id === "me" ? "Sign in to see your reviews and manage your settings." : "Sign in to view this profile."}
+            onSignIn={route.id === "me" ? signIn : () => navigateRoute({ name: "account", profile: route.id })} />
         </section>;
     case "title":
       return <TitlePage key={`${viewerId}:${route.mediaType}:${route.id}`}
-        selection={{ media_type: route.mediaType, id: route.id }} progressAnchor={route.section === "progress"}
+        selection={{ media_type: route.mediaType, id: route.id }} progressAnchor={route.section === "progress"} sharedProfile={route.sharedProfile}
         token={token} viewerId={viewerId} reloadKey={caches.socialVersion} onClose={goBack}
         onReview={writeReview} onEdit={editReview}
         onSaved={caches.refreshLibrary} onProgressChange={() => { caches.refreshProgress(); caches.refreshLibrary(); }} />;

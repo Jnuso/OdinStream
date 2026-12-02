@@ -86,11 +86,8 @@ export function useRoute() {
   const canonical = routeToHash(route);
   useEffect(() => {
     // Auth callbacks can use a fragment without a route path.
-    // Title URLs may carry share parameters from an external link.
-    const queryIndex = hash.indexOf("?");
-    const titleQuery = route.name === "title" && queryIndex >= 0 ? hash.slice(queryIndex) : "";
     if (hash === window.location.hash && hash.startsWith("#/") && route.name !== "title-not-found") {
-      writeHash(canonical + titleQuery, true);
+      writeHash(canonical, true);
     }
   }, [hash, canonical, route.name]);
   return { route, navigate: navigateRoute };
