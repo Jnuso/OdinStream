@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api } from "../data/api";
 import { editPost, formatYear, publishPost, type MediaType, type Post, type TitleSummary } from "../data/social";
 import Modal from "./Modal";
@@ -42,6 +42,9 @@ export default function PostComposer({
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const mounted = useRef(true);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const firstRating = useRef<HTMLButtonElement>(null);
+  const errorId = useId();
 
   useEffect(() => {
     mounted.current = true;
@@ -69,8 +72,14 @@ export default function PostComposer({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (submitting.current) return;
-    if (!choice || !rating) {
-      setError("Choose a title and a rating to share your post.");
+    if (!choice) {
+      setError("Choose a title to share your post.");
+      searchInput.current?.focus();
+      return;
+    }
+    if (!rating) {
+      setError("Choose a rating to share your post.");
+      firstRating.current?.focus();
       return;
     }
     submitting.current = true;
@@ -103,11 +112,14 @@ export default function PostComposer({
             <label htmlFor="title-search">Search movies and shows</label>
             <div className="composer-search">
               <input
+                ref={searchInput}
                 id="title-search"
                 type="search"
                 placeholder="Movie or show title"
                 value={query}
                 maxLength={200}
+                aria-invalid={!!error && !choice}
+                aria-describedby={error && !choice ? errorId : undefined}
                 disabled={busy}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -169,7 +181,8 @@ export default function PostComposer({
           <legend>
             Your rating <span>(required)</span>
           </legend>
-          <div role="radiogroup" aria-label="Your rating" aria-required="true" onKeyDown={event => {
+          <div role="radiogroup" aria-label="Your rating" aria-required="true"
+            aria-invalid={!!error && !rating} aria-describedby={error && !rating ? errorId : undefined} onKeyDown={event => {
             const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
             if (!forward && event.key !== "ArrowLeft" && event.key !== "ArrowUp") return;
             event.preventDefault();
@@ -181,6 +194,7 @@ export default function PostComposer({
           }}>
             {[0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map((value) => (
               <button
+                ref={value === 0.5 ? firstRating : undefined}
                 type="button"
                 role="radio"
                 key={value}
@@ -225,7 +239,7 @@ export default function PostComposer({
           </span>
         </label>
         {error && (
-          <p role="alert" className="form-error">
+          <p id={errorId} role="alert" className="form-error">
             {error}
           </p>
         )}

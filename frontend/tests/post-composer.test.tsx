@@ -99,3 +99,19 @@ it("ignores a completed publish after its composer was unmounted", async () => {
   await act(async () => finish(Response.json({ id: "created" }, { status: 201 })));
   expect(saved).not.toHaveBeenCalled();
 });
+
+
+it.each([false, true])("focuses the first missing post field (title selected: %s)", async hasTitle => {
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  render(<PostComposer token="token" initialTitle={hasTitle ? title : null} onClose={() => {}} onSaved={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Publish post/ }));
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toContain(hasTitle ? "Choose a rating" : "Choose a title");
+  const field = hasTitle ? screen.getByRole("radiogroup", { name: "Your rating" })
+    : screen.getByLabelText("Search movies and shows");
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(field.getAttribute("aria-describedby")).toBe(alert.id);
+  expect(document.activeElement).toBe(hasTitle ? screen.getByRole("radio", { name: "0.5 stars" }) : field);
+  expect(request).not.toHaveBeenCalled();
+});
