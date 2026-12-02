@@ -252,3 +252,26 @@ it("updates the renewed token cache when a pending preference save completes", a
   expect(cache.peekFresh()).toEqual(saved);
   expect(renewed.peekFresh()).toEqual(saved);
 });
+
+
+it.each([200, 503])("preserves preference save focus through HTTP %s", async status => {
+  let finish!: (response: Response) => void;
+  const initial = { favorite_genres: ["Drama"], streaming_services: [] };
+  const cache = createPreferencesCache("a");
+  cache.store(initial);
+  vi.stubGlobal("fetch", vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === "PUT"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(response({}, 503))));
+  render(<AccountPreferences token="a" cache={cache} />);
+  const save = screen.getByRole("button", { name: "Save preferences" });
+  save.focus();
+  fireEvent.click(save);
+  expect(document.activeElement).toBe(save);
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByRole("checkbox", { name: "Drama" }).matches(":disabled")).toBe(true);
+  await act(async () => finish(response(status === 200 ? initial : { message: "Try saving again." }, status)));
+  expect(document.activeElement).toBe(save);
+  expect(save.getAttribute("aria-disabled")).toBe("false");
+  if (status === 503) expect(screen.getByRole("alert").textContent).toContain("Try saving again.");
+  else expect(screen.getByRole("status").textContent).toContain("Preferences saved.");
+});

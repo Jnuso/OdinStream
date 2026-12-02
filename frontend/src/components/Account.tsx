@@ -141,8 +141,8 @@ export function AccountPreferences({ token, cache, onChange, onPersisted }: {
         <fieldset disabled={saving}><legend>Streaming services</legend>
           <StreamingServicePicker selected={preferences.streaming_services} onToggle={name => toggle("streaming_services", name)} />
         </fieldset>
-        <p className="muted">Availability is limited to the United States.</p>
-        <button className="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save preferences"}</button>
+        <p className="muted">Streaming recommendations use U.S. availability. You can choose another country in title details.</p>
+        <button className="primary" type="submit" aria-disabled={saving}>{saving ? "Saving…" : "Save preferences"}</button>
         {message && <p role="status">{message}</p>}
       </form>);
   else content = error
