@@ -63,6 +63,32 @@ it("does not refresh a different account after an obsolete title save completes"
   expect(saved).not.toHaveBeenCalled();
 });
 
+it("rechecks the library when a save completes across token renewal", async () => {
+  let finish!: (response: Response) => void;
+  let persisted = false;
+  const request = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return new Promise<Response>(resolve => { finish = resolve; });
+    const path = String(input);
+    return Promise.resolve(Response.json(path.endsWith("/api/catalog/tv/42") ? title
+      : path.includes("/saved-titles?") ? { items: persisted
+        ? [{ id: "saved", media_type: "tv", tmdb_id: 42, status: "watchlist" }] : [] }
+      : { items: [] }));
+  });
+  vi.stubGlobal("fetch", request);
+  const props = { selection: { media_type: "tv" as const, id: 42 }, viewerId: id,
+    onClose: vi.fn(), onOpenTitle: vi.fn(), onSaved: vi.fn() };
+  const view = render(<TitleDetails {...props} token="old-token" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
+  view.rerender(<TitleDetails {...props} token="renewed-token" />);
+  await waitFor(() => expect(request.mock.calls.some(([input, init]) => String(input).includes("/saved-titles?")
+    && new Headers(init?.headers).get("Authorization") === "Bearer renewed-token")).toBe(true));
+  persisted = true;
+  await act(async () => finish(Response.json({ id: "saved" }, { status: 201 })));
+  expect((await screen.findByRole("combobox", { name: "Viewing status" }) as HTMLSelectElement).value).toBe("watchlist");
+  expect(screen.queryByRole("button", { name: "Checking library…" })).toBeNull();
+  expect(props.onSaved).toHaveBeenCalledOnce();
+});
+
 it("reuses public metadata already loaded by another title surface", async () => {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith("/api/catalog/tv/42")
     ? Response.json(title)

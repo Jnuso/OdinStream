@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Modal from "./Modal";
 import Poster from "./Poster";
 import PostCard from "./PostCard";
@@ -94,6 +94,8 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
   const detailRequest = useRef(0);
   const seasonRequest = useRef(0);
   const savePending = useRef(false);
+  const sessionScope = useRef({ token, viewerId });
+  useLayoutEffect(() => { sessionScope.current = { token, viewerId }; }, [token, viewerId]);
   const statusControl = useRef<HTMLSelectElement>(null);
   const focusSavedStatus = useRef(false);
   const currentLibraryCheck = detail && libraryCheck?.token === token && libraryCheck.mediaType === detail.media_type && libraryCheck.id === detail.id ? libraryCheck : null;
@@ -167,12 +169,18 @@ export default function TitleDetails({ selection, token, viewerId, reloadKey = 0
         : await api<SavedEntry>("/api/me/saved-titles", token, {
           method: "POST", body: JSON.stringify({ media_type: detail.media_type, tmdb_id: detail.id, status }),
         });
-      if (request !== detailRequest.current) return;
+      if (request !== detailRequest.current || sessionScope.current.viewerId !== viewerId) return;
       onSaved?.();
       focusSavedStatus.current = !savedEntry && document.activeElement === trigger;
       setSaveMessage(savedEntry ? `Status changed to ${viewingStatusLabels[status]}.` : "Added to your watchlist.");
-      setLibraryCheck({ token, mediaType: detail.media_type, id: detail.id,
-        entry: { id: entry?.id ?? savedEntry?.id ?? "", media_type: detail.media_type, tmdb_id: detail.id, status } });
+      if (sessionScope.current.token === token) {
+        setLibraryCheck({ token, mediaType: detail.media_type, id: detail.id,
+          entry: { id: entry?.id ?? savedEntry?.id ?? "", media_type: detail.media_type, tmdb_id: detail.id, status } });
+      } else {
+        // A check made with the renewed token may predate this successful write.
+        setLibraryCheck(null);
+        setLibraryRetry(value => value + 1);
+      }
     } catch (err) {
       if (request === detailRequest.current) setSaveMessage(err instanceof Error ? err.message : "Could not save title.");
     } finally {
