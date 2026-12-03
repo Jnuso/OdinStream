@@ -8,7 +8,7 @@ Entries are newest first. Older sections retain the evidence and open issues fro
 
 Pausing or resuming a show moves its row between Watching and Paused. Focus now returns to the Library heading when the focused row is recreated, while preserving focus if the viewer moved elsewhere during the save. Native browser checks verified both actions. Episode-review deletion confirmations identify the season/episode, and Stopped status feedback matches the Library view. The API contract now describes service search and reversible upvotes.
 
-All **378 frontend tests**, TypeScript, production build, and lint pass. Backend code and schema are unchanged in this batch; remote frontend/backend checks passed at `fe1d8b7`. Docker remained stopped, and the temporary browser/server were closed after verification.
+Safety settings also clear an obsolete list-load error after a pending Unblock or Unmute succeeds during token renewal; both new regressions failed before the fix. All **380 frontend tests**, TypeScript, production build, and lint pass. Backend code and schema are unchanged in this batch; remote frontend/backend checks passed at `fe1d8b7`. Docker remained stopped, and the temporary browser/server were closed after verification.
 
 ## December 3 develop integration and interaction recovery
 
