@@ -14,6 +14,7 @@ export default function Activity({
 
   onEdit,
   onPostDeleted,
+  onUpvotePersisted,
   people,
   reloadKey,
   cache,
@@ -25,6 +26,7 @@ export default function Activity({
   onScope: (scope: "public" | "following") => void;
   onEdit: (post: Review) => void;
   onPostDeleted?: () => void;
+  onUpvotePersisted?: () => void;
   people?: React.ReactNode;
   reloadKey: number;
   cache?: ReturnType<typeof createPageCache<Awaited<ReturnType<typeof fetchFeed>>>>;
@@ -142,6 +144,7 @@ export default function Activity({
           onUpvote={displayedScope === "public" ? async (postId, upvoted) => {
             const vote = await setPostUpvote(token, postId, upvoted);
             cache?.invalidate();
+            onUpvotePersisted?.();
             if (activeFeed.current.viewerId !== viewerId) return;
             activeFeed.current.cache?.invalidate();
             completedVotes.current.set(postId, { version: ++voteVersion.current, vote });
