@@ -57,10 +57,22 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Detect documentation-only changes
+        id: changes
+        working-directory: .
+        run: python3 tests/ci_changes.py
+      - name: Skip expensive validation for documentation
+        if: steps.changes.outputs.run == 'false'
+        run: echo 'Documentation-only changes; full validation is not needed.'
       - uses: actions/setup-python@v6
+        if: steps.changes.outputs.run == 'true'
         with:
           python-version: '3.12.16'
       - name: Install lint dependencies
+        if: steps.changes.outputs.run == 'true'
         run: python -m pip install -r requirements-test.txt pylint==4.1.5
       - name: Lint Python code
+        if: steps.changes.outputs.run == 'true'
         run: python -m pylint --recursive=y app integration scripts tests ../tests
