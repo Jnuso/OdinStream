@@ -101,6 +101,28 @@ class LocalStackTest(unittest.TestCase):
         with psycopg.connect(self.local["DB_URL"], connect_timeout=5) as connection:
             connection.execute(sql.SQL("drop role {}").format(sql.Identifier(self.role)))
 
+    def test_readiness_reopens_the_real_database_pool_after_shutdown(self):
+        settings = app.dependency_overrides[get_settings]()
+        with (
+            patch("app.main.get_settings", return_value=settings),
+            patch("app.main._ready_until", 0),
+            patch("app.main._ready_result", (False, "starting")),
+            patch("app.main.monotonic", side_effect=[10, 10, 13, 13]),
+        ):
+            initial = self.client.get("/ready")
+            self.assertEqual(initial.status_code, 200)
+            self.assertEqual(initial.json(), {"status": "ok"})
+            initial_pool = get_pool(self.runtime_url)
+
+            close_pools()
+            self.assertTrue(initial_pool.closed)
+            self.assertEqual(self.client.get("/health").status_code, 200)
+
+            recovered = self.client.get("/ready")
+            self.assertEqual(recovered.status_code, 200)
+            self.assertEqual(recovered.json(), {"status": "ok"})
+            self.assertIsNot(get_pool(self.runtime_url), initial_pool)
+
     def delete_fixture_user(self, user_id):
         response = self.auth.delete(f"admin/users/{user_id}", headers=self.admin_headers)
         self.assertIn(response.status_code, (200, 204, 404), "Local fixture account cleanup failed.")
@@ -282,6 +304,24 @@ class LocalStackTest(unittest.TestCase):
             self.assertEqual(post.status_code, 201)
             post_id = post.json()["id"]
             self.assertIsInstance(post.json()["rating"], (int, float))
+
+            with (
+                patch("app.viewing_stats.cached_tmdb_response", return_value=None),
+                patch("app.viewing_stats.tmdb_get", return_value={"episode_run_time": [45]}) as metadata,
+            ):
+                owner_stats = self.client.get("/api/me/stats", headers=own)
+                other_stats = self.client.get("/api/me/stats", headers=other)
+
+            self.assertEqual(owner_stats.status_code, 200)
+            self.assertEqual(owner_stats.json()["titles"], 1)
+            self.assertEqual(owner_stats.json()["catalog"]["minutes"], 45)
+            self.assertEqual(owner_stats.json()["ratings"], [{"stars": 4.5, "count": 1}])
+            self.assertEqual(other_stats.status_code, 200)
+            self.assertEqual(other_stats.json()["titles"], 0)
+            self.assertEqual(other_stats.json()["ratings"], [])
+            metadata.assert_called_once()
+            self.assertEqual(metadata.call_args.args[0], "/tv/1396")
+
             profile_posts = f"/api/profiles/{owner}/posts"
             self.assertEqual(self.client.get(profile_posts, headers=other).status_code, 403)
             self.assertEqual(self.client.put(f"/api/profiles/{owner}/follow", headers=other).status_code, 204)
