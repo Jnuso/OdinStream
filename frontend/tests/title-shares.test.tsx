@@ -202,6 +202,30 @@ it.each([503, 200])("preserves the inbox and retries after an unusable older pag
   }
 });
 
+it("uses the share ID to advance the inbox cursor when timestamps tie", async () => {
+  const tied = { ...incoming, id: "33333333-3333-4333-8333-333333333333", title_name: "Same time" };
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({
+      items: [incoming], next_cursor: { before: incoming.created_at, before_id: incoming.id }, unseen_count: 2,
+    }))
+    .mockResolvedValueOnce(Response.json({
+      items: [tied], next_cursor: { before: tied.created_at, before_id: tied.id }, unseen_count: 2,
+    }))
+    .mockResolvedValueOnce(Response.json({ items: [], next_cursor: null, unseen_count: 2 }));
+  vi.stubGlobal("fetch", request);
+  render(<ShareInbox token="token" onOpenTitle={vi.fn()} onSharesChanged={vi.fn()} onSaved={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Load more shares" }));
+  await screen.findByRole("link", { name: "Open Same time" });
+  fireEvent.click(screen.getByRole("button", { name: "Load more shares" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Load more shares" })).toBeNull());
+
+  const last = new URL(String(request.mock.calls[2][0]), window.location.origin).searchParams;
+  expect(last.get("before")).toBe(incoming.created_at);
+  expect(last.get("before_id")).toBe(tied.id);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("ignores an older inbox page that finishes after the viewer's session changes", async () => {
   const older = { ...incoming, id: "55555555-5555-4555-8555-555555555555", title_name: "Obsolete page" };
   const updated = { ...incoming, title_name: "Updated inbox" };
