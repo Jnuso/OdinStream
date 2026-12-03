@@ -10,7 +10,7 @@ import Poster from "./Poster";
 import ShowProgress from "./ShowProgress";
 import Skeleton from "./Skeleton";
 
-type Show = TitleSummary & { seasons: { season_number: number; name: string; episode_count: number }[] };
+type Show = TitleSummary & { series_status?: string; seasons: { season_number: number; name: string; episode_count: number }[] };
 
 function ContinueCard({ entry, token, progressVersion, onChange }: {
   entry: SavedEntry; token: string; progressVersion: number; onChange: () => void;
@@ -35,7 +35,6 @@ function ContinueCard({ entry, token, progressVersion, onChange }: {
       <span className="continue-card-copy">
         <strong>{name}</strong>
         {title ? next : <small>{titleFailed ? "Couldn’t load show details." : "Loading show details…"}</small>}
-        {entry.status === "paused" && <small>Paused</small>}
       </span>
       </RouteLink>
       {quickAction}
@@ -64,7 +63,7 @@ function ContinueWatching({ token, cache, version, progressVersion, onOpenLibrar
     return () => { active = false; };
   }, [cache, attempt, version]);
   const shows = entries?.filter(entry => entry.media_type === "tv" &&
-    (entry.status === "watching" || entry.status === "paused"));
+    entry.status === "watching");
 
   return <section className="continue-section" aria-labelledby="continue-heading">
     <div className="home-section-heading">

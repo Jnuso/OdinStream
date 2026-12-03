@@ -37,11 +37,12 @@ function PeopleCredits({ people, role, Heading = "h3" }: {
   );
 }
 
-export default function TitlePage({ selection, token, viewerId, reloadKey = 0, onClose, onReview, onEdit, progressAnchor, onSaved, onProgressChange }: {
+export default function TitlePage({ selection, token, viewerId, reloadKey = 0, onClose, onReview, onEdit, progressAnchor, sharedProfile, onSaved, onProgressChange }: {
   selection: { media_type: MediaType; id: number }; token: string | null; viewerId?: string; reloadKey?: number;
   onClose: () => void; onReview?: (title: TitleSummary) => void;
   onEdit?: (post: Review) => void;
   progressAnchor?: boolean;
+  sharedProfile?: string;
   onSaved?: () => void;
   onProgressChange?: () => void;
 }) {
@@ -133,7 +134,10 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
               {saveMessage && <p role="status">{saveMessage}</p>}
               {currentLibraryCheck?.error && <p className="form-error" role="alert">{currentLibraryCheck.error}</p>}
             </div>
-            <ShareTitle title={detail} token={token} />
+            {sharedProfile && <p><RouteLink to={token
+              ? { name: "profile", id: sharedProfile, section: "overview" }
+              : { name: "account", profile: sharedProfile }}>View shared profile</RouteLink></p>}
+            <ShareTitle title={detail} token={token} viewerId={viewerId} />
             </div>
           </div>
           {token && detail.media_type === "tv" && savedEntry?.id && <section ref={progress} className="title-progress" aria-label="Episode progress">

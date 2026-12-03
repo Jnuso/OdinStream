@@ -107,11 +107,11 @@ it("reuses catalog data on library revisits without exhausting the rate budget",
     if (path.endsWith("/episodes")) { progressReads++; return json({ items: [{ season_number: 1, episode_number: 1 }], last_watched: { season_number: 1, episode_number: 1 } }); }
     return json({ items: Array.from({ length: 20 }, (_, id) => ({ id: String(id), media_type: "tv", tmdb_id: id + 1, status: "watching" })), next_offset: null });
   }));
-  const first = render(<Library token="token" />);
+  const first = render(<Library token="token" routeFilter="watching" />);
   await waitFor(() => expect(screen.queryAllByText("Next: S1 E2 · Next")).toHaveLength(20), { timeout: 5000 });
   expect(catalogCalls).toBe(40);
   first.unmount();
-  render(<Library token="token" />);
+  render(<Library token="token" routeFilter="watching" />);
   await waitFor(() => expect(screen.queryAllByText("Next: S1 E2 · Next")).toHaveLength(20), { timeout: 5000 });
   expect(catalogCalls).toBe(40);
   expect(progressReads).toBe(40);

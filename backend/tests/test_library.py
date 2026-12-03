@@ -104,7 +104,7 @@ class LibraryTest(unittest.TestCase):
         second = self.client.get(base, params={"group": "in-progress", "offset": 1}, headers=headers).json()
         self.assertEqual([item["status"] for item in second["items"]], ["paused"])
         self.assertIsNone(second["next_offset"])
-        for group, statuses in [("watchlist", ["watchlist"]), ("history", ["watched", "completed", "dropped"])]:
+        for group, statuses in [("watchlist", ["watchlist"]), ("history", ["watched", "completed", "dropped"]), ("finished", ["watched", "completed"])]:
             rows = self.client.get(base, params={"group": group}, headers=headers).json()["items"]
             self.assertEqual([item["status"] for item in rows], statuses)
         response = self.client.get(base, params={"status": "completed"}, headers=headers).json()
