@@ -2,6 +2,14 @@
 
 Entries are newest first. Older sections retain the evidence and open issues from that review; use the latest entry for current status.
 
+## December 3 Library recovery follow-ups
+
+[PR #30](https://github.com/Jnuso/OdinStream/pull/30) rejects repeated, backward, fractional, or unsafe continuation offsets during title-status lookups. Failed checks keep saves disabled and expose the existing retry, which restarts from the first Library page. All five malformed-offset regressions failed before the guard and pass afterward.
+
+Pausing or resuming a show moves its row between Watching and Paused. Focus now returns to the Library heading when the focused row is recreated, while preserving focus if the viewer moved elsewhere during the save. Native browser checks verified both actions. Episode-review deletion confirmations identify the season/episode, and Stopped status feedback matches the Library view. The API contract now describes service search and reversible upvotes.
+
+All **378 frontend tests**, TypeScript, production build, and lint pass. Backend code and schema are unchanged in this batch; remote frontend/backend checks passed at `fe1d8b7`. Docker remained stopped, and the temporary browser/server were closed after verification.
+
 ## December 3 develop integration and interaction recovery
 
 PR #27 has merged. The remaining native stack is [#29](https://github.com/Jnuso/OdinStream/pull/29) → [#30](https://github.com/Jnuso/OdinStream/pull/30), based on develop. PR #30 was rebased onto the updated #29, preserving episode reviews, reversible upvotes, author pictures, the Library redesign, and streaming-service selection. Conflict resolution retains both upvote callbacks and persisted-deletion notifications, plus pagination and session-renewal tests.
