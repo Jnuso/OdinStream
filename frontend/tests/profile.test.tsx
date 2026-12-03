@@ -576,6 +576,30 @@ it.each([
   expect(props.onOpenProfile).toHaveBeenCalledWith("sam");
 });
 
+it.each(["followers", "following"])("keeps the %s dialog open through token renewal but hides it on account change", async direction => {
+  const label = direction === "followers" ? "Followers" : "Following";
+  const request = vi.fn(async (url: string, _options?: RequestInit) => {
+    if (url.includes("/connections/")) return Response.json({ items: [{ user_id: "sam", display_name: "Sam", handle: "sam.watches" }], next_offset: null });
+    return Response.json(url.endsWith("/posts") ? { items: [] }
+      : { ...profile, id: url.includes("/profiles/other") ? "other" : "me", follower_count: 1, following_count: 1 });
+  });
+  vi.stubGlobal("fetch", request);
+  const view = render(<Profile {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: `1 ${label}` }));
+  const dialog = screen.getByRole("dialog", { name: label });
+  const account = await screen.findByRole("button", { name: /sam.watches/i });
+  account.focus();
+  view.rerender(<Profile {...props} token="renewed-token" />);
+  expect(screen.getByRole("dialog", { name: label })).toBe(dialog);
+  expect(document.activeElement).toBe(account);
+  await waitFor(() => expect(request.mock.calls.some(([url, options]) => url.includes("/connections/")
+    && new Headers(options?.headers).get("Authorization") === "Bearer renewed-token")).toBe(true));
+  view.rerender(<Profile {...props} token="other-token" viewerId="other" />);
+  expect(screen.queryByRole("dialog", { name: label })).toBeNull();
+  await screen.findByRole("button", { name: `1 ${label}` });
+  expect(screen.queryByRole("dialog", { name: label })).toBeNull();
+});
+
 it("shows private profile posts to approved followers", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith("/posts") ? { items: [] }
     : { ...profile, id: "other", bio: "Movie nights", viewer_follows: true, can_view_posts: true }))));
