@@ -58,7 +58,7 @@ export default function AppRoutes({ route }: { route: Route }) {
         }} onSignIn={signIn} onBrowse={() => setPage("home")}
         onImport={signedIn ? openLibraryImport : undefined} />;
     case "stats":
-      return token ? <ViewingStats key={viewerId} token={token} cache={caches.stats} onLibrary={() => setPage("library")} />
+      return token ? <ViewingStats key={`${viewerId}:${caches.statsVersion}`} token={token} cache={caches.stats} onLibrary={() => setPage("library")} />
         : <section><div className="page-heading"><h1>Viewing stats</h1></div>
           <SignInPrompt text="Sign in to see your viewing stats." onSignIn={signIn} /></section>;
     case "search":
