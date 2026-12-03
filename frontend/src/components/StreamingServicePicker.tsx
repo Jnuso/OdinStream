@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../data/api";
 import { createPageCache } from "../data/pageCache";
@@ -55,20 +55,23 @@ function ServiceOptions({ items, selected, onChange }: Selections & { items: str
   </div>;
 }
 
-function SearchField({ query, onChange }: { query: string; onChange: (value: string) => void }) {
+function SearchField({ query, onChange, inputRef }: {
+  query: string; onChange: (value: string) => void; inputRef?: RefObject<HTMLInputElement | null>;
+}) {
   const id = useId();
   function preventSubmit(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
   }
   return <div className="setup-field service-picker-search">
     <label htmlFor={id}>Search streaming services</label>
-    <input id={id} type="search" value={query} onChange={event => onChange(event.target.value)}
+    <input ref={inputRef} id={id} type="search" value={query} onChange={event => onChange(event.target.value)}
       onKeyDown={preventSubmit} autoComplete="off" maxLength={100} placeholder="Enter a service name" />
   </div>;
 }
 
 function ServiceCatalog({ onClose, ...choices }: Selections & { onClose: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [items, setItems] = useState(directoryCache.peekFresh);
   const [failed, setFailed] = useState(false);
@@ -98,10 +101,11 @@ function ServiceCatalog({ onClose, ...choices }: Selections & { onClose: () => v
           <h1 ref={heading} tabIndex={-1}>Streaming service catalog</h1>
           <p>Choose the U.S. services you use.</p>
         </header>
-        <SearchField query={query} onChange={setQuery} />
+        <SearchField inputRef={searchField} query={query} onChange={setQuery} />
         {failed ? <div className="service-picker-status">
           <p role="alert">The streaming service catalog couldn’t load.</p>
           <button type="button" className="secondary" onClick={() => {
+            searchField.current?.focus();
             setFailed(false);
             setAttempt(value => value + 1);
           }}>Retry catalog</button>
@@ -115,6 +119,7 @@ function ServiceCatalog({ onClose, ...choices }: Selections & { onClose: () => v
 }
 
 export default function StreamingServicePicker(choices: Selections) {
+  const searchField = useRef<HTMLInputElement>(null);
   const [popular, setPopular] = useState(() => popularCache.peek() ?? preferenceOptions.streaming_services);
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{ query: string; items?: string[] }>();
@@ -144,7 +149,7 @@ export default function StreamingServicePicker(choices: Selections) {
 
   const extraSelected = choices.selected.filter(name => !popular.includes(serviceName(name)));
   return <div className="service-picker">
-    <SearchField query={query} onChange={value => {
+    <SearchField inputRef={searchField} query={query} onChange={value => {
       if (value.trim() !== search) setResult(undefined);
       setQuery(value);
     }} />
@@ -154,6 +159,7 @@ export default function StreamingServicePicker(choices: Selections) {
           : !currentResult.items ? <>
             <p role="alert">Streaming service search couldn’t load.</p>
             <button type="button" className="secondary" onClick={() => {
+              searchField.current?.focus();
               setResult(undefined);
               setSearchAttempt(value => value + 1);
             }}>Retry search</button>
