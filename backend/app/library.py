@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from app.accounts import current_user
 from app.auth import AuthenticatedUser
-from app.catalog import tmdb_get
+from app.catalog import tmdb_get, verified_season_episodes
 from app.db import user_connection
 from app.errors import APIError
 from app.recommendation_signals import MAX_ACTIVITY_SEEDS
@@ -242,15 +242,7 @@ def season_numbers(tmdb_id: int, season: int) -> list[int]:
         if exc.status_code == 404:
             raise APIError(422, "invalid_season", "This season could not be found.") from exc
         raise
-    episodes = data.get("episodes")
-    if not isinstance(episodes, list):
-        raise APIError(502, "catalog_upstream_error", "Episode information could not be verified.")
-    if data.get("season_number", season) != season or any(not isinstance(item, dict) for item in episodes):
-        raise APIError(502, "catalog_upstream_error", "Episode information could not be verified.")
-    numbers = [item.get("episode_number") for item in episodes]
-    if any(type(number) is not int or number <= 0 or number > 2147483647 for number in numbers):
-        raise APIError(502, "catalog_upstream_error", "Episode information could not be verified.")
-    return sorted(set(numbers))
+    return sorted({item["episode_number"] for item in verified_season_episodes(data, season)})
 
 
 @router.get("/{entry_id}/episodes")

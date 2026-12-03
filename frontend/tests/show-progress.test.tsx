@@ -68,6 +68,33 @@ it("retries a failed next-episode lookup without reloading saved progress", asyn
   expect(catalogReads).toBe(2);
 });
 
+it("lets viewers remove saved episode progress when catalog metadata is unavailable", async () => {
+  const record = { season_number: 1, episode_number: 3 };
+  let watched = [record];
+  const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.includes("/api/catalog/")) {
+      return Response.json({ message: "Episode information could not be verified." }, { status: 502 });
+    }
+    if (options?.method === "DELETE") {
+      watched = [];
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ items: watched, last_watched: watched[0] ?? null });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<ShowProgress entry={entry} token="token" expanded />);
+  await screen.findByText(/1 episode marked watched/);
+  fireEvent.click(screen.getByRole("button", { name: "Season 1", exact: true }));
+  await screen.findByRole("alert");
+  const saved = screen.getByRole<HTMLInputElement>("checkbox", { name: /saved progress, details unavailable/ });
+  expect(saved.checked).toBe(true);
+  fireEvent.click(saved);
+  await screen.findByText(/0 episodes marked watched/);
+  expect(fetchMock.mock.calls.some(([path, options]) =>
+    path.endsWith("/seasons/1/episodes/3") && options?.method === "DELETE")).toBe(true);
+  expect(screen.queryByRole("checkbox", { name: /saved progress/ })).toBeNull();
+});
+
 it("targets the new season and hides the quick action for an unaired episode", async () => {
   const finale = { season_number: 1, episode_number: 3 };
   const premiere = { season_number: 2, episode_number: 1 };

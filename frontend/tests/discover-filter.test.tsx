@@ -38,6 +38,31 @@ it.each([
   expect(request).toHaveBeenCalledTimes(4);
 });
 
+it("announces an empty search only after both sources finish successfully", async () => {
+  let peopleAttempts = 0;
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    if (path.includes("/people/search") && ++peopleAttempts === 1) {
+      return Response.json({}, { status: 503 });
+    }
+    return Response.json({ items: [], page: 1, total_pages: 1 });
+  }));
+  render(<CatalogSearch token={null} externalQuery="not found" />);
+  const retry = await screen.findByRole("button", { name: "Retry search results" });
+  expect(screen.queryByText("No results found. Try another search.")).toBeNull();
+  fireEvent.click(retry);
+  const empty = await screen.findByText("No results found. Try another search.");
+  expect(empty.getAttribute("role")).toBe("status");
+});
+
+it("announces the result count and page when search results update", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+    items: [{ id: 42, name: "Severance", media_type: "tv" }], page: 2, total_pages: 3,
+  })));
+  render(<CatalogSearch token={null} externalQuery="Severance" externalPage={2} externalFilter="tv" />);
+  const count = await screen.findByText("1 result for “Severance”. Page 2 of 3.");
+  expect(count.getAttribute("role")).toBe("status");
+});
+
 it("aborts both catalog requests when the external search changes", async () => {
   const request = vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
     if (String(input).includes("query=old")) {
@@ -364,6 +389,6 @@ it("filters search using the signed-in user's saved services and keeps page navi
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   await waitFor(() => expect(requests).toContain("/api/me/catalog/search?query=show&page=2"));
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-  expect(await screen.findByText(/Page 2 of 2/)).toBeTruthy();
+  expect(await screen.findByText("Page 2 of 2")).toBeTruthy();
   expect(pageTwoReads).toBe(2);
 });

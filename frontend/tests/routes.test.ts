@@ -36,3 +36,28 @@ it.each(["#/title/movie/abc", "#/title/podcast/1", "#/title/tv/2147483648", "#/t
     expect(hashToRoute(hash)).toEqual({ name: "title-not-found" });
   },
 );
+
+it.each(["0", "01", "-1", "1e2", "2147483648", "9007199254740991", "%2F1", "١٢"])(
+  "rejects invalid title IDs (%s)", value => {
+    expect(hashToRoute(`#/title/movie/${value}`)).toEqual({ name: "title-not-found" });
+  },
+);
+
+it.each(["-1", "0", "1", "501", "3.5", "Infinity", "NaN"])(
+  "falls back to the first search page for %s", value => {
+    expect(routeToHash(hashToRoute(`#/search?q=show&page=${value}`))).toBe("#/search?q=show");
+  },
+);
+
+it.each(["not-a-uuid", "------------------------------------", "%2F%2Fexample.invalid", "%E0%A4%A"])(
+  "drops an invalid shared profile hint (%s)", value => {
+    expect(routeToHash(hashToRoute(`#/title/tv/42?profile=${value}`))).toBe("#/title/tv/42");
+    expect(routeToHash(hashToRoute(`#/account?profile=${value}`))).toBe("#/account");
+  },
+);
+
+it("keeps the maximum title ID and normalizes an uppercase profile UUID", () => {
+  expect(routeToHash(hashToRoute("#/title/tv/2147483647/progress?profile=ABCDEF12-ABCD-ABCD-ABCD-ABCDEF123456"))).toBe(
+    "#/title/tv/2147483647/progress?profile=abcdef12-abcd-abcd-abcd-abcdef123456",
+  );
+});

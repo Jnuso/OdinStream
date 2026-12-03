@@ -154,9 +154,27 @@ def check_public_api(base_url: str, frontend: str, timeout: float) -> None:
         status = _request(_join(base_url, path), timeout=timeout)
         if status.status != 200 or status.json().get("status") != "ok":
             raise RuntimeError(f"{path} did not report ok (HTTP {status.status}).")
-    detail = _request(_join(base_url, "/api/catalog/movie/27205"), timeout=timeout)
-    if detail.status != 200 or detail.json().get("id") != 27205:
-        raise RuntimeError(f"The catalog did not return the smoke-test movie (HTTP {detail.status}).")
+    for media_type, name, title_id in (("movie", "Inception", 27205), ("tv", "Breaking Bad", 1396)):
+        query = urllib.parse.urlencode({"query": name, "media_type": media_type})
+        search = _request(_join(base_url, f"/api/catalog/search?{query}"), timeout=timeout)
+        if search.status != 200 or not any(
+            item.get("id") == title_id and item.get("media_type") == media_type
+            for item in search.json().get("items", [])
+        ):
+            raise RuntimeError(f"Catalog search did not find {name} (HTTP {search.status}).")
+        detail = _request(_join(base_url, f"/api/catalog/{media_type}/{title_id}"), timeout=timeout)
+        data = detail.json() if detail.status == 200 else {}
+        availability = data.get("availability")
+        if data.get("id") != title_id or not data.get("name"):
+            raise RuntimeError(f"Catalog details did not return {name} (HTTP {detail.status}).")
+        if not isinstance(availability, dict) or not all(
+            isinstance(availability.get(category), list) for category in ("flatrate", "rent", "buy")
+        ):
+            raise RuntimeError(f"Catalog details did not include watch options for {name}.")
+    library = _request(_join(base_url, "/api/me/saved-titles"), timeout=timeout)
+    caching = {part.strip().lower() for part in library.headers.get("cache-control", "").split(",")}
+    if library.status != 401 or not {"private", "no-store"} <= caching:
+        raise RuntimeError(f"Anonymous library request did not receive a private, uncached denial (HTTP {library.status}).")
     preflight = _request(
         _join(base_url, "/api/me/saved-titles"), method="OPTIONS", timeout=timeout,
         headers={

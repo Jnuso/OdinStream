@@ -1227,7 +1227,7 @@ h1, .page-heading h1, dialog h2, .account-auth h1, .actor-heading h1 {
 .provider-badge-inline.has-provider { display: inline-block; margin-top: var(--space-1); }
 .recommendation-grid .poster-image { object-fit: cover; }
 .empty button { margin: var(--space-2) var(--space-1) 0; }
-footer a { color: var(--accent-text); }
+footer a { color: var(--accent-text); text-decoration: underline; text-underline-offset: .15em; }
 
 .poster-image, .poster-fallback, .recommendation-grid :is(.poster-image, .poster-fallback) {
   border-radius: var(--radius-poster);

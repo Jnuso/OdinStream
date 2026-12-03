@@ -124,6 +124,39 @@ class TitleSharesTests(unittest.TestCase):
         self.assertEqual(self.client.delete(f"/api/me/shares/{SHARE}").status_code, 204)
         self.store.dismiss.assert_called_once_with(str(SENDER), SHARE)
 
+    def test_rejects_incomplete_or_invalid_inbox_cursors_before_querying(self):
+        valid_time = "2026-12-01T12:00:00Z"
+        for params in (
+            {"before": valid_time},
+            {"before_id": str(SHARE)},
+            {"before": "2026-12-01T12:00:00", "before_id": str(SHARE)},
+            {"before": valid_time, "before_id": "not-a-uuid"},
+            {"limit": 0},
+            {"limit": 51},
+        ):
+            with self.subTest(params=params):
+                self.assertEqual(self.client.get("/api/me/shares", params=params).status_code, 422)
+        self.store.inbox.assert_not_called()
+
+    def test_empty_and_exact_size_inbox_pages_have_no_cursor(self):
+        created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        for items in ([], [{"id": SHARE, "created_at": created_at}]):
+            with self.subTest(count=len(items)):
+                self.store.inbox.return_value = (items, 0)
+                response = self.client.get("/api/me/shares", params={"limit": 1})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(len(response.json()["items"]), len(items))
+                self.assertIsNone(response.json()["next_cursor"])
+
+    def test_all_duplicate_shares_report_no_new_deliveries(self):
+        self.store.send.return_value = 0
+        with patch("app.title_shares.tmdb_get", return_value=MOVIE):
+            response = self.client.post("/api/titles/movie/42/shares", json={
+                "recipient_ids": [str(FRIEND), str(FRIEND)],
+            })
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json(), {"sent": 0, "already_sent": 1})
+
     def test_friend_picker_paginates(self):
         self.store.friends.return_value = [{"user_id": FRIEND, "display_name": "Friend", "handle": "friend"}, {"user_id": OTHER}]
         response = self.client.get("/api/me/share-friends?offset=5&limit=1")
