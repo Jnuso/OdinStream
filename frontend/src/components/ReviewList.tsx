@@ -11,6 +11,7 @@ type PostListProps = {
   onEdit: (post: Review) => void;
   onDeleted: () => void;
   onUpvote?: (postId: string, upvoted: boolean) => Promise<void>;
+  onPersisted?: () => void;
   showProfileLink?: boolean;
 };
 
@@ -26,6 +27,7 @@ function ViewerPosts({
   onEdit,
   onDeleted,
   onUpvote,
+  onPersisted,
   showProfileLink = true,
 }: PostListProps) {
   const [deleting, setDeleting] = useState<Review | null>(null);
@@ -47,6 +49,7 @@ function ViewerPosts({
     setError("");
     try {
       await removePost(token, deleting.id);
+      onPersisted?.();
       if (started !== lifecycle.current) return;
       setDeleting(null);
       onDeleted();

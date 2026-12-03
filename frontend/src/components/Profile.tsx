@@ -297,11 +297,11 @@ export default function Profile({
             viewerId={viewerId}
 
             onEdit={onEdit}
-            onDeleted={() => {
+            onPersisted={() => {
               ownProfile?.posts.invalidate();
-              setAttempt((value) => value + 1);
               (onPostDeleted ?? onChanged)();
             }}
+            onDeleted={() => setAttempt(value => value + 1)}
             empty={
               <section className="empty">
                 <h2>No reviews yet.</h2>

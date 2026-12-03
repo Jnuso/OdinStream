@@ -53,12 +53,14 @@ it("clears a previous deletion error when the confirmation is reopened", async (
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("does not refresh a later screen when an unmounted deletion completes", async () => {
+it("notifies persisted deletion without updating a closed screen", async () => {
   let finish!: (response: Response) => void;
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
-  const view = render(<PostList {...props} />);
+  const persisted = vi.fn();
+  const view = render(<PostList {...props} onPersisted={persisted} />);
   fireEvent.click(within(openDelete()).getByRole("button", { name: "Delete review" }));
   view.unmount();
   await act(async () => finish(new Response(null, { status: 204 })));
+  expect(persisted).toHaveBeenCalledOnce();
   expect(props.onDeleted).not.toHaveBeenCalled();
 });

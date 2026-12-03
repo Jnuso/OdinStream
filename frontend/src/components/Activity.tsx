@@ -132,11 +132,11 @@ export default function Activity({
               return { ...previous, items: previous.items.map(post => post.id === postId ? { ...post, ...vote } : post) };
             });
           } : undefined}
-          onDeleted={() => {
+          onPersisted={() => {
             cache?.invalidate();
-            setAttempt(value => value + 1);
             onPostDeleted?.();
           }}
+          onDeleted={() => setAttempt(value => value + 1)}
           empty={
             <section className="empty">
               <h2>{displayedScope === "following" ? "Nothing from people you follow yet." : "No reviews yet."}</h2>
