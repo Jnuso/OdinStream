@@ -6,12 +6,16 @@ on:
       - 'backend/**'
       - 'supabase/**'
       - '.github/workflows/local-integration.yml'
+      - '!backend/README.md'
+      - '!supabase/README.md'
   push:
     branches: [develop, main]
     paths:
       - 'backend/**'
       - 'supabase/**'
       - '.github/workflows/local-integration.yml'
+      - '!backend/README.md'
+      - '!supabase/README.md'
   workflow_dispatch:
 
 permissions:

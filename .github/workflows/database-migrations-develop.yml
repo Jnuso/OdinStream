@@ -6,6 +6,7 @@ on:
     paths:
       - 'supabase/**'
       - '.github/workflows/database-migrations-develop.yml'
+      - '!supabase/README.md'
 
 permissions:
   contents: read

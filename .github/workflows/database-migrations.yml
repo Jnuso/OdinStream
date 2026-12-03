@@ -5,11 +5,13 @@ on:
     paths:
       - 'supabase/**'
       - '.github/workflows/database-migrations.yml'
+      - '!supabase/README.md'
   push:
     branches: [main]
     paths:
       - 'supabase/**'
       - '.github/workflows/database-migrations.yml'
+      - '!supabase/README.md'
   workflow_dispatch:
 
 permissions:
