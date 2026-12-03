@@ -2,6 +2,14 @@
 
 Entries are newest first. Older sections retain the evidence and open issues from that review; use the latest entry for current status.
 
+## December 2 session recovery and latest develop integration
+
+[PR #30](https://github.com/Jnuso/OdinStream/pull/30) now also prevents late safety reads from overwriting completed block/mute changes, preserves pending follow approvals across token renewal, and keeps connection dialogs open for the same viewer. Completed review deletions refresh account caches after navigation, including active viewing statistics. Connection pagination retains keyboard focus through loading, retry, and the final page.
+
+Native stack #28 retains #25 → #27 → #29 → #30. Develop `1064b0f` was merged into the bottom layer and the official GitHub stack CLI rebased the upper layers. Share-dialog conflict resolution preserves both mounted-request safeguards and the new focus/retry behavior; both sets of regression tests remain. Demo and test instructions retain the upstream rehearsal and local browser-suite guidance.
+
+The combined tree passes **344 frontend tests**, **267 backend tests**, TypeScript, and the production build. Native browser checks also verified mute and follow saves during token renewal, persistent connection dialogs, and focus through connection pagination. Hosted signed-in acceptance, email delivery, monitoring, and disposable-viewer smoke configuration remain release follow-ups. The newly added upstream Playwright suite has not yet been run in this worktree.
+
 ## December 2 reviewed promotions and follow recovery
 
 [PR #26](https://github.com/Jnuso/OdinStream/pull/26), [PR #24](https://github.com/Jnuso/OdinStream/pull/24), and [PR #23](https://github.com/Jnuso/OdinStream/pull/23) were reviewed, approved, and merged in that order. PR #24's single stylesheet conflict was resolved by preserving both spoiler/country-picker controls and the newer Library styles. Its reconciled tree passed 205 frontend tests, 256 backend tests, TypeScript, the production build, and GitHub database checks. PR #23's final frontend/backend checks passed before promotion to main at `5f5f9ee`.
