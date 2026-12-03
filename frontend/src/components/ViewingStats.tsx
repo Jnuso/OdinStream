@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ApiError } from "../data/api";
 import type { createPageCache } from "../data/pageCache";
 import { fetchViewingStats, type CatalogStats, type StatsPage } from "../data/viewingStats";
 import Skeleton from "./Skeleton";
@@ -26,7 +27,7 @@ export default function ViewingStats({ token, cache, onLibrary }: {
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string; reload: boolean } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,7 +36,10 @@ export default function ViewingStats({ token, cache, onLibrary }: {
       if (controller.signal.aborted) return;
       setPages(previous => ({ ...previous, [offset]: page }));
     }).catch(err => {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Couldn’t load your viewing stats.");
+      if (!controller.signal.aborted) setError({
+        message: err instanceof Error ? err.message : "Couldn’t load your viewing stats.",
+        reload: err instanceof ApiError && err.code === "stats_page_not_found" && offset > 0,
+      });
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [token, cache, offset, attempt]);
@@ -53,8 +57,18 @@ export default function ViewingStats({ token, cache, onLibrary }: {
       <div><h1>Viewing stats</h1><p>Based on watched movies, completed shows, and episodes you marked watched.</p></div>
       <button type="button" className="secondary" onClick={onLibrary}>Back to library</button>
     </div>
-    {error && <div role="alert"><p className="form-error">{error}</p>
-      <button type="button" className="secondary" onClick={() => { setLoading(true); setError(""); setAttempt(value => value + 1); }}>Try again</button>
+    {error && <div role="alert"><p className="form-error">{error.message}</p>
+      <button type="button" className="secondary" onClick={() => {
+        setLoading(true);
+        setError(null);
+        if (error.reload) {
+          cache?.invalidate();
+          setPages({});
+          setOffset(0);
+        } else {
+          setAttempt(value => value + 1);
+        }
+      }}>{error.reload ? "Reload stats" : "Try again"}</button>
     </div>}
     {loading && !first && <Skeleton label="Loading viewing stats…" variant="rows" waking />}
     {first && catalog && <>

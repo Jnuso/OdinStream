@@ -1,5 +1,6 @@
 import time
 import unittest
+from concurrent.futures import Future
 from decimal import Decimal
 from unittest.mock import Mock, patch
 from uuid import uuid4
@@ -11,6 +12,7 @@ from app.errors import APIError
 from app.library import library_store
 from app.main import app
 from app.settings import Settings, get_settings
+from app.viewing_stats import summarize_catalog
 
 
 class ViewingStatsTest(unittest.TestCase):
@@ -66,3 +68,54 @@ class ViewingStatsTest(unittest.TestCase):
         self.assertEqual(response.json()["ratings"], [{"stars": 4.0, "count": 1}])
         self.assertEqual(response.json()["titles"], 0)
         get_title.assert_not_called()
+
+    def test_history_shrinking_between_pages_returns_reload_error(self):
+        self.library.run.return_value = []
+        with patch("app.viewing_stats.get_catalog_executor") as executor:
+            response = self.client.get("/api/me/stats", params={"offset": 40}, headers=self.headers)
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["error"], "stats_page_not_found")
+        self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+        self.assertEqual(self.library.run.call_count, 1)
+        self.assertEqual(self.library.run.call_args.args[2][-1], 40)
+        executor.assert_not_called()
+
+    def test_catalog_deadline_keeps_completed_enrichment_and_private_totals(self):
+        rows = [{"media_type": "movie", "tmdb_id": title_id, "total_titles": 2, "movies": 2, "shows": 0}
+                for title_id in (1, 2)]
+        self.library.run.side_effect = [rows, []]
+        completed, queued = Future(), Future()
+        completed.set_result((90, {"Drama"}))
+        executor = Mock()
+        executor.submit.side_effect = [completed, queued]
+
+        with (
+            patch("app.viewing_stats.get_catalog_executor", return_value=executor),
+            patch("app.viewing_stats.monotonic", side_effect=[10, 11]),
+            patch("app.viewing_stats.wait", return_value=({completed}, {queued})) as wait,
+        ):
+            response = self.client.get("/api/me/stats", headers=self.headers)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["titles"], 2)
+        self.assertEqual(response.json()["catalog"], {
+            "minutes": 90, "runtime_titles": 1, "genre_titles": 1, "genres": [{"name": "Drama", "count": 1}],
+        })
+        wait.assert_called_once_with([completed, queued], timeout=3.0)
+        self.assertTrue(queued.cancelled())
+
+    def test_catalog_shutdown_keeps_completed_results_when_submission_stops(self):
+        completed, canceled = Future(), Future()
+        completed.set_result((90, set()))
+        canceled.cancel()
+        executor = Mock()
+        executor.submit.side_effect = [completed, canceled, RuntimeError("executor shut down")]
+        rows = [{"tmdb_id": title_id} for title_id in (1, 2, 3)]
+        with (
+            patch("app.viewing_stats.get_catalog_executor", return_value=executor),
+            patch("app.viewing_stats.wait", return_value=({completed, canceled}, set())),
+        ):
+            result = summarize_catalog(rows)
+
+        self.assertEqual(result, {"minutes": 90, "runtime_titles": 1, "genre_titles": 0, "genres": []})
