@@ -199,7 +199,7 @@ it("opens the full catalog separately and saves a selection from it", async () =
     showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute("open", ""); } },
     close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute("open"); } },
   });
-  const initial = { favorite_genres: [], streaming_services: [] };
+  const initial = { favorite_genres: [], streaming_services: ["Amazon Prime Video", "Amazon Prime Video with Ads"] };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (String(input).includes("view=directory")) return response({ items: ["Netflix", "MUBI"] });
     if (String(input).endsWith("/streaming-services/popular")) return response({ items: ["Netflix"] });
@@ -211,6 +211,10 @@ it("opens the full catalog separately and saves a selection from it", async () =
     const open = await screen.findByRole("button", { name: "View full catalog" });
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("view=directory"))).toBe(false);
     expect(screen.queryByRole("checkbox", { name: "MUBI" })).toBeNull();
+    const prime = screen.getByRole("checkbox", { name: "Prime Video" }) as HTMLInputElement;
+    expect(prime.checked).toBe(true);
+    fireEvent.click(prime);
+    expect(screen.queryByRole("checkbox", { name: "Prime Video" })).toBeNull();
     open.focus();
     fireEvent.click(open);
     const catalog = screen.getByRole("dialog", { name: "Streaming service catalog" });

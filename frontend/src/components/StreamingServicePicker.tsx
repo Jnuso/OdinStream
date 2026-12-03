@@ -40,14 +40,15 @@ function searchKey(value: string) {
   return value.toLowerCase().replaceAll("+", "plus").replace(/[^\p{L}\p{N}]/gu, "");
 }
 
-type Selections = { selected: string[]; onToggle: (name: string) => void };
+type Selections = { selected: string[]; onChange: (names: string[]) => void };
 
-function ServiceOptions({ items, selected, onToggle }: Selections & { items: string[] }) {
+function ServiceOptions({ items, selected, onChange }: Selections & { items: string[] }) {
   return <div className="service-picker-options">
     {[...new Set(items.map(serviceName))].map(name => {
-      const saved = selected.find(item => serviceName(item) === name);
       return <label className="service-picker-option" key={name}>
-        <input type="checkbox" checked={saved !== undefined} onChange={() => onToggle(saved ?? name)} />
+        <input type="checkbox" checked={selected.some(item => serviceName(item) === name)}
+          onChange={event => onChange(event.target.checked
+            ? [...selected, name] : selected.filter(item => serviceName(item) !== name))} />
         <span>{serviceLabels[name] ?? name}</span>
       </label>;
     })}

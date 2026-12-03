@@ -110,11 +110,10 @@ export function AccountPreferences({ token, cache, onChange, onPersisted }: {
     return () => { active = false; };
   }, [reload]);
 
-  function toggle(key: keyof Preferences, value: string) {
+  function updateChoices(key: keyof Preferences, update: (selected: string[]) => string[]) {
     setPreferences(previous => {
       if (!previous) return previous;
-      const selected = previous[key];
-      return { ...previous, [key]: selected.includes(value) ? selected.filter(item => item !== value) : [...selected, value] };
+      return { ...previous, [key]: update(previous[key]) };
     });
     setMessage(""); setError("");
   }
@@ -145,11 +144,13 @@ export function AccountPreferences({ token, cache, onChange, onPersisted }: {
         <fieldset disabled={saving}><legend>Favorite genres</legend>
           {preferenceOptions.favorite_genres.map(option => <label className="service-check" key={option}>
             <input type="checkbox" checked={preferences.favorite_genres.includes(option)}
-              onChange={() => toggle("favorite_genres", option)} />{option}
+              onChange={() => updateChoices("favorite_genres", selected =>
+                selected.includes(option) ? selected.filter(item => item !== option) : [...selected, option])} />{option}
           </label>)}
         </fieldset>
         <fieldset disabled={saving}><legend>Streaming services</legend>
-          <StreamingServicePicker selected={preferences.streaming_services} onToggle={name => toggle("streaming_services", name)} />
+          <StreamingServicePicker selected={preferences.streaming_services}
+            onChange={names => updateChoices("streaming_services", () => names)} />
         </fieldset>
         <p className="muted">Streaming recommendations use U.S. availability. You can choose another country in title details.</p>
         <button className="primary" type="submit" aria-disabled={saving}>{saving ? "Saving…" : "Save taste"}</button>

@@ -144,8 +144,7 @@ export default function Setup({ token, onComplete, onSignOut }: {
         }}
         onRemove={item => setFavorites(previous => previous.filter(pick => favoriteKey(pick) !== favoriteKey(item)))} />}
       {step === 2 && <fieldset aria-label="Streaming services" disabled={busy}>
-        <StreamingServicePicker selected={streamingServices}
-          onToggle={name => toggle(name, streamingServices, setStreamingServices)} />
+        <StreamingServicePicker selected={streamingServices} onChange={setStreamingServices} />
       </fieldset>}
       {step === 3 && <fieldset aria-label="Favorite genres">
         <div className="setup-choices">{preferenceOptions.favorite_genres.map(item => <label className="setup-choice" key={item}>
