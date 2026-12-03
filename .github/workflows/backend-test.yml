@@ -4,6 +4,7 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  merge_group:
 
 permissions:
   contents: read
@@ -16,17 +17,34 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check CI change detection
+        working-directory: .
+        run: python3 -m unittest discover -s tests -p test_ci_changes.py -v
+      - name: Detect documentation-only changes
+        id: changes
+        working-directory: .
+        run: python3 tests/ci_changes.py
+      - name: Skip expensive validation for documentation
+        if: steps.changes.outputs.run == 'false'
+        run: echo 'Documentation-only changes; full validation is not needed.'
       - uses: actions/setup-python@v6
+        if: steps.changes.outputs.run == 'true'
         with:
           python-version: '3.12.16'
       - name: Install dependencies
+        if: steps.changes.outputs.run == 'true'
         run: python -m pip install -r requirements-test.txt
       - name: Run backend tests
+        if: steps.changes.outputs.run == 'true'
         run: python -m unittest discover -s tests -v
       - name: Check deployment smoke logic
+        if: steps.changes.outputs.run == 'true'
         working-directory: .
         run: python -m unittest discover -s tests -p test_deploy_smoke_checks.py -v
       - name: Audit backend dependencies
+        if: steps.changes.outputs.run == 'true'
         run: |
           python -m venv "$RUNNER_TEMP/pip-audit"
           "$RUNNER_TEMP/pip-audit/bin/python" -m pip install pip-audit==2.10.1
