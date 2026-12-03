@@ -10,6 +10,7 @@ type PostListProps = {
   empty: React.ReactNode;
   onEdit: (post: Review) => void;
   onDeleted: () => void;
+  onUpvote?: (postId: string) => Promise<void>;
   showProfileLink?: boolean;
 };
 
@@ -24,6 +25,7 @@ function ViewerPosts({
   empty,
   onEdit,
   onDeleted,
+  onUpvote,
   showProfileLink = true,
 }: PostListProps) {
   const [deleting, setDeleting] = useState<Review | null>(null);
@@ -72,6 +74,7 @@ function ViewerPosts({
             showProfileLink={showProfileLink}
 
             onEdit={onEdit}
+            onUpvote={onUpvote}
             onDelete={post => { setError(""); setDeleting(post); }}
           />
         ))}

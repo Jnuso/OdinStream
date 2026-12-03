@@ -18,6 +18,32 @@ function deferred() {
   return { promise: new Promise<ReturnType<typeof page>>(done => { resolve = done; }), resolve: (data: ReturnType<typeof page>) => resolve(data) };
 }
 
+it("shows the shared upvote count and submits one upvote without reordering Everyone", async () => {
+  const [first, second] = ["First review", "Second review"].map(title => ({
+    ...page(title).items[0], id: title === "First review" ? "first" : "second",
+    poster_path: "/poster.jpg", upvote_count: 2, viewer_upvoted: false,
+  }));
+  fetchMock.mockResolvedValue({ items: [first, second], next_offset: null });
+  const vote = vi.fn(async (_path: string, _options: RequestInit) =>
+    Response.json({ upvote_count: 3, viewer_upvoted: true }));
+  vi.stubGlobal("fetch", vote);
+  render(<Activity {...props} scope="public" />);
+
+  const review = within(await screen.findByRole("article", { name: "Me on Second review" }));
+  expect(review.getByText("2 upvotes")).toBeTruthy();
+  const button = review.getByRole("button", { name: "Upvote" });
+  act(() => { button.click(); button.click(); });
+  await review.findByText("3 upvotes");
+  expect(button.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(button);
+  expect(vote).toHaveBeenCalledOnce();
+  expect(vote.mock.calls[0][0]).toMatch(/\/api\/posts\/second\/upvote$/);
+  expect(vote.mock.calls[0][1].method).toBe("PUT");
+  expect(screen.getAllByRole("article").map(card => card.getAttribute("aria-label"))).toEqual([
+    "Me on First review", "Me on Second review",
+  ]);
+});
+
 it("keeps loaded posts on a page failure and retries the same offset without duplicates", async () => {
   const first = page("First review").items[0];
   const older = page("Older review").items[0];

@@ -11,6 +11,7 @@ export default function ReviewCard({
   isOwn,
   onEdit,
   onDelete,
+  onUpvote,
   showProfileLink = true,
   compact = false,
   token,
@@ -19,6 +20,7 @@ export default function ReviewCard({
   isOwn: boolean;
   onEdit: (post: Review) => void;
   onDelete: (post: Review) => void;
+  onUpvote?: (postId: string) => Promise<void>;
   showProfileLink?: boolean;
   compact?: boolean;
   token?: string | null;
@@ -32,6 +34,8 @@ export default function ReviewCard({
   const revealTrigger = useRef<HTMLButtonElement | null>(null);
   const [reportState, setReportState] = useState<"idle" | "saving" | "sent" | "error">("idle");
   const reportPending = useRef(false);
+  const [voteState, setVoteState] = useState<"idle" | "saving" | "error">("idle");
+  const votePending = useRef(false);
   const posterPath = post.poster_path || (catalogPoster?.path === catalogPath ? catalogPoster.posterPath : null);
 
   useEffect(() => {
@@ -99,6 +103,30 @@ export default function ReviewCard({
     {reportState === "error" && <span className="form-error" role="alert">Couldn’t send the report. Please try again.</span>}
   </div>;
 
+  async function upvote() {
+    if (!onUpvote || votePending.current || post.viewer_upvoted) return;
+    votePending.current = true;
+    setVoteState("saving");
+    try {
+      await onUpvote(post.id);
+      setVoteState("idle");
+    } catch {
+      setVoteState("error");
+    } finally {
+      votePending.current = false;
+    }
+  }
+
+  const upvoteCount = post.upvote_count ?? 0;
+  const upvoteAction = onUpvote && <div className="post-upvote">
+    <button type="button" className="secondary" aria-pressed={Boolean(post.viewer_upvoted)}
+      aria-disabled={voteState === "saving" || Boolean(post.viewer_upvoted)} onClick={() => void upvote()}>
+      {post.viewer_upvoted ? "Upvoted" : "Upvote"}
+    </button>{" "}
+    <span role="status">{upvoteCount} {upvoteCount === 1 ? "upvote" : "upvotes"}</span>
+    {voteState === "error" && <p className="form-error" role="alert">Couldn’t upvote. Please try again.</p>}
+  </div>;
+
   if (compact) return (
     <article className="compact-review" aria-label={`${post.author.display_name} on ${post.title_name}`}>
       <img src={reviewAvatar} width="36" height="36" alt="" />
@@ -146,6 +174,7 @@ export default function ReviewCard({
           </RouteLink>
           {rating}
           {review}
+          {upvoteAction}
         </div>
       </div>
       {(isOwn || showProfileLink || canReport) && <div className="post-footer">

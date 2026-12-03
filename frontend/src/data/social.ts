@@ -18,6 +18,8 @@ export type Post = {
   created_at: string;
   updated_at: string;
   viewer_follows?: boolean;
+  upvote_count?: number;
+  viewer_upvoted?: boolean;
   author: { id: string; display_name: string; handle: string };
 };
 
@@ -116,6 +118,12 @@ export async function editPost(
 
 export async function removePost(token: string, postId: string): Promise<void> {
   await api<void>(`/api/posts/${postId}`, token, { method: "DELETE" });
+}
+
+export function upvotePost(token: string, postId: string) {
+  return api<{ upvote_count: number; viewer_upvoted: boolean }>(
+    `/api/posts/${postId}/upvote`, token, { method: "PUT" },
+  );
 }
 
 export async function setFollow(token: string, profileId: string, follow: boolean): Promise<void> {

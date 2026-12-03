@@ -131,15 +131,45 @@ class PostgresSocialStore:
 
     def feed(self, user_id: str, scope: str, limit: int, offset: int) -> list[dict]:
         rows = self._run(user_id, f"""
-            select {POST_COLUMNS}
+            select {POST_COLUMNS}, votes.upvote_count, votes.viewer_upvoted
             from public.posts post
             join public.profiles author on author.user_id = post.user_id
+            cross join lateral (
+                select count(*) as upvote_count,
+                    coalesce(bool_or(voter_id = %s), false) as viewer_upvoted
+                from public.post_upvotes where post_id = post.id
+            ) votes
             where (%s = 'public' and author.visibility = 'public')
                or (%s = 'following' and (post.user_id = %s
                  or post.user_id in (select f.followee_id from public.follows f where f.follower_id = %s and f.status = 'following')))
             order by post.created_at desc, post.id desc
-            limit %s offset %s""", (scope, scope, user_id, user_id, limit, offset), many=True, hide_muted_posts=True)
-        return [shape_post(row) for row in rows]
+            limit %s offset %s""", (user_id, scope, scope, user_id, user_id, limit, offset),
+            many=True, hide_muted_posts=True)
+        return [
+            {**shape_post(row), "upvote_count": row["upvote_count"], "viewer_upvoted": row["viewer_upvoted"]}
+            for row in rows
+        ]
+
+    def upvote(self, user_id: str, post_id: UUID) -> dict:
+        row = self._run(user_id, """
+            with visible as (
+                select post.id from public.posts post
+                join public.profiles author on author.user_id = post.user_id
+                where post.id = %s and author.visibility = 'public'
+            ), voted as (
+                insert into public.post_upvotes (post_id, voter_id)
+                select id, %s::uuid from visible on conflict do nothing
+            )
+            select id from visible
+        """, (post_id, user_id), hide_muted_posts=True)
+        if row is None:
+            raise APIError(404, "post_not_found", "Post not found.")
+
+        return self._run(user_id, """
+            select count(*) as upvote_count,
+                coalesce(bool_or(voter_id = %s), false) as viewer_upvoted
+            from public.post_upvotes where post_id = %s
+        """, (user_id, post_id), hide_muted_posts=True)
 
     def posts_for_title(self, user_id: str, media_type: str, tmdb_id: int, limit: int) -> dict:
         rows = self._run(user_id, f"""
@@ -603,6 +633,12 @@ def update_post(post_id: UUID, body: PostInput, user: AuthenticatedUser = Depend
     review = (body.review or "").strip() or None
     spoiler = body.spoiler if "spoiler" in body.model_fields_set else None
     return store.update(user.id, post_id, body.rating, review, spoiler=spoiler if review else False)
+
+
+@router.put("/posts/{post_id}/upvote")
+def upvote_post(post_id: UUID, user: AuthenticatedUser = Depends(current_user),
+                store: PostgresSocialStore = Depends(social_store)) -> dict:
+    return store.upvote(user.id, post_id)
 
 
 @router.put("/posts/{post_id}/report", status_code=204)
