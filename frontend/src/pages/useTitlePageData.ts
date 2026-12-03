@@ -133,7 +133,11 @@ export function useLibraryEntry(detail: Details | null, token: string | null, on
           if (controller.signal.aborted) return;
           const saved = page.items.find(item => item.media_type === identity.mediaType && item.tmdb_id === identity.id);
           if (saved) { setLibraryCheck({ ...identity, entry: saved }); return; }
-          offset = page.next_offset ?? null;
+          const nextOffset = page.next_offset ?? null;
+          if (nextOffset !== null && (!Number.isSafeInteger(nextOffset) || nextOffset <= offset)) {
+            throw new Error("Library pagination did not advance.");
+          }
+          offset = nextOffset;
         }
         if (!controller.signal.aborted) setLibraryCheck({ ...identity, entry: null });
       } catch {
