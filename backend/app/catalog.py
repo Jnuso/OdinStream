@@ -468,6 +468,10 @@ def person_credits(person_id: int, role: Literal["acting", "creator", "director"
     return {"items": sorted(titles.values(), key=lambda title: title["release_date"] or "", reverse=True)}
 
 
+def optional_object_rows(value: object) -> list[dict]:
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
 def credited_people(people: list[dict]) -> list[dict]:
     credits = {}
     for person in people:
@@ -486,7 +490,7 @@ DEFAULT_REGION = "US"
 WATCH_CATEGORIES = ("flatrate", "rent", "buy")
 
 
-def _title_with_providers(media_type: str, tmdb_id: int) -> tuple[dict, str, dict]:
+def _title_with_providers(media_type: str, tmdb_id: int, *, allow_missing_availability: bool = False) -> tuple[dict, str, dict]:
     if tmdb_id <= 0:
         raise APIError(422, "invalid_title", "Title IDs must be positive.")
     credits_key = "aggregate_credits" if media_type == "tv" else "credits"
@@ -494,7 +498,12 @@ def _title_with_providers(media_type: str, tmdb_id: int) -> tuple[dict, str, dic
     data = tmdb_get(f"/{media_type}/{tmdb_id}", {"append_to_response": append})
     providers = data.get("watch/providers")
     if not isinstance(providers, dict):
-        providers = tmdb_get(f"/{media_type}/{tmdb_id}/watch/providers")
+        try:
+            providers = tmdb_get(f"/{media_type}/{tmdb_id}/watch/providers")
+        except APIError:
+            if not allow_missing_availability:
+                raise
+            providers = {}
     return data, credits_key, providers if isinstance(providers, dict) else {}
 
 
@@ -509,8 +518,8 @@ def availability_for(providers: dict, region: str) -> dict:
 
     def names(category: str) -> list[str]:
         rows = offers.get(category)
-        return [row["provider_name"] for row in rows if isinstance(row, dict) and isinstance(row.get("provider_name"), str)
-                and row["provider_name"]] if isinstance(rows, list) else []
+        return [row["provider_name"].strip() for row in rows if isinstance(row, dict) and isinstance(row.get("provider_name"), str)
+                and row["provider_name"].strip()] if isinstance(rows, list) else []
 
     link = offers.get("link")
     return {
@@ -526,30 +535,41 @@ def availability_for(providers: dict, region: str) -> dict:
 @router.get("/{media_type}/{tmdb_id}")
 def title_details(media_type: MediaType, tmdb_id: int,
                   region: str = Query(default=DEFAULT_REGION, pattern="^[A-Za-z]{2}$")) -> dict:
-    data, credits_key, providers = _title_with_providers(media_type, tmdb_id)
-    credits = data.get(credits_key) or {}
+    data, credits_key, providers = _title_with_providers(media_type, tmdb_id, allow_missing_availability=True)
+    credits = data.get(credits_key)
+    credits = credits if isinstance(credits, dict) else {}
     next_episode = data.get("next_episode_to_air") if media_type == "tv" else None
+    seasons = []
+    for season in optional_object_rows(data.get("seasons")):
+        number = season.get("season_number")
+        if type(number) is not int or not 0 <= number <= 2147483647:
+            continue
+        name = season.get("name")
+        count = season.get("episode_count")
+        seasons.append({"season_number": number, "name": name if isinstance(name, str) and name.strip() else f"Season {number}",
+                        "episode_count": count if type(count) is int and count >= 0 else 0})
     return {
         **summarize(data, media_type),
         "series_status": data.get("status") if media_type == "tv" else None,
         "next_episode_air_date": next_episode.get("air_date") if isinstance(next_episode, dict) else None,
         "runtime": data.get("runtime") if media_type == "movie" else None,
-        "genres": [genre.get("name") for genre in data.get("genres", []) if genre.get("name")],
-        "creators": credited_people(data.get("created_by") or []) if media_type == "tv" else [],
-        "directors": directors(credits.get("crew") or []) if media_type == "movie" else [],
-        "seasons": [{"season_number": season.get("season_number"), "name": season.get("name"),
-                     "episode_count": season.get("episode_count")} for season in data.get("seasons", [])],
+        "genres": [genre["name"] for genre in optional_object_rows(data.get("genres"))
+                   if isinstance(genre.get("name"), str) and genre["name"]],
+        "creators": credited_people(optional_object_rows(data.get("created_by"))) if media_type == "tv" else [],
+        "directors": directors(optional_object_rows(credits.get("crew"))) if media_type == "movie" else [],
+        "seasons": seasons,
         "cast": [
             {
                 "id": actor["id"],
                 "name": actor["name"],
                 "profile_path": actor.get("profile_path"),
                 "characters": list(dict.fromkeys(
-                    role["character"] for role in actor.get("roles") or [] if role.get("character")
-                )) if media_type == "tv" else ([actor["character"]] if actor.get("character") else []),
+                    role["character"] for role in optional_object_rows(actor.get("roles"))
+                    if isinstance(role.get("character"), str) and role["character"]
+                )) if media_type == "tv" else ([actor["character"]] if isinstance(actor.get("character"), str) and actor["character"] else []),
             }
-            for actor in credits.get("cast") or []
-            if actor.get("id") is not None and actor.get("name")
+            for actor in optional_object_rows(credits.get("cast"))
+            if type(actor.get("id")) is int and isinstance(actor.get("name"), str) and actor["name"]
         ],
         "availability": availability_for(providers, region.upper()),
     }
@@ -589,13 +609,30 @@ def title_subscriptions(media_type: MediaType, tmdb_id: int) -> dict:
     return {"items": subscription_names(data) or []}
 
 
+def verified_season_episodes(data: dict, season: int) -> list[dict]:
+    episodes = data.get("episodes")
+    returned_season = data.get("season_number", season)
+    if (type(returned_season) is not int or returned_season != season
+            or not isinstance(episodes, list) or any(
+                not isinstance(item, dict) or type(item.get("episode_number")) is not int
+                or not 1 <= item["episode_number"] <= 2147483647 for item in episodes
+            )):
+        raise APIError(502, "catalog_upstream_error", "Episode information could not be verified.")
+    return episodes
+
+
 @router.get("/tv/{tmdb_id}/seasons/{season_number}")
 def season_details(tmdb_id: int, season_number: int) -> dict:
     if tmdb_id <= 0 or season_number < 0:
         raise APIError(422, "invalid_title", "Invalid title or season number.")
     data = tmdb_get(f"/tv/{tmdb_id}/season/{season_number}")
-    return {"name": data.get("name"), "season_number": season_number,
-            "episodes": [{"episode_number": episode.get("episode_number"), "name": episode.get("name"),
-                          "overview": episode.get("overview") or "", "air_date": episode.get("air_date"),
-                          "directors": directors(episode.get("crew") or [])}
-                         for episode in data.get("episodes", [])]}
+    episodes = []
+    for episode in verified_season_episodes(data, season_number):
+        episodes.append({
+            "episode_number": episode["episode_number"],
+            "name": episode["name"] if isinstance(episode.get("name"), str) else None,
+            "overview": episode["overview"] if isinstance(episode.get("overview"), str) else "",
+            "air_date": episode["air_date"] if isinstance(episode.get("air_date"), str) else None,
+            "directors": directors(optional_object_rows(episode.get("crew"))),
+        })
+    return {"name": data.get("name"), "season_number": season_number, "episodes": episodes}

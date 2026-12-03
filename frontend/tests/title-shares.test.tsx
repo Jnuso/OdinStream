@@ -119,6 +119,32 @@ it("opens a shared title for a guest and resumes the requested profile after sig
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`/api/profiles/${sender}/posts`))).toBe(false);
 });
 
+it("moves focus to the manual copy field when the clipboard is unavailable", async () => {
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: vi.fn().mockRejectedValue(new Error("Clipboard unavailable")) }, configurable: true,
+  });
+  render(<ShareTitle title={{ ...title, media_type: "tv" }} token={null} />);
+  fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+  const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Public title link" });
+  expect(document.activeElement).toBe(field);
+  expect(field.selectionStart).toBe(0);
+  expect(field.selectionEnd).toBe(field.value.length);
+});
+
+it("moves focus into the friend picker and returns it on Escape", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: friends, next_offset: null })));
+  render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" />);
+  const opener = screen.getByRole("button", { name: "Send to a friend" });
+  fireEvent.click(opener);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Send to a friend" }));
+  const friend = await screen.findByRole("checkbox", { name: /Maya/ });
+  friend.focus();
+  fireEvent.keyDown(friend, { key: "Escape" });
+  expect(screen.queryByRole("region", { name: "Send to a friend" })).toBeNull();
+  expect(opener.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(opener);
+});
+
 it("sends a verified title with a note to multiple selected friends", async () => {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
@@ -136,8 +162,45 @@ it("sends a verified title with a note to multiple selected friends", async () =
   fireEvent.change(picker.getByRole("textbox", { name: "Note (optional)" }), { target: { value: "Try this!" } });
   fireEvent.click(picker.getByRole("button", { name: "Send", exact: true }));
   await screen.findByText("Sent to 2 friends.");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Send to a friend" }));
   const submission = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/titles/tv/42/shares"));
   expect(submission?.[1]).toMatchObject({ method: "POST", body: JSON.stringify({ recipient_ids: friends.map(friend => friend.user_id), note: "Try this!" }) });
+});
+
+it("keeps a pending friend share open and lets the sender retry after a failure", async () => {
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const submit = vi.fn()
+    .mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(Response.json({ sent: 1, already_sent: 0 }, { status: 201 }));
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) =>
+    options?.method === "POST" ? submit(input, options) : Response.json({ items: friends, next_offset: null })));
+  render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" />);
+  const opener = screen.getByRole("button", { name: "Send to a friend" });
+  fireEvent.click(opener);
+  const picker = within(screen.getByRole("region", { name: "Send to a friend" }));
+  const friend = await picker.findByRole<HTMLInputElement>("checkbox", { name: /Maya/ });
+  fireEvent.click(friend);
+  fireEvent.change(picker.getByRole("textbox", { name: "Note (optional)" }), { target: { value: "Try this!" } });
+  const send = picker.getByRole("button", { name: "Send", exact: true });
+  send.focus();
+  fireEvent.click(send);
+  expect(document.activeElement).toBe(send);
+  expect(send.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(send);
+  expect(opener.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(opener);
+  fireEvent.keyDown(picker.getByRole("heading"), { key: "Escape" });
+  expect(opener.getAttribute("aria-expanded")).toBe("true");
+  expect(submit).toHaveBeenCalledTimes(1);
+
+  await act(async () => finish(Response.json({ message: "Sharing is busy. Try again." }, { status: 429 })));
+  expect(picker.getByRole("alert").textContent).toContain("Sharing is busy.");
+  expect(friend.checked).toBe(true);
+  fireEvent.click(picker.getByRole("button", { name: "Send", exact: true }));
+  await screen.findByText("Sent to 1 friend.");
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(submit.mock.calls[1][1].body).toBe(submit.mock.calls[0][1].body);
 });
 
 it("shows unseen shares on Home, opens the full inbox, and handles all three share actions", async () => {

@@ -4,10 +4,41 @@ import json
 import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
 from unittest.mock import patch
+from urllib.response import addinfourl
+from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 
-from test_deploy_smoke import HttpResult, SMOKE_CREDENTIALS, main, run_public_post_deploy, run_viewer_smoke, wait_for_revision
+from test_deploy_smoke import (
+    HttpResult, SMOKE_CREDENTIALS, _request, main, run_public_post_deploy, run_viewer_smoke, wait_for_revision,
+)
+
+
+class SmokeTransportChecks(unittest.TestCase):
+    @patch("test_deploy_smoke.urllib.request.build_opener")
+    def test_signed_request_rejects_plain_http_before_opening_a_connection(self, opener):
+        for name in ("authorization", "ApiKey"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "require HTTPS"):
+                _request("http://api.example.invalid/api/me", headers={name: "fixture"})
+        opener.assert_not_called()
+
+    @patch("test_deploy_smoke.urllib.request.build_opener")
+    def test_signed_request_does_not_forward_credentials_on_redirect(self, opener):
+        visited = []
+        destination = "https://other.example.invalid/collect"
+
+        class FixtureTransport(HTTPSHandler):
+            def https_open(self, request):
+                visited.append(request.full_url)
+                response = addinfourl(BytesIO(), {"location": destination}, request.full_url, 302)
+                response.msg = "Found"
+                return response
+
+        opener.side_effect = lambda *handlers: build_opener(ProxyHandler({}), FixtureTransport(), *handlers)
+        original = "https://api.example.invalid/api/me"
+        response = _request(original, headers={"Authorization": "Bearer fixture"})
+        self.assertEqual(response.status, 302)
+        self.assertEqual(visited, [original])
 
 
 class SmokeCommandChecks(unittest.TestCase):
@@ -89,13 +120,19 @@ class PublicSmokeChecks(unittest.TestCase):
 
     def api_responses(self, allowed_headers):
         health = HttpResult(200, {}, '{"status":"ok"}')
-        movie = HttpResult(200, {}, '{"id":27205}')
+        catalog = []
+        for media_type, name, title_id in (("movie", "Inception", 27205), ("tv", "Breaking Bad", 1396)):
+            catalog.append(HttpResult(200, {}, json.dumps({"items": [{"id": title_id, "media_type": media_type}]})))
+            catalog.append(HttpResult(200, {}, json.dumps({
+                "id": title_id, "name": name, "availability": {"flatrate": [], "rent": [], "buy": []},
+            })))
         preflight = HttpResult(204, {
             "access-control-allow-origin": self.origin,
             "access-control-allow-methods": "GET, POST",
             "access-control-allow-headers": allowed_headers,
         }, "")
-        return [health, health, movie, preflight]
+        unauthorized = HttpResult(401, {"cache-control": "private, no-store"}, "")
+        return [health, health, *catalog, unauthorized, preflight]
 
     @patch("test_deploy_smoke._request")
     def test_accepts_valid_frontend_assets_and_api_responses(self, request):
@@ -104,8 +141,24 @@ class PublicSmokeChecks(unittest.TestCase):
             *self.api_responses("Authorization, Content-Type"),
         ]
         run_public_post_deploy("https://api.example.invalid", self.origin, 1)
-        self.assertEqual(request.call_count, 9)
+        self.assertEqual(request.call_count, 13)
         self.assertEqual(request.call_args.kwargs["headers"]["Origin"], self.origin)
+
+    @patch("test_deploy_smoke._request")
+    def test_rejects_tv_details_without_watch_options(self, request):
+        responses = self.api_responses("Authorization, Content-Type")
+        responses[-3] = HttpResult(200, {}, '{"id":1396,"name":"Breaking Bad"}')
+        request.side_effect = [*self.frontend_responses(), self.icon(192), self.icon(512), *responses]
+        with self.assertRaisesRegex(RuntimeError, "did not include watch options for Breaking Bad"):
+            run_public_post_deploy("https://api.example.invalid", self.origin, 1)
+
+    @patch("test_deploy_smoke._request")
+    def test_rejects_library_response_without_private_cache_controls(self, request):
+        responses = self.api_responses("Authorization, Content-Type")
+        responses[-2] = HttpResult(401, {"cache-control": "public"}, "")
+        request.side_effect = [*self.frontend_responses(), self.icon(192), self.icon(512), *responses]
+        with self.assertRaisesRegex(RuntimeError, "did not receive a private, uncached denial"):
+            run_public_post_deploy("https://api.example.invalid", self.origin, 1)
 
     @patch("test_deploy_smoke._request")
     def test_rejects_wrong_size_icon(self, request):
@@ -154,6 +207,24 @@ class ViewerSmokeChecks(unittest.TestCase):
         deletes = [call.args[0] for call in request.call_args_list if call.kwargs.get("method") == "DELETE"]
         self.assertEqual(deletes, [f"https://api.example.invalid/api/me/saved-titles/{entry['id']}"])
         self.assertTrue(request.call_args.args[0].endswith("?media_type=movie&status=watchlist"))
+
+    @patch("test_deploy_smoke._request")
+    def test_failed_library_reload_still_removes_the_temporary_entry(self, request):
+        entry = {"id": "11111111-1111-4111-8111-111111111111", "tmdb_id": 27205}
+        request.side_effect = [
+            self.response(200, access_token="fixture-token"),
+            self.response(200, setup_complete=True),
+            self.response(200),
+            self.response(200, id=27205, name="Inception"),
+            self.response(201, **entry),
+            self.response(503),
+            self.response(204),
+            self.response(200, items=[]),
+        ]
+        with self.assertRaisesRegex(RuntimeError, "Reload watchlist returned HTTP 503"):
+            self.run_viewer_check()
+        self.assertEqual(request.call_args_list[-2].kwargs["method"], "DELETE")
+        self.assertTrue(request.call_args_list[-2].args[0].endswith(entry["id"]))
 
     @patch("test_deploy_smoke._request")
     def test_unfinished_onboarding_stops_before_library_write(self, request):

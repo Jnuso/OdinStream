@@ -1,4 +1,31 @@
-# Live TMDB API checks
+# Local OdinStream tests
+
+From the repository root, create and activate a Python virtual environment.
+Install the backend dependencies and the frontend packages, then install the
+Playwright Chromium build once.
+
+```sh
+python -m pip install -r backend/requirements-test.txt
+npm --prefix frontend ci
+npm --prefix frontend exec -- playwright install chromium
+python tests/run_local.py
+```
+
+The runner checks the backend, deployment smoke logic, frontend, and production
+build. It also launches the frontend in desktop and mobile Chromium, using fixed
+API and Auth responses for visitor search, title and episode navigation, partial
+search recovery, sharing, sign-in, and watchlist persistence across reload. The
+browser tests use emulated mobile Chromium and do not open a native Messages
+app. The browser suite also checks stale episode responses, missing titles, and
+watchlist retries after temporary save failures. These suites require no hosted
+account, database credentials, or TMDB token. To use an existing Chromium
+binary, set `ODIN_CHROMIUM_PATH` to its absolute path.
+
+Run just the browser suite with `npm --prefix frontend run test:e2e`. Run the
+database policy suite separately with Docker and the pinned Supabase CLI.
+[Local Supabase setup](../supabase/README.md)
+
+## Live TMDB API checks
 
 These read-only smoke tests check movie and TV search, title details, season episodes, country-specific watch-provider response structure, Breaking Bad US subscription providers, and retrieval of its poster image. Watch-provider information comes from TMDB's JustWatch-powered endpoints; no separate JustWatch API is used. Availability varies, so the tests do not require a particular provider or country to be present. They do not test Odin Stream's own backend, which has not yet been implemented on main.
 

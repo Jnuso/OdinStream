@@ -215,7 +215,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                       setSelectedSeason(undefined);
                     } else void openSeason(season.season_number);
                   }}>
-                  {season.name} ({season.episode_count})
+                  {season.name}{season.episode_count > 0 && ` (${season.episode_count})`}
                 </button>
               ))}
               {episodeError && selectedSeason !== undefined && <div>

@@ -57,7 +57,7 @@ it("reuses season data already loaded by episode progress", async () => {
   expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith(seasonPath))).toHaveLength(1);
 });
 
-it("retries a failed season request while keeping the title and selected season open", async () => {
+it("opens a season with no episode count and retries a failed episode request", async () => {
   let seasonReads = 0;
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input);
@@ -66,18 +66,18 @@ it("retries a failed season request while keeping the title and selected season 
       return Response.json({ episodes: [{ episode_number: 1, name: "Season premiere" }] });
     }
     if (path.endsWith("/api/catalog/tv/42")) return Response.json({
-      ...title, seasons: [{ season_number: 2, name: "Season 2", episode_count: 1 }],
+      ...title, seasons: [{ season_number: 2, name: "Season 2", episode_count: 0 }],
     });
     return Response.json({ items: [] });
   });
   vi.stubGlobal("fetch", fetchMock);
   render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token={null}
     onClose={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Season 2 (1)" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Season 2" }));
   fireEvent.click(await screen.findByRole("button", { name: "Retry season episodes" }));
   await screen.findByText("Season premiere");
   expect(screen.getByRole("heading", { name: "Severance" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Season 2 (1)", expanded: true })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Season 2", expanded: true })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Retry season episodes" })).toBeNull();
   expect(seasonReads).toBe(2);
   expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/catalog/tv/42"))).toHaveLength(1);

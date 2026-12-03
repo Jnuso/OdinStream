@@ -159,6 +159,19 @@ export default function CatalogSearch({ token, active = true, externalQuery, ext
     else setMediaFilter(filter);
   }
 
+  const complete = items !== null && !loading && !error && !partial;
+  const empty = complete && items.length === 0;
+  let resultsStatus = "";
+  if (empty) {
+    resultsStatus = serviceFilter && mediaFilter !== "person"
+      ? "No matching titles on this page. Try another results page or turn off the filter."
+      : "No results found. Try another search.";
+  } else if (complete) {
+    const count = items.length;
+    const page = totalPages > 1 ? ` Page ${resultPage} of ${totalPages}.` : "";
+    resultsStatus = `${count} ${count === 1 ? "result" : "results"} for “${submittedQuery}”.${page}`;
+  }
+
   return (
     <section className="catalog-page">
       <div className="catalog-header">
@@ -205,11 +218,7 @@ export default function CatalogSearch({ token, active = true, externalQuery, ext
           {submittedQuery && <button className="text-button" onClick={clearSearch}>Clear search</button>}
         </div>
       </div>}
-      {items?.length === 0 && !loading && !error && (
-        <p className="muted">{serviceFilter && mediaFilter !== "person"
-          ? "No matching titles on this page. Try another results page or turn off the filter."
-          : "No results found. Try another search."}</p>
-      )}
+      <p role="status" className={empty ? "muted" : "sr-only"}>{resultsStatus}</p>
       <div className="catalog-results" aria-busy={loading}>
         {items?.map((item) => "media_type" in item ? (
           <TitleTile key={`${item.media_type}-${item.id}`} title={item} providers={item.subscription_providers} inlineProvider />
