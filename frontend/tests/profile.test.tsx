@@ -621,3 +621,25 @@ it("can cancel a pending private follow request", async () => {
   expect(await screen.findByRole("button", { name: "Request to follow" })).toBeTruthy();
   expect(fetchMock.mock.calls.some(([url, options]) => url.endsWith("/follow") && options?.method === "DELETE")).toBe(true);
 });
+
+
+it.each(["block", "mute"])("clears an obsolete safety-list error after a successful %s removal", async kind => {
+  const entry = { target_id: "other", kind, display_name: "Other", handle: "other" };
+  let finish!: (response: Response) => void;
+  let reads = 0;
+  vi.stubGlobal("fetch", vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "DELETE") return new Promise<Response>(resolve => { finish = resolve; });
+    return Promise.resolve(++reads === 1 ? Response.json({ items: [entry] })
+      : Response.json({ message: "Temporary outage" }, { status: 503 }));
+  }));
+  const changed = vi.fn();
+  const view = render(<ProfileSafetySettings token="first" onChanged={changed} />);
+  fireEvent.click(await screen.findByRole("button", { name: `${kind === "block" ? "Unblock" : "Unmute"} Other` }));
+  view.rerender(<ProfileSafetySettings token="renewed" onChanged={changed} />);
+  await screen.findByRole("alert");
+  await act(async () => finish(new Response(null, { status: 204 })));
+  await screen.findByText(`${kind === "block" ? "Unblocked" : "Unmuted"} Other.`);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry account list" })).toBeNull();
+  expect(changed).toHaveBeenCalledOnce();
+});

@@ -154,6 +154,7 @@ export default function ProfileSafetySettings({ token, onChanged }: { token: str
       if (!mounted.current) return;
       if (document.activeElement === trigger || document.activeElement === document.body) heading.current?.focus();
       setItems(previous => previous?.filter(entry => entry.target_id !== item.target_id || entry.kind !== item.kind) ?? []);
+      setLoadFailed(false);
       setNotice(`${item.kind === "block" ? "Unblocked" : "Unmuted"} ${item.display_name}.`);
     } catch {
       if (mounted.current) setError("Couldn’t save this change. Please try again.");
