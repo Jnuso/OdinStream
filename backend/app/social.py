@@ -150,15 +150,24 @@ class PostgresSocialStore:
             for row in rows
         ]
 
-    def upvote(self, user_id: str, post_id: UUID) -> dict:
-        row = self._run(user_id, """
+    def set_upvote(self, user_id: str, post_id: UUID, upvoted: bool) -> dict:
+        if upvoted:
+            change_vote = """
+                insert into public.post_upvotes (post_id, voter_id)
+                select id, %s::uuid from visible on conflict do nothing
+            """
+        else:
+            change_vote = """
+                delete from public.post_upvotes vote using visible
+                where vote.post_id = visible.id and vote.voter_id = %s
+            """
+        row = self._run(user_id, f"""
             with visible as (
                 select post.id from public.posts post
                 join public.profiles author on author.user_id = post.user_id
                 where post.id = %s and author.visibility = 'public'
-            ), voted as (
-                insert into public.post_upvotes (post_id, voter_id)
-                select id, %s::uuid from visible on conflict do nothing
+            ), changed as (
+                {change_vote}
             )
             select id from visible
         """, (post_id, user_id), hide_muted_posts=True)
@@ -638,7 +647,13 @@ def update_post(post_id: UUID, body: PostInput, user: AuthenticatedUser = Depend
 @router.put("/posts/{post_id}/upvote")
 def upvote_post(post_id: UUID, user: AuthenticatedUser = Depends(current_user),
                 store: PostgresSocialStore = Depends(social_store)) -> dict:
-    return store.upvote(user.id, post_id)
+    return store.set_upvote(user.id, post_id, True)
+
+
+@router.delete("/posts/{post_id}/upvote")
+def remove_post_upvote(post_id: UUID, user: AuthenticatedUser = Depends(current_user),
+                       store: PostgresSocialStore = Depends(social_store)) -> dict:
+    return store.set_upvote(user.id, post_id, False)
 
 
 @router.put("/posts/{post_id}/report", status_code=204)

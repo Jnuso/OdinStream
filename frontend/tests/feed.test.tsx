@@ -18,14 +18,16 @@ function deferred() {
   return { promise: new Promise<ReturnType<typeof page>>(done => { resolve = done; }), resolve: (data: ReturnType<typeof page>) => resolve(data) };
 }
 
-it("shows the shared upvote count and submits one upvote without reordering Everyone", async () => {
+it("adds and removes a vote without reordering Everyone", async () => {
   const [first, second] = ["First review", "Second review"].map(title => ({
     ...page(title).items[0], id: title === "First review" ? "first" : "second",
     poster_path: "/poster.jpg", upvote_count: 2, viewer_upvoted: false,
   }));
   fetchMock.mockResolvedValue({ items: [first, second], next_offset: null });
-  const vote = vi.fn(async (_path: string, _options: RequestInit) =>
-    Response.json({ upvote_count: 3, viewer_upvoted: true }));
+  const vote = vi.fn(async (_path: string, options: RequestInit) =>
+    Response.json(options.method === "PUT"
+      ? { upvote_count: 3, viewer_upvoted: true }
+      : { upvote_count: 2, viewer_upvoted: false }));
   vi.stubGlobal("fetch", vote);
   render(<Activity {...props} scope="public" />);
 
@@ -35,10 +37,14 @@ it("shows the shared upvote count and submits one upvote without reordering Ever
   act(() => { button.click(); button.click(); });
   await review.findByText("3 upvotes");
   expect(button.getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(button);
   expect(vote).toHaveBeenCalledOnce();
   expect(vote.mock.calls[0][0]).toMatch(/\/api\/posts\/second\/upvote$/);
   expect(vote.mock.calls[0][1].method).toBe("PUT");
+  act(() => { button.click(); button.click(); });
+  await review.findByText("2 upvotes");
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  expect(vote).toHaveBeenCalledTimes(2);
+  expect(vote.mock.calls[1][1].method).toBe("DELETE");
   expect(screen.getAllByRole("article").map(card => card.getAttribute("aria-label"))).toEqual([
     "Me on First review", "Me on Second review",
   ]);

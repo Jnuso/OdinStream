@@ -120,9 +120,9 @@ export async function removePost(token: string, postId: string): Promise<void> {
   await api<void>(`/api/posts/${postId}`, token, { method: "DELETE" });
 }
 
-export function upvotePost(token: string, postId: string) {
+export function setPostUpvote(token: string, postId: string, upvoted: boolean) {
   return api<{ upvote_count: number; viewer_upvoted: boolean }>(
-    `/api/posts/${postId}/upvote`, token, { method: "PUT" },
+    `/api/posts/${postId}/upvote`, token, { method: upvoted ? "PUT" : "DELETE" },
   );
 }
 

@@ -10,7 +10,7 @@ type PostListProps = {
   empty: React.ReactNode;
   onEdit: (post: Review) => void;
   onDeleted: () => void;
-  onUpvote?: (postId: string) => Promise<void>;
+  onUpvote?: (postId: string, upvoted: boolean) => Promise<void>;
   showProfileLink?: boolean;
 };
 

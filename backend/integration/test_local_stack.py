@@ -265,6 +265,29 @@ class LocalStackTest(unittest.TestCase):
             self.assertEqual(role, self.role)
             self.assertIn(owner, (None, ""))
 
+    def test_everyone_upvote_can_be_added_and_removed(self):
+        _, _, author = self.viewer("public")
+        _, _, voter = self.viewer("public")
+        with patch("app.social.tmdb_get", side_effect=catalog_fixture):
+            post = self.client.post("/api/titles/movie/603/posts", headers=author,
+                                    json={"rating": 4, "review": "Upvote integration review."})
+        self.assertEqual(post.status_code, 201, post.text)
+        post_id = post.json()["id"]
+        vote_url = f"/api/posts/{post_id}/upvote"
+        for method, expected in (
+            ("PUT", {"upvote_count": 1, "viewer_upvoted": True}),
+            ("DELETE", {"upvote_count": 0, "viewer_upvoted": False}),
+            ("DELETE", {"upvote_count": 0, "viewer_upvoted": False}),
+        ):
+            response = self.client.request(method, vote_url, headers=voter)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json(), expected)
+            feed = self.client.get("/api/feed?scope=public", headers=author)
+            self.assertEqual(feed.status_code, 200, feed.text)
+            item = next(item for item in feed.json()["items"] if item["id"] == post_id)
+            self.assertEqual(item["upvote_count"], expected["upvote_count"])
+            self.assertFalse(item["viewer_upvoted"])
+
     def test_persistence_privacy_shares_and_deletion_with_real_rls(self):
         owner, login, own = self.viewer("private")
         viewer, _, other = self.viewer("public")

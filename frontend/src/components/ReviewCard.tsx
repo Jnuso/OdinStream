@@ -20,7 +20,7 @@ export default function ReviewCard({
   isOwn: boolean;
   onEdit: (post: Review) => void;
   onDelete: (post: Review) => void;
-  onUpvote?: (postId: string) => Promise<void>;
+  onUpvote?: (postId: string, upvoted: boolean) => Promise<void>;
   showProfileLink?: boolean;
   compact?: boolean;
   token?: string | null;
@@ -103,12 +103,12 @@ export default function ReviewCard({
     {reportState === "error" && <span className="form-error" role="alert">Couldn’t send the report. Please try again.</span>}
   </div>;
 
-  async function upvote() {
-    if (!onUpvote || votePending.current || post.viewer_upvoted) return;
+  async function toggleUpvote() {
+    if (!onUpvote || votePending.current) return;
     votePending.current = true;
     setVoteState("saving");
     try {
-      await onUpvote(post.id);
+      await onUpvote(post.id, !post.viewer_upvoted);
       setVoteState("idle");
     } catch {
       setVoteState("error");
@@ -119,12 +119,17 @@ export default function ReviewCard({
 
   const upvoteCount = post.upvote_count ?? 0;
   const upvoteAction = onUpvote && <div className="post-upvote">
-    <button type="button" className="secondary" aria-pressed={Boolean(post.viewer_upvoted)}
-      aria-disabled={voteState === "saving" || Boolean(post.viewer_upvoted)} onClick={() => void upvote()}>
-      {post.viewer_upvoted ? "Upvoted" : "Upvote"}
-    </button>{" "}
-    <span role="status">{upvoteCount} {upvoteCount === 1 ? "upvote" : "upvotes"}</span>
-    {voteState === "error" && <p className="form-error" role="alert">Couldn’t upvote. Please try again.</p>}
+    <button type="button" className="upvote-button" aria-label="Upvote"
+      aria-pressed={Boolean(post.viewer_upvoted)} aria-disabled={voteState === "saving"}
+      onClick={() => void toggleUpvote()}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"
+        fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+        <path d="M12 3 3 12h5.5v6a3.5 3.5 0 0 0 7 0v-6H21L12 3Z" />
+      </svg>
+      <span aria-hidden="true">{upvoteCount}</span>
+    </button>
+    <span className="sr-only" role="status">{upvoteCount} {upvoteCount === 1 ? "upvote" : "upvotes"}</span>
+    {voteState === "error" && <p className="form-error" role="alert">Couldn’t update your upvote. Please try again.</p>}
   </div>;
 
   if (compact) return (

@@ -135,13 +135,25 @@ class SocialTest(unittest.TestCase):
         post_id = uuid4()
         url = f"/api/posts/{post_id}/upvote"
         vote = {"upvote_count": 3, "viewer_upvoted": True}
-        with patch.object(self.store, "upvote", create=True, return_value=vote) as upvote:
+        with patch.object(self.store, "set_upvote", create=True, return_value=vote) as upvote:
             self.assertEqual(self.client.put(url).status_code, 401)
             upvote.assert_not_called()
             response = self.client.put(url, headers=self.headers(self.user_b))
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json(), vote)
-            upvote.assert_called_once_with(self.user_b, post_id)
+            upvote.assert_called_once_with(self.user_b, post_id, True)
+
+    def test_remove_upvote_requires_auth_and_returns_the_shared_count(self):
+        post_id = uuid4()
+        url = f"/api/posts/{post_id}/upvote"
+        vote = {"upvote_count": 2, "viewer_upvoted": False}
+        with patch.object(self.store, "set_upvote", create=True, return_value=vote) as upvote:
+            self.assertEqual(self.client.delete(url).status_code, 401)
+            upvote.assert_not_called()
+            response = self.client.delete(url, headers=self.headers(self.user_b))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), vote)
+            upvote.assert_called_once_with(self.user_b, post_id, False)
 
     def test_report_requires_auth_and_uses_the_verified_viewer(self):
         post_id = uuid4()

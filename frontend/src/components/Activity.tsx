@@ -1,7 +1,7 @@
 import Tabs from "./Tabs";
 import { UnseenShareBadge } from "./ShareInbox";
 import { useEffect, useRef, useState } from "react";
-import { fetchFeed, upvotePost, type Review } from "../data/social";
+import { fetchFeed, setPostUpvote, type Review } from "../data/social";
 import ReviewList from "./ReviewList";
 import Skeleton from "./Skeleton";
 import type { createPageCache } from "../data/pageCache";
@@ -124,8 +124,8 @@ export default function Activity({
           viewerId={viewerId}
 
           onEdit={onEdit}
-          onUpvote={displayedScope === "public" ? async postId => {
-            const vote = await upvotePost(token, postId);
+          onUpvote={displayedScope === "public" ? async (postId, upvoted) => {
+            const vote = await setPostUpvote(token, postId, upvoted);
             cache?.invalidate();
             setLoaded(previous => {
               if (!previous || previous.token !== token || previous.viewerId !== viewerId) return previous;

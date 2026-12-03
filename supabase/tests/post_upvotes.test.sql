@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(6);
+select plan(9);
 grant usage on schema extensions to odin_api;
 
 insert into auth.users (id, email) values
@@ -25,6 +25,17 @@ select throws_ok($$insert into public.post_upvotes values
 
 select set_config('app.user_id', '11111111-1111-4111-8111-111111111111', true);
 select is((select count(*) from public.post_upvotes), 1::bigint, 'another viewer sees one vote');
+delete from public.post_upvotes where voter_id = '22222222-2222-4222-8222-222222222222';
+select is((select count(*) from public.post_upvotes), 1::bigint, 'a viewer cannot remove another account vote');
+
+select set_config('app.user_id', '22222222-2222-4222-8222-222222222222', true);
+delete from public.post_upvotes where voter_id = '22222222-2222-4222-8222-222222222222';
+select is((select count(*) from public.post_upvotes), 0::bigint, 'a viewer can remove their own vote');
+select lives_ok($$insert into public.post_upvotes values
+ ('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222')$$,
+ 'a viewer can vote again after removing their vote');
+
+select set_config('app.user_id', '11111111-1111-4111-8111-111111111111', true);
 update public.profiles set visibility = 'private' where user_id = '11111111-1111-4111-8111-111111111111';
 select set_config('app.user_id', '22222222-2222-4222-8222-222222222222', true);
 select is((select count(*) from public.post_upvotes), 0::bigint, 'votes on inaccessible posts are hidden');
