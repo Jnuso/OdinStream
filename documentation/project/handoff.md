@@ -2,6 +2,14 @@
 
 Entries are newest first. Older sections retain the evidence and open issues from that review; use the latest entry for current status.
 
+## December 2 reviewed promotions and follow recovery
+
+[PR #26](https://github.com/Jnuso/OdinStream/pull/26), [PR #24](https://github.com/Jnuso/OdinStream/pull/24), and [PR #23](https://github.com/Jnuso/OdinStream/pull/23) were reviewed, approved, and merged in that order. PR #24's single stylesheet conflict was resolved by preserving both spoiler/country-picker controls and the newer Library styles. Its reconciled tree passed 205 frontend tests, 256 backend tests, TypeScript, the production build, and GitHub database checks. PR #23's final frontend/backend checks passed before promotion to main at `5f5f9ee`.
+
+The remaining native stack #28 is now #25 → #27 → #29 → [#30](https://github.com/Jnuso/OdinStream/pull/30), based on develop. After the promotion merges, the bottom layer was synchronized with develop and the official GitHub stack CLI restacked the follow-ups. All three existing layers retained identical file contents. PR #25 is mergeable again; these follow-up PRs remain unmerged.
+
+PR #30 keeps suggested follow actions guarded until refreshed server status arrives, prevents stale actions after read failures, and recovers on retry without duplicating the saved write. Focus remains on pending actions and returns to the stable Find people heading after retry. All 287 frontend tests, TypeScript, build, and lint pass; native browser checks confirmed refresh failure, retry, and keyboard focus. Remote checks are tracked in the PR. Hosted acceptance, email delivery, monitoring, and disposable-viewer smoke configuration remain separate release work.
+
 ## December 2 PR 27 review fixes
 
 [PR #27](https://github.com/Jnuso/OdinStream/pull/27) collects the follow-up fixes in separate commits. Native GitHub stack #28 orders ready-for-review [PR #25](https://github.com/Jnuso/OdinStream/pull/25) before #27, with `develop` as the stack base. Manage their dependency through the native stack rather than manually retargeting #27. It fixes loading-layout scroll restoration and stores separate scroll positions for repeated visits to the same route. Native browser traversal preserved two Library positions (approximately 630px and 1,259px) and the intervening title position (2,944px).
