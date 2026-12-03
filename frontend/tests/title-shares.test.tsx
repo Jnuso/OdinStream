@@ -5,6 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import ShareTitle from "../src/components/ShareTitle";
 import App from "../src/App";
 import TitleDetails from "../src/pages/TitlePage";
+import ShareInbox from "../src/components/ShareInbox";
 import { clearCatalogCache } from "../src/data/catalogCache";
 import type { TitleShare } from "../src/data/titleShares";
 
@@ -119,6 +120,32 @@ it("opens a shared title for a guest and resumes the requested profile after sig
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`/api/profiles/${sender}/posts`))).toBe(false);
 });
 
+it("moves focus to the manual copy field when the clipboard is unavailable", async () => {
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: vi.fn().mockRejectedValue(new Error("Clipboard unavailable")) }, configurable: true,
+  });
+  render(<ShareTitle title={{ ...title, media_type: "tv" }} token={null} />);
+  fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+  const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Public title link" });
+  expect(document.activeElement).toBe(field);
+  expect(field.selectionStart).toBe(0);
+  expect(field.selectionEnd).toBe(field.value.length);
+});
+
+it("moves focus into the friend picker and returns it on Escape", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: friends, next_offset: null })));
+  render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" />);
+  const opener = screen.getByRole("button", { name: "Send to a friend" });
+  fireEvent.click(opener);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Send to a friend" }));
+  const friend = await screen.findByRole("checkbox", { name: /Maya/ });
+  friend.focus();
+  fireEvent.keyDown(friend, { key: "Escape" });
+  expect(screen.queryByRole("region", { name: "Send to a friend" })).toBeNull();
+  expect(opener.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(opener);
+});
+
 it("sends a verified title with a note to multiple selected friends", async () => {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
@@ -136,8 +163,195 @@ it("sends a verified title with a note to multiple selected friends", async () =
   fireEvent.change(picker.getByRole("textbox", { name: "Note (optional)" }), { target: { value: "Try this!" } });
   fireEvent.click(picker.getByRole("button", { name: "Send", exact: true }));
   await screen.findByText("Sent to 2 friends.");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Send to a friend" }));
   const submission = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/titles/tv/42/shares"));
   expect(submission?.[1]).toMatchObject({ method: "POST", body: JSON.stringify({ recipient_ids: friends.map(friend => friend.user_id), note: "Try this!" }) });
+});
+
+it.each([503, 200])("preserves the inbox and retries after an unusable older page (HTTP %i)", async status => {
+  const older = { ...incoming, id: "55555555-5555-4555-8555-555555555555", title_name: "Older title" };
+  const cursor = { before: incoming.created_at, before_id: incoming.id };
+  const failure = status === 503
+    ? Response.json({ message: "Inbox temporarily unavailable." }, { status })
+    : Response.json({ items: [older], next_cursor: cursor, unseen_count: 2 });
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({ items: [incoming], next_cursor: cursor, unseen_count: 2 }))
+    .mockResolvedValueOnce(failure)
+    .mockResolvedValueOnce(Response.json({
+      items: [{ ...incoming, title_name: "Stale title" }, older, older], next_cursor: null, unseen_count: 2,
+    }));
+  vi.stubGlobal("fetch", request);
+  render(<ShareInbox token="token" onOpenTitle={vi.fn()} onSharesChanged={vi.fn()} onSaved={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Load more shares" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(status === 503
+    ? "Inbox temporarily unavailable." : "Couldn’t load older shares.");
+  expect(screen.getByRole("link", { name: "Open Severance" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Open Older title" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+  await screen.findByRole("link", { name: "Open Older title" });
+  expect(screen.getAllByRole("link", { name: "Open Severance" })).toHaveLength(1);
+  expect(screen.queryByRole("link", { name: "Open Stale title" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+  for (const [url] of request.mock.calls.slice(1)) {
+    const params = new URL(String(url), window.location.origin).searchParams;
+    expect(params.get("before")).toBe(cursor.before);
+    expect(params.get("before_id")).toBe(cursor.before_id);
+  }
+});
+
+it("uses the share ID to advance the inbox cursor when timestamps tie", async () => {
+  const tied = { ...incoming, id: "33333333-3333-4333-8333-333333333333", title_name: "Same time" };
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({
+      items: [incoming], next_cursor: { before: incoming.created_at, before_id: incoming.id }, unseen_count: 2,
+    }))
+    .mockResolvedValueOnce(Response.json({
+      items: [tied], next_cursor: { before: tied.created_at, before_id: tied.id }, unseen_count: 2,
+    }))
+    .mockResolvedValueOnce(Response.json({ items: [], next_cursor: null, unseen_count: 2 }));
+  vi.stubGlobal("fetch", request);
+  render(<ShareInbox token="token" onOpenTitle={vi.fn()} onSharesChanged={vi.fn()} onSaved={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Load more shares" }));
+  await screen.findByRole("link", { name: "Open Same time" });
+  fireEvent.click(screen.getByRole("button", { name: "Load more shares" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Load more shares" })).toBeNull());
+
+  const last = new URL(String(request.mock.calls[2][0]), window.location.origin).searchParams;
+  expect(last.get("before")).toBe(incoming.created_at);
+  expect(last.get("before_id")).toBe(tied.id);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("ignores an older inbox page that finishes after the viewer's session changes", async () => {
+  const older = { ...incoming, id: "55555555-5555-4555-8555-555555555555", title_name: "Obsolete page" };
+  const updated = { ...incoming, title_name: "Updated inbox" };
+  const pending = Promise.withResolvers<Response>();
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({
+      items: [incoming], next_cursor: { before: incoming.created_at, before_id: incoming.id }, unseen_count: 2,
+    }))
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(Response.json({ items: [updated], next_cursor: null, unseen_count: 1 }));
+  vi.stubGlobal("fetch", request);
+  const actions = { onOpenTitle: vi.fn(), onSharesChanged: vi.fn(), onSaved: vi.fn() };
+  const view = render(<ShareInbox token="initial-token" {...actions} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Load more shares" }));
+
+  view.rerender(<ShareInbox token="renewed-token" {...actions} />);
+  await screen.findByRole("link", { name: "Open Updated inbox" });
+  expect(request.mock.calls[1][1].signal.aborted).toBe(true);
+  await act(async () => pending.resolve(Response.json({ items: [older], next_cursor: null, unseen_count: 0 })));
+
+  expect(screen.getByRole("link", { name: "Open Updated inbox" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Open Obsolete page" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each(["Open", "Add to watchlist", "Dismiss"])("ignores obsolete %s share completions and duplicate clicks", async action => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json({ items: [incoming], next_cursor: null, unseen_count: 1 })));
+  vi.stubGlobal("fetch", request);
+  const changed = vi.fn();
+  const saved = vi.fn();
+  const open = vi.fn();
+  const view = render(<ShareInbox token="token"
+    onOpenTitle={open} onSharesChanged={changed} onSaved={saved} />);
+  const button = await screen.findByRole(action === "Open" ? "link" : "button", { name: action === "Add to watchlist" ? "Add Severance to watchlist" : `${action} Severance` });
+  act(() => { button.click(); button.click(); });
+  expect(request.mock.calls.filter(([, init]) => init?.method)).toHaveLength(1);
+
+  view.unmount();
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(changed).toHaveBeenCalledTimes(action === "Add to watchlist" ? 0 : 1);
+  expect(saved).toHaveBeenCalledTimes(action === "Add to watchlist" ? 1 : 0);
+});
+
+it.each([false, true])("keeps a dismissal pending and restores inbox focus unless the viewer moved away (%s)", async moveAway => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === "DELETE"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json({ items: [incoming], next_cursor: null, unseen_count: 1 })));
+  vi.stubGlobal("fetch", request);
+  const changed = vi.fn();
+  render(<><ShareInbox token="token" onOpenTitle={vi.fn()} onSharesChanged={changed} onSaved={vi.fn()} /><button>Other action</button></>);
+  const dismiss = await screen.findByRole("button", { name: "Dismiss Severance" });
+  dismiss.focus();
+  act(() => { dismiss.click(); dismiss.click(); });
+  expect(document.activeElement).toBe(dismiss);
+  expect(dismiss.getAttribute("aria-disabled")).toBe("true");
+  expect(request.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+  const other = screen.getByRole("button", { name: "Other action" });
+  if (moveAway) other.focus();
+  await act(async () => finish(new Response(null, { status: 204 })));
+  await screen.findByText("Your Inbox is empty.");
+  expect(document.activeElement).toBe(moveAway ? other : screen.getByRole("region", { name: "Shared titles" }));
+  expect(screen.getByRole("status").textContent).toBe("Your Inbox is empty.");
+  expect(changed).toHaveBeenCalledOnce();
+});
+
+it("keeps focus and the friend dialog open while one send is pending", async () => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json({ items: friends, next_offset: null })));
+  vi.stubGlobal("fetch", request);
+  render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Send to a friend" }));
+  const dialog = await screen.findByRole("region", { name: "Send to a friend" });
+  fireEvent.click(await within(dialog).findByRole("checkbox", { name: /Maya/ }));
+  const button = within(dialog).getByRole("button", { name: "Send", exact: true });
+  button.focus();
+  act(() => { button.click(); button.click(); });
+  expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  expect(document.activeElement).toBe(button);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(screen.getByRole("region", { name: "Send to a friend" })).toBe(dialog);
+  await act(async () => finish(Response.json({ sent: 1, already_sent: 0 }, { status: 201 })));
+  await screen.findByText("Sent to 1 friend.");
+  expect(screen.queryByRole("region", { name: "Send to a friend" })).toBeNull();
+});
+
+it("keeps a pending friend share open and lets the sender retry after a failure", async () => {
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const submit = vi.fn()
+    .mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(Response.json({ sent: 1, already_sent: 0 }, { status: 201 }));
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) =>
+    options?.method === "POST" ? submit(input, options) : Response.json({ items: friends, next_offset: null })));
+  render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" />);
+  const opener = screen.getByRole("button", { name: "Send to a friend" });
+  fireEvent.click(opener);
+  const picker = within(screen.getByRole("region", { name: "Send to a friend" }));
+  const friend = await picker.findByRole<HTMLInputElement>("checkbox", { name: /Maya/ });
+  fireEvent.click(friend);
+  fireEvent.change(picker.getByRole("textbox", { name: "Note (optional)" }), { target: { value: "Try this!" } });
+  const send = picker.getByRole("button", { name: "Send", exact: true });
+  send.focus();
+  fireEvent.click(send);
+  expect(document.activeElement).toBe(send);
+  expect(send.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(send);
+  expect(opener.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(opener);
+  fireEvent.keyDown(picker.getByRole("heading"), { key: "Escape" });
+  expect(opener.getAttribute("aria-expanded")).toBe("true");
+  expect(submit).toHaveBeenCalledTimes(1);
+
+  await act(async () => finish(Response.json({ message: "Sharing is busy. Try again." }, { status: 429 })));
+  expect(picker.getByRole("alert").textContent).toContain("Sharing is busy.");
+  expect(friend.checked).toBe(true);
+  fireEvent.click(picker.getByRole("button", { name: "Send", exact: true }));
+  await screen.findByText("Sent to 1 friend.");
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(submit.mock.calls[1][1].body).toBe(submit.mock.calls[0][1].body);
 });
 
 it("shows unseen shares on Home, opens the full inbox, and handles all three share actions", async () => {

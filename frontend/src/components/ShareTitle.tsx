@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { fetchShareFriends, sendTitleShare, titleShareUrl, type ShareFriend } from "../data/titleShares";
 import type { TitleSummary } from "../data/social";
 import { sharedProfileId } from "../data/routes";
@@ -6,9 +6,23 @@ import "./TitleShares.css";
 
 export default function ShareTitle({ title, token, viewerId }: { title: TitleSummary; token: string | null; viewerId?: string }) {
   const [sendOpen, setSendOpen] = useState(false);
+  const [sending, setSending] = useState(false);
   const [manualCopy, setManualCopy] = useState(false);
   const [message, setMessage] = useState("");
   const [includeProfile, setIncludeProfile] = useState(true);
+  const sendPanelId = useId();
+  const sendButton = useRef<HTMLButtonElement>(null);
+  const copyField = useRef<HTMLInputElement>(null);
+  const focusCopyField = useCallback((field: HTMLInputElement | null) => {
+    copyField.current = field;
+    field?.focus();
+  }, []);
+
+  function closeSendPanel() {
+    setSendOpen(false);
+    sendButton.current?.focus();
+  }
+
   const profile = token ? sharedProfileId(viewerId) : undefined;
   const url = titleShareUrl(title.media_type, title.id, includeProfile ? profile : undefined);
   const data = { title: title.name, text: `Check out ${title.name} on OdinStream.`, url };
@@ -35,6 +49,7 @@ export default function ShareTitle({ title, token, viewerId }: { title: TitleSum
       setMessage("Link copied.");
     } catch {
       setManualCopy(true);
+      copyField.current?.focus();
       setMessage("Select and copy the title link.");
     }
   }
@@ -51,19 +66,25 @@ export default function ShareTitle({ title, token, viewerId }: { title: TitleSum
       <a className="secondary" href={sms}>Text a friend</a>
       {canShare && <button className="secondary" onClick={() => void share()}>Share</button>}
       <button className="secondary" onClick={() => void copy()}>Copy link</button>
-      {token && <button className="secondary" aria-expanded={sendOpen} onClick={() => { setMessage(""); setSendOpen(value => !value); }}>Send to a friend</button>}
+      {token && <button ref={sendButton} className="secondary" aria-expanded={sendOpen}
+        aria-controls={sendOpen ? sendPanelId : undefined} aria-disabled={sending || undefined}
+        onClick={() => {
+          if (sending) return;
+          setMessage("");
+          setSendOpen(value => !value);
+        }}>Send to a friend</button>}
     </div>
-    {manualCopy && <input type="url" aria-label="Public title link" readOnly value={url} onFocus={event => event.target.select()} />}
+    {manualCopy && <input ref={focusCopyField} type="url" aria-label="Public title link" readOnly value={url} onFocus={event => event.target.select()} />}
     {message && <p role="status">{message}</p>}
-    {token && sendOpen && <SendToFriend token={token} title={title} onClose={() => setSendOpen(false)}
-      onSent={result => { setSendOpen(false); setMessage(result); }} />}
+    {token && sendOpen && <SendToFriend id={sendPanelId} token={token} title={title} sending={sending} onSending={setSending} onClose={closeSendPanel}
+      onSent={result => { closeSendPanel(); setMessage(result); }} />}
   </div>;
 }
 
 const MAX_RECIPIENTS = 10;
 
-function SendToFriend({ token, title, onClose, onSent }: {
-  token: string; title: TitleSummary; onClose: () => void; onSent: (message: string) => void;
+function SendToFriend({ id, token, title, sending, onSending, onClose, onSent }: {
+  id: string; token: string; title: TitleSummary; sending: boolean; onSending: (sending: boolean) => void; onClose: () => void; onSent: (message: string) => void;
 }) {
   const [friends, setFriends] = useState<ShareFriend[]>([]);
   const [offset, setOffset] = useState<number | null>(0);
@@ -71,10 +92,18 @@ function SendToFriend({ token, title, onClose, onSent }: {
   const [loadError, setLoadError] = useState("");
   const [sendError, setSendError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const controller = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const pending = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    heading.current?.focus();
+    return () => { mounted.current = false; };
+  }, []);
 
   const load = useCallback(async (next: number, signal: AbortSignal) => {
     try {
@@ -100,23 +129,31 @@ function SendToFriend({ token, title, onClose, onSent }: {
   }, [load]);
 
   async function send() {
-    if (sending || !selected.length) return;
-    setSending(true);
+    if (pending.current || !selected.length) return;
+    pending.current = true;
+    onSending(true);
     setSendError("");
     try {
       const result = await sendTitleShare(token, title.media_type, title.id, selected, note);
+      if (!mounted.current) return;
       const sent = result.sent ? `Sent to ${result.sent} ${result.sent === 1 ? "friend" : "friends"}.` : "";
       const repeated = result.already_sent ? `Already sent to ${result.already_sent} ${result.already_sent === 1 ? "friend" : "friends"}.` : "";
       onSent([sent, repeated].filter(Boolean).join(" "));
     } catch (error) {
-      setSendError(error instanceof Error ? error.message : "Couldn’t send this title.");
+      if (mounted.current) setSendError(error instanceof Error ? error.message : "Couldn’t send this title.");
     } finally {
-      setSending(false);
+      pending.current = false;
+      if (mounted.current) onSending(false);
     }
   }
 
-  return <section className="send-title-panel" aria-label="Send to a friend">
-    <h2>Send to a friend</h2>
+  return <section id={id} className="send-title-panel" aria-labelledby={`${id}-heading`} onKeyDown={event => {
+    if (event.key === "Escape" && !sending) {
+      event.stopPropagation();
+      onClose();
+    }
+  }}>
+    <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>Send to a friend</h2>
     <p>{title.name}</p>
     {loaded && !friends.length && <p>You can share titles with people you mutually follow.</p>}
     {loading && <p role="status">Loading friends…</p>}
@@ -145,7 +182,7 @@ function SendToFriend({ token, title, onClose, onSent }: {
       {friends.length > 0 && <>
         <label className="share-note">Note (optional)<textarea maxLength={280} rows={3} value={note}
           onChange={event => setNote(event.target.value)} disabled={sending} /></label>
-        <button className="primary" disabled={sending || !selected.length} type="submit">{sending ? "Sending…" : "Send"}</button>
+        <button className="primary" disabled={!selected.length} aria-disabled={sending || undefined} type="submit">{sending ? "Sending…" : "Send"}</button>
       </>}
       <button type="button" className="secondary" disabled={sending} onClick={onClose}>Cancel</button>
       {sendError && <p className="form-error" role="alert">{sendError}</p>}

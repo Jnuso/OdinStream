@@ -94,11 +94,23 @@ Confirm `/health`, `/ready`, CORS, security headers, public catalog access, and
 authenticated access with a disposable account. Record only URLs, timestamps,
 and pass/fail results in the handoff.
 
-For develop pushes that change `backend/` or `render.yaml`, the **Develop post-deploy smoke** workflow waits until the API returns the pushed `X-OdinStream-Revision` value. The workflow checks the frontend HTML, JavaScript bundle, linked install manifest, and both PNG icons. It also checks API health and readiness, a public catalog title, and whether the frontend origin can send a library save with the `Authorization` and `Content-Type` headers. Deploy the frontend containing the install assets before running the smoke check against this change.
+For develop pushes that change `backend/` or `render.yaml`, the **Develop post-deploy smoke** workflow waits until the API returns the pushed `X-OdinStream-Revision` value. The workflow checks the frontend HTML, JavaScript bundle, linked install manifest, and both PNG icons. It also checks API health and readiness, public movie and TV searches and title details with watch options, anonymous library access denial, and whether the frontend origin can send a library save with the `Authorization` and `Content-Type` headers. Deploy the frontend containing the install assets before running the smoke check against this change.
 
 GitHub requires the post-deploy workflow to be present on the default branch for automatic runs. Render’s API service must deploy from `develop` for those paths. Backend tests and the migration workflow can finish before Render deploys because the post-deploy run is separate from the push checks. [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run) · [Render deploys](https://render.com/docs/deploys)
 
 For a manual API deploy, run **Develop post-deploy smoke** from the `develop` branch and enter its full commit SHA. The workflow requires all four `SMOKE_*` values below as GitHub Actions secrets. If any are missing, the public checks still run and the workflow reports a configuration failure.
+
+On December 2, 2026, the public smoke check passed against API revision
+`d054bb0`. In Chromium, keyboard search and title navigation opened
+*Inception* at desktop width and *Breaking Bad* with an iPhone-sized viewport.
+Both title headings received keyboard focus. The pages displayed U.S. watch
+options and JustWatch attribution without horizontal overflow. The mobile title-share URL also opened *Breaking Bad*
+and kept the shared profile destination when a guest selected **View shared
+profile**. [Visitor acceptance card](https://trello.com/c/S4RTAes7)
+
+The manual development smoke run passed its public checks. It exited with code
+2 because the signed-in check requires all four disposable-account secrets.
+Hosted library persistence remains unverified. [GitHub Actions run](https://github.com/Jnuso/OdinStream/actions/runs/46960809669)
 
 For the signed-in viewer smoke test, set `SMOKE_SUPABASE_URL`,
 `SMOKE_SUPABASE_PUBLISHABLE_KEY`, `SMOKE_TEST_EMAIL`, and `SMOKE_TEST_PASSWORD`

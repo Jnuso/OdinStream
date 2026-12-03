@@ -1,0 +1,25 @@
+[tool.pylint.main]
+py-version = "3.12"
+persistent = false
+
+[tool.pylint.messages_control]
+# Enforce correctness and selected structural checks without a bulk style rewrite.
+disable = ["all"]
+enable = [
+    "F",
+    "E",
+    "dangerous-default-value",
+    "redefined-builtin",
+    "reimported",
+    "unnecessary-pass",
+    "unreachable",
+    "unused-import",
+    "unused-variable",
+]
+
+[tool.pylint.variables]
+# TMDB uses “credits” as the name for cast and crew data.
+allowed-redefined-builtins = ["credits"]
+
+[tool.pylint.reports]
+score = false

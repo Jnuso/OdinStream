@@ -1,7 +1,7 @@
 import Tabs from "./Tabs";
 import { UnseenShareBadge } from "./ShareInbox";
-import { useEffect, useRef, useState } from "react";
-import { fetchFeed, type Review } from "../data/social";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { fetchFeed, setPostUpvote, type Review } from "../data/social";
 import ReviewList from "./ReviewList";
 import Skeleton from "./Skeleton";
 import type { createPageCache } from "../data/pageCache";
@@ -14,6 +14,7 @@ export default function Activity({
 
   onEdit,
   onPostDeleted,
+  onUpvotePersisted,
   people,
   reloadKey,
   cache,
@@ -25,6 +26,7 @@ export default function Activity({
   onScope: (scope: "public" | "following") => void;
   onEdit: (post: Review) => void;
   onPostDeleted?: () => void;
+  onUpvotePersisted?: () => void;
   people?: React.ReactNode;
   reloadKey: number;
   cache?: ReturnType<typeof createPageCache<Awaited<ReturnType<typeof fetchFeed>>>>;
@@ -35,7 +37,17 @@ export default function Activity({
     return page ? { ...page, token, viewerId, scope, requestKey: "" } : null;
   });
   const generation = useRef(0);
+  const activeFeed = useRef({ viewerId, cache });
+  const completedVotes = useRef(new Map<string, { version: number; vote: { upvote_count: number; viewer_upvoted: boolean } }>());
+  const voteVersion = useRef(0);
+  useLayoutEffect(() => {
+    if (activeFeed.current.viewerId !== viewerId) completedVotes.current.clear();
+    activeFeed.current = { viewerId, cache };
+  }, [viewerId, cache]);
   const [loadingMore, setLoadingMore] = useState(false);
+  const morePending = useRef(false);
+  const [moreError, setMoreError] = useState("");
+  const [pageMessage, setPageMessage] = useState("");
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const requestKey = JSON.stringify([token, viewerId, scope, attempt, reloadKey]);
@@ -50,10 +62,21 @@ export default function Activity({
     if (inboxOpen) return;
     let active = true;
     generation.current += 1;
+    morePending.current = false;
     setLoadingMore(false);
+    setMoreError("");
+    setPageMessage("");
     setError("");
+    const startedVotes = voteVersion.current;
     (cache?.load() ?? fetchFeed(token, scope))
-      .then((page) => { if (active) setLoaded({ ...page, token, viewerId, scope, requestKey }); })
+      .then((page) => {
+        if (!active) return;
+        const items = page.items.map(post => {
+          const completed = completedVotes.current.get(post.id);
+          return completed && completed.version > startedVotes ? { ...post, ...completed.vote } : post;
+        });
+        setLoaded({ ...page, items, token, viewerId, scope, requestKey });
+      })
       .catch((err) => active && setError(err instanceof Error ? err.message : "Activity could not be loaded."));
     return () => {
       active = false;
@@ -62,15 +85,27 @@ export default function Activity({
   }, [cache, token, viewerId, scope, requestKey, inboxOpen]);
 
   async function loadMore() {
-    if (nextOffset === null || pending || loadingMore) return;
+    if (nextOffset === null || pending || morePending.current) return;
     const started = generation.current;
+    morePending.current = true;
     setLoadingMore(true);
+    setMoreError("");
     try {
       const page = await fetchFeed(token, scope, nextOffset);
       if (started !== generation.current) return;
-      setLoaded(previous => previous?.requestKey === requestKey ? { ...previous, items: [...previous.items, ...page.items], next_offset: page.next_offset } : previous);
-    } catch (err) { if (started === generation.current) setError(err instanceof Error ? err.message : "Could not load more reviews."); }
-    finally { if (started === generation.current) setLoadingMore(false); }
+      setLoaded(previous => {
+        if (previous?.requestKey !== requestKey) return previous;
+        const known = new Set(previous.items.map(post => post.id));
+        return { ...previous, items: [...previous.items, ...page.items.filter(post => !known.has(post.id))], next_offset: page.next_offset };
+      });
+      setPageMessage(page.next_offset === null ? "All reviews loaded." : "More reviews loaded.");
+    } catch (err) { if (started === generation.current) setMoreError(err instanceof Error ? err.message : "Could not load more reviews."); }
+    finally {
+      if (started === generation.current) {
+        morePending.current = false;
+        setLoadingMore(false);
+      }
+    }
   }
 
   return (
@@ -106,11 +141,23 @@ export default function Activity({
           viewerId={viewerId}
 
           onEdit={onEdit}
-          onDeleted={() => {
+          onUpvote={displayedScope === "public" ? async (postId, upvoted) => {
+            const vote = await setPostUpvote(token, postId, upvoted);
             cache?.invalidate();
-            setAttempt(value => value + 1);
+            onUpvotePersisted?.();
+            if (activeFeed.current.viewerId !== viewerId) return;
+            activeFeed.current.cache?.invalidate();
+            completedVotes.current.set(postId, { version: ++voteVersion.current, vote });
+            setLoaded(previous => {
+              if (!previous || previous.viewerId !== viewerId) return previous;
+              return { ...previous, items: previous.items.map(post => post.id === postId ? { ...post, ...vote } : post) };
+            });
+          } : undefined}
+          onPersisted={() => {
+            cache?.invalidate();
             onPostDeleted?.();
           }}
+          onDeleted={() => setAttempt(value => value + 1)}
           empty={
             <section className="empty">
               <h2>{displayedScope === "following" ? "Nothing from people you follow yet." : "No reviews yet."}</h2>
@@ -119,7 +166,12 @@ export default function Activity({
           }
         />
       )}
-      {posts && nextOffset !== null && <button className="secondary" disabled={loadingMore || pending} onClick={() => void loadMore()}>Load more reviews</button>}
+      {moreError && <p className="form-error" role="alert">{moreError}</p>}
+      <span className="sr-only" role="status">{pageMessage}</span>
+      {posts && (nextOffset !== null || pageMessage) && <button type="button" className="secondary"
+        aria-disabled={loadingMore || pending || nextOffset === null} onClick={() => void loadMore()}>
+        {loadingMore ? "Loading reviews…" : nextOffset === null ? "All reviews loaded" : moreError ? "Retry loading reviews" : "Load more reviews"}
+      </button>}
       </div>
       </>}
     </>

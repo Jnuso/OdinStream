@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from app.accounts import current_user
 from app.auth import AuthenticatedUser
-from app.catalog import tmdb_get
+from app.catalog import tmdb_get, verified_season_episodes
 from app.db import user_connection
 from app.errors import APIError
 from app.recommendation_signals import MAX_ACTIVITY_SEEDS
@@ -94,6 +94,7 @@ class PostgresLibraryStore:
                   and (f.media_type, f.tmdb_id) = (k.media_type, k.tmdb_id)
                 union all
                 select 1 from public.posts p where p.user_id = %s
+                  and p.season_number is null
                   and (p.media_type, p.tmdb_id) = (k.media_type, k.tmdb_id)
                 limit 1
             ) matched
@@ -110,6 +111,7 @@ class PostgresLibraryStore:
                   and not exists (select 1 from public.favorite_titles f where f.user_id = s.user_id
                                   and (f.media_type, f.tmdb_id) = (s.media_type, s.tmdb_id))
                   and not exists (select 1 from public.posts p where p.user_id = s.user_id
+                                  and p.season_number is null
                                   and (p.media_type, p.tmdb_id) = (s.media_type, s.tmdb_id))
             ), recent_by_status as (
                 select recent.*, null::timestamptz as recent_episode_at
@@ -242,15 +244,7 @@ def season_numbers(tmdb_id: int, season: int) -> list[int]:
         if exc.status_code == 404:
             raise APIError(422, "invalid_season", "This season could not be found.") from exc
         raise
-    episodes = data.get("episodes")
-    if not isinstance(episodes, list):
-        raise APIError(502, "catalog_upstream_error", "Episode information could not be verified.")
-    if data.get("season_number", season) != season or any(not isinstance(item, dict) for item in episodes):
-        raise APIError(502, "catalog_upstream_error", "Episode information could not be verified.")
-    numbers = [item.get("episode_number") for item in episodes]
-    if any(type(number) is not int or number <= 0 or number > 2147483647 for number in numbers):
-        raise APIError(502, "catalog_upstream_error", "Episode information could not be verified.")
-    return sorted(set(numbers))
+    return sorted({item["episode_number"] for item in verified_season_episodes(data, season)})
 
 
 @router.get("/{entry_id}/episodes")

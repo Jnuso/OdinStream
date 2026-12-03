@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { api } from "./data/api";
 import type { Review } from "./data/social";
 import { useAppContext } from "./AppContext";
@@ -26,6 +27,8 @@ function openProfile(id: string, section: ProfileSection = "overview", settingsS
 export default function AppRoutes({ route }: { route: Route }) {
   const { token, viewerId, signedIn, caches, unseenShares, requests, shareToken, openLibraryImport,
     editReview, writeReview, refreshShares, account } = useAppContext();
+  const activeScreen = useRef({ viewerId, route: route.name });
+  useLayoutEffect(() => { activeScreen.current = { viewerId, route: route.name }; }, [viewerId, route.name]);
   const setPage = (name: "home" | "library" | "stats" | "account") => navigateRoute({ name });
   const signIn = () => setPage("account");
   const openInbox = () => navigateRoute({ name: "activity", tab: "inbox" });
@@ -43,18 +46,19 @@ export default function AppRoutes({ route }: { route: Route }) {
     case "library":
       return <Library key={viewerId || "guest"} token={token} cache={caches.library} version={caches.libraryVersion}
         progressVersion={caches.progressVersion}
-        routeFilter={route.status ?? "watchlist"} routeMedia={route.media} routeHidden={route.hidden}
+        routeFilter={route.status} routeMedia={route.media} routeHidden={route.hidden}
         onFilter={(status, media, hidden) => navigateRoute({ name: "library", status, media, hidden })}
         onActivityChange={() => { caches.refreshProgress(); caches.refreshLibrary(); }} onReview={async title => {
           if (!token) return;
           const reviews = await api<{ items: Review[] }>(`/api/titles/${title.media_type}/${title.id}/posts`, token);
+          if (activeScreen.current.viewerId !== viewerId || activeScreen.current.route !== "library") return;
           const own = reviews.items.find(review => review.author.id === viewerId);
           if (own) editReview(own);
           else writeReview(title);
         }} onSignIn={signIn} onBrowse={() => setPage("home")}
         onImport={signedIn ? openLibraryImport : undefined} />;
     case "stats":
-      return token ? <ViewingStats key={viewerId} token={token} cache={caches.stats} onLibrary={() => setPage("library")} />
+      return token ? <ViewingStats key={`${viewerId}:${caches.statsVersion}`} token={token} cache={caches.stats} onLibrary={() => setPage("library")} />
         : <section><div className="page-heading"><h1>Viewing stats</h1></div>
           <SignInPrompt text="Sign in to see your viewing stats." onSignIn={signIn} /></section>;
     case "search":
@@ -71,7 +75,7 @@ export default function AppRoutes({ route }: { route: Route }) {
         <div className="page-heading"><h1>Activity</h1></div>
         {token ? <Activity token={token} cache={caches.activity} viewerId={viewerId} scope={feed}
           onScope={scope => navigateRoute({ name: "activity", tab: scope === "public" ? "everyone" : "following" })}
-          onEdit={editReview} onPostDeleted={caches.refreshReviews}
+          onEdit={editReview} onPostDeleted={caches.refreshReviews} onUpvotePersisted={caches.refreshSocial}
           reloadKey={caches.socialVersion}
           inbox={shareActions ? { active: route.tab === "inbox", count: unseenShares.count, onOpen: openInbox, content: <ShareInbox key={viewerId} {...shareActions} /> } : undefined}
           people={<FindPeople key={viewerId} token={token} onOpenProfile={openProfile} onChange={caches.refreshSocial} />} />
@@ -90,8 +94,8 @@ export default function AppRoutes({ route }: { route: Route }) {
         watchSummary={<ProfileWatchSummary cache={caches.stats} onOpenStats={() => setPage("stats")} />}
         settings={{
           taste: <>
-            <AccountPreferences key={viewerId} token={token} cache={caches.preferences} onChange={caches.refreshPicks} />
-            <AccountFavorites key={`favorites-${viewerId}`} token={token} onChange={caches.refreshFavorites} />
+            <AccountPreferences key={viewerId} token={token} cache={caches.preferences} onPersisted={caches.refreshPicks} />
+            <AccountFavorites key={`favorites-${viewerId}`} token={token} onPersisted={caches.refreshFavorites} />
           </>,
           people: <>
             <FollowRequests model={requests} onOpenProfile={openProfile} showEmpty />

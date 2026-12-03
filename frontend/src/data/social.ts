@@ -5,6 +5,8 @@ export type MediaType = "movie" | "tv";
 
 export type Review = Post;
 
+export type ReviewEpisode = { season_number: number; episode_number: number; name: string | null };
+
 export type Post = {
   id: string;
   media_type: MediaType;
@@ -14,11 +16,14 @@ export type Post = {
   release_date: string | null;
   rating: number;
   review: string | null;
+  episode?: ReviewEpisode;
   spoiler?: boolean;
   created_at: string;
   updated_at: string;
   viewer_follows?: boolean;
-  author: { id: string; display_name: string; handle: string };
+  upvote_count?: number;
+  viewer_upvoted?: boolean;
+  author: { id: string; display_name: string; handle: string; has_picture?: boolean };
 };
 
 export type Profile = {
@@ -72,8 +77,26 @@ export async function fetchProfile(token: string, profileId: string): Promise<Pr
   return api<Profile>(`/api/profiles/${profileId}`, token);
 }
 
-export async function fetchProfilePosts(token: string, profileId: string): Promise<Post[]> {
-  return (await api<{ items: Post[] }>(`/api/profiles/${profileId}/posts`, token)).items;
+const pendingPictures = new Map<string, Promise<string>>();
+
+export function fetchProfilePicture(token: string, profileId: string): Promise<string> {
+  const key = JSON.stringify([token, profileId]);
+  const existing = pendingPictures.get(key);
+  if (existing) return existing;
+
+  const request = api<{ jpeg: string }>(`/api/profiles/${profileId}/picture`, token)
+    .then(({ jpeg }) => `data:image/jpeg;base64,${jpeg}`)
+    .finally(() => pendingPictures.delete(key));
+  pendingPictures.set(key, request);
+  return request;
+}
+
+export type ProfilePostsPage = { items: Post[]; next_offset: number | null };
+
+export async function fetchProfilePosts(token: string, profileId: string, offset = 0): Promise<ProfilePostsPage> {
+  const query = offset ? `?offset=${offset}` : "";
+  const page = await api<ProfilePostsPage>(`/api/profiles/${profileId}/posts${query}`, token);
+  return { ...page, next_offset: page.next_offset ?? null };
 }
 
 export async function fetchSuggestedProfiles(token: string): Promise<Profile[]> {
@@ -95,11 +118,23 @@ export async function publishPost(
   token: string,
   title: { media_type: MediaType; id: number },
   values: { rating: number; review: string | null; spoiler?: boolean },
+  episode?: ReviewEpisode,
 ): Promise<Post> {
-  return api<Post>(`/api/titles/${title.media_type}/${title.id}/posts`, token, {
+  return api<Post>(reviewPath(title, episode), token, {
     method: "POST",
     body: JSON.stringify(values),
   });
+}
+
+export function reviewPath(title: { media_type: MediaType; id: number }, episode?: ReviewEpisode) {
+  const titlePath = `/api/titles/${title.media_type}/${title.id}`;
+  const episodePath = episode ? `/seasons/${episode.season_number}/episodes/${episode.episode_number}` : "";
+  return `${titlePath}${episodePath}/posts`;
+}
+
+export function episodeLabel(episode: ReviewEpisode) {
+  const number = `S${episode.season_number} E${episode.episode_number}`;
+  return episode.name ? `${number} · ${episode.name}` : number;
 }
 
 export async function editPost(
@@ -112,6 +147,12 @@ export async function editPost(
 
 export async function removePost(token: string, postId: string): Promise<void> {
   await api<void>(`/api/posts/${postId}`, token, { method: "DELETE" });
+}
+
+export function setPostUpvote(token: string, postId: string, upvoted: boolean) {
+  return api<{ upvote_count: number; viewer_upvoted: boolean }>(
+    `/api/posts/${postId}/upvote`, token, { method: upvoted ? "PUT" : "DELETE" },
+  );
 }
 
 export async function setFollow(token: string, profileId: string, follow: boolean): Promise<void> {

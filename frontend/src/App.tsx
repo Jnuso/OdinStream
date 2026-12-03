@@ -1,11 +1,11 @@
 import { AppContext } from "./AppContext";
 import AppRoutes from "./AppRoutes";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { supabase } from "./data/auth";
 import { navigateRoute, useRoute } from "./data/navigation";
 import { useAppSession } from "./data/useAppSession";
 import { useAppCaches } from "./data/useAppCaches";
-import type { Review, Profile, TitleSummary } from "./data/social";
+import type { Review, ReviewEpisode, Profile, TitleSummary } from "./data/social";
 import { useFollowRequests } from "./data/useFollowRequests";
 import { useUnseenShares } from "./data/useUnseenShares";
 import AppShell from "./components/AppShell";
@@ -24,8 +24,10 @@ export default function App() {
   const auth = useAppSession();
   const { session, token, viewerId, setupStatus, recovery } = auth;
   const caches = useAppCaches(token, viewerId, feed);
+  const activeViewer = useRef(viewerId);
+  useLayoutEffect(() => { activeViewer.current = viewerId; }, [viewerId]);
   const [profileSummary, setProfileSummary] = useState<{ viewerId: string; profile: Profile }>();
-  const [composer, setComposer] = useState<{ post: Review } | { title: TitleSummary } | null>(null);
+  const [composer, setComposer] = useState<{ post: Review } | { title: TitleSummary; episode?: ReviewEpisode } | null>(null);
   const [notice, setNotice] = useState("");
   const [importOwner, setImportOwner] = useState<string | null>(null);
   const [sharesVersion, setSharesVersion] = useState(0);
@@ -78,7 +80,7 @@ export default function App() {
     }} onSignOut={() => void signOut("local")} />;
   }
 
-  const account = (embedded = false) => <Account session={session} recovery={recovery} callbackError={auth.authError}
+  const account = (embedded = false) => <Account key={`account-${viewerId || "guest"}`} session={session} recovery={recovery} callbackError={auth.authError}
     embedded={embedded} onClearCallbackError={auth.dismissAuthError} onRecoveryComplete={auth.finishRecovery}
     onSignedIn={() => { if (!returnProfile) navigateRoute({ name: "home" }); }} onDeleted={() => {
       void supabase?.auth.signOut({ scope: "local" });
@@ -92,9 +94,11 @@ export default function App() {
       onSearch={query => navigateRoute({ name: "search", query })} onSignOut={() => void signOut()}>
       <ServicesFilterProvider key={viewerId} viewerId={viewerId} preferences={caches.preferences}>
         <AppContext value={{ token, viewerId, signedIn, caches, unseenShares, requests, shareToken, account,
-          refreshShares: () => setSharesVersion(version => version + 1),
+          refreshShares: () => {
+            if (activeViewer.current === viewerId) setSharesVersion(version => version + 1);
+          },
           openLibraryImport: () => setImportOwner(viewerId),
-          editReview: post => setComposer({ post }), writeReview: title => setComposer({ title }) }}>
+          editReview: post => setComposer({ post }), writeReview: (title, episode) => setComposer({ title, episode }) }}>
           <AppRoutes route={route} />
         </AppContext>
       </ServicesFilterProvider>
@@ -104,6 +108,7 @@ export default function App() {
       onLibrary={() => { setImportOwner(null); navigateRoute({ name: "library" }); }} />}
     {composer && token && <ReviewComposer token={token}
       post={"post" in composer ? composer.post : undefined} initialTitle={"title" in composer ? composer.title : undefined}
+      initialEpisode={"title" in composer ? composer.episode : undefined}
       onClose={() => setComposer(null)} onSaved={message => {
         setComposer(null);
         setNotice(message);

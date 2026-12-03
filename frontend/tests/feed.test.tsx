@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { useAppCaches } from "../src/data/useAppCaches";
 import Activity from "../src/components/Activity";
 import { clearCatalogCache } from "../src/data/catalogCache";
 import { fetchFeed, type Post } from "../src/data/social";
@@ -17,6 +18,101 @@ function deferred() {
   let resolve!: (data: ReturnType<typeof page>) => void;
   return { promise: new Promise<ReturnType<typeof page>>(done => { resolve = done; }), resolve: (data: ReturnType<typeof page>) => resolve(data) };
 }
+
+it("shows profile pictures in Everyone and falls back to initials", async () => {
+  const first = { ...page("First review").items[0], poster_path: "/poster.jpg" };
+  const author = { id: "other", display_name: "Other Author", handle: "other", has_picture: true };
+  const second = { ...first, id: "second", title_name: "Second review", author };
+  const third = { ...second, id: "third", title_name: "Third review" };
+  fetchMock.mockResolvedValue({ items: [first, second, third], next_offset: null });
+  const picture = vi.fn(async (_path: string, _options: RequestInit) => Response.json({ jpeg: "photo" }));
+  vi.stubGlobal("fetch", picture);
+  render(<Activity {...props} scope="public" />);
+
+  const firstAvatar = (await screen.findByRole("article", { name: "Me on First review" })).querySelector(".avatar");
+  expect(firstAvatar?.textContent).toBe("M");
+  const picturedCards = screen.getAllByRole("article", { name: /^Other Author on/ });
+  const avatars = picturedCards.map(card => card.querySelector(".avatar"));
+  await waitFor(() => expect(avatars.map(avatar => avatar?.querySelector("img")?.getAttribute("src")))
+    .toEqual(["data:image/jpeg;base64,photo", "data:image/jpeg;base64,photo"]));
+  expect(picture).toHaveBeenCalledOnce();
+  expect(picture.mock.calls[0][0]).toMatch(/\/api\/profiles\/other\/picture$/);
+  expect(new Headers(picture.mock.calls[0][1].headers).get("Authorization")).toBe("Bearer token");
+  fireEvent.error(avatars[0]!.querySelector("img")!);
+  expect(avatars[0]?.textContent).toBe("OA");
+});
+
+it("adds and removes a vote without reordering Everyone", async () => {
+  const [first, second] = ["First review", "Second review"].map(title => ({
+    ...page(title).items[0], id: title === "First review" ? "first" : "second",
+    poster_path: "/poster.jpg", upvote_count: 2, viewer_upvoted: false,
+  }));
+  fetchMock.mockResolvedValue({ items: [first, second], next_offset: null });
+  const vote = vi.fn(async (_path: string, options: RequestInit) =>
+    Response.json(options.method === "PUT"
+      ? { upvote_count: 3, viewer_upvoted: true }
+      : { upvote_count: 2, viewer_upvoted: false }));
+  vi.stubGlobal("fetch", vote);
+  render(<Activity {...props} scope="public" />);
+
+  const review = within(await screen.findByRole("article", { name: "Me on Second review" }));
+  expect(review.getByText("2 upvotes")).toBeTruthy();
+  const button = review.getByRole("button", { name: "Upvote" });
+  act(() => { button.click(); button.click(); });
+  await review.findByText("3 upvotes");
+  expect(button.getAttribute("aria-pressed")).toBe("true");
+  expect(vote).toHaveBeenCalledOnce();
+  expect(vote.mock.calls[0][0]).toMatch(/\/api\/posts\/second\/upvote$/);
+  expect(vote.mock.calls[0][1].method).toBe("PUT");
+  act(() => { button.click(); button.click(); });
+  await review.findByText("2 upvotes");
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  expect(vote).toHaveBeenCalledTimes(2);
+  expect(vote.mock.calls[1][1].method).toBe("DELETE");
+  expect(screen.getAllByRole("article").map(card => card.getAttribute("aria-label"))).toEqual([
+    "Me on First review", "Me on Second review",
+  ]);
+});
+
+it("keeps loaded posts on a page failure and retries the same offset without duplicates", async () => {
+  const first = page("First review").items[0];
+  const older = page("Older review").items[0];
+  fetchMock.mockResolvedValueOnce({ items: [first], next_offset: 30 })
+    .mockRejectedValueOnce(new Error("Could not load older posts."))
+    .mockResolvedValueOnce({ items: [first, older], next_offset: null });
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ poster_path: null })));
+  render(<Activity {...props} />);
+  const button = await screen.findByRole("button", { name: "Load more reviews" });
+  button.focus();
+  fireEvent.click(button);
+  expect((await screen.findByRole("alert")).textContent).toContain("older posts");
+  expect(screen.getByRole("article", { name: "Me on First review" })).toBeTruthy();
+  expect(screen.queryByText("The feed is unavailable.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Retry loading reviews" }));
+  await screen.findByRole("article", { name: "Me on Older review" });
+  expect(screen.getAllByRole("article", { name: "Me on First review" })).toHaveLength(1);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(fetchMock.mock.calls.slice(1)).toEqual([["token", "following", 30], ["token", "following", 30]]);
+  const finished = screen.getByRole("button", { name: "All reviews loaded" });
+  expect(document.activeElement).toBe(finished);
+  expect(finished.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(finished);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+it("ignores a pending older page when the feed scope changes", async () => {
+  const pending = deferred();
+  fetchMock.mockResolvedValueOnce({ ...page("First following"), next_offset: 30 })
+    .mockReturnValueOnce(pending.promise).mockResolvedValueOnce(page("Public review"));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ poster_path: null })));
+  const view = render(<Activity {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Load more reviews" }));
+  view.rerender(<Activity {...props} scope="public" />);
+  await screen.findByRole("article", { name: "Me on Public review" });
+  await act(async () => pending.resolve(page("Obsolete review")));
+  expect(screen.queryByRole("article", { name: "Me on Obsolete review" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "All reviews loaded" })).toBeNull();
+});
 
 it("reports another viewer's post and confirms the submission", async () => {
   const own = { ...page("My review").items[0], poster_path: "/mine.jpg" };
@@ -58,6 +154,24 @@ it("can retry a failed report from the same focused button", async () => {
   await screen.findByRole("button", { name: "Report sent" });
   expect(screen.queryByRole("alert")).toBeNull();
   expect(report).toHaveBeenCalledTimes(2);
+});
+
+it("submits only one report while synchronous clicks are pending", async () => {
+  const post = { ...page("Their review").items[0], poster_path: "/poster.jpg",
+    author: { id: "other", display_name: "Other", handle: "other" } };
+  fetchMock.mockResolvedValue({ items: [post], next_offset: null });
+  let finish!: (response: Response) => void;
+  const report = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+  vi.stubGlobal("fetch", report);
+  render(<Activity {...props} />);
+  const button = await screen.findByRole("button", { name: "Report review" });
+  button.focus();
+  act(() => { button.click(); button.click(); });
+  expect(report).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Sending report…" })).toBe(button);
+  expect(document.activeElement).toBe(button);
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(screen.getByRole("button", { name: "Report sent" })).toBe(button);
 });
 
 it("fills in missing posters from the catalog without duplicate title requests", async () => {
@@ -116,4 +230,57 @@ it("does not retain another account's feed when the session changes", async () =
   expect(screen.queryByRole("link", { name: /^Private title/ })).toBeNull();
   expect(screen.getByText("Loading activity…")).toBeTruthy();
   await act(async () => pending.resolve(page("New account title")));
+});
+
+it("reflects a completed upvote after token renewal", async () => {
+  const post = { ...page("Renewal review").items[0], poster_path: "/poster.jpg", upvote_count: 2, viewer_upvoted: false };
+  fetchMock.mockResolvedValue({ items: [post], next_offset: null });
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
+  const view = render(<Activity {...props} scope="public" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Upvote" }));
+  view.rerender(<Activity {...props} token="renewed-token" scope="public" />);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("renewed-token", "public"));
+  await screen.findByRole("button", { name: "Upvote" });
+  await act(async () => finish(Response.json({ upvote_count: 3, viewer_upvoted: true })));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Upvote" }).getAttribute("aria-pressed")).toBe("true"));
+});
+
+
+it.each([false, true])("keeps a saved vote when a renewed feed read finishes later (%s)", async switchAccount => {
+  const post = { ...page("Late feed").items[0], poster_path: "/poster.jpg", upvote_count: 2, viewer_upvoted: false };
+  const refreshed = deferred();
+  fetchMock.mockResolvedValueOnce({ items: [post], next_offset: null }).mockReturnValueOnce(refreshed.promise);
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
+  const view = render(<Activity {...props} scope="public" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Upvote" }));
+  view.rerender(<Activity {...props} viewerId={switchAccount ? "other" : "me"} token="renewed" scope="public" />);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  await act(async () => finish(Response.json({ upvote_count: 3, viewer_upvoted: true })));
+  await act(async () => refreshed.resolve({ items: [post], next_offset: null }));
+  const button = await screen.findByRole("button", { name: "Upvote" });
+  expect(button.getAttribute("aria-pressed")).toBe(switchAccount ? "false" : "true");
+});
+
+
+it("refreshes a renewed feed when a vote finishes after leaving Activity", async () => {
+  let saved = false;
+  const post = { ...page("Routed vote").items[0], poster_path: "/poster.jpg" };
+  fetchMock.mockImplementation(async () => ({ items: [{ ...post, upvote_count: saved ? 1 : 0, viewer_upvoted: saved }], next_offset: null }));
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
+  function Routed({ active, token }: { active: boolean; token: string }) {
+    const caches = useAppCaches(token, "me", "public");
+    return active ? <Activity {...props} token={token} scope="public" cache={caches.activity}
+      reloadKey={caches.socialVersion} onUpvotePersisted={caches.refreshSocial} /> : <p>Another route</p>;
+  }
+  const view = render(<Routed active token="first" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Upvote" }));
+  view.rerender(<Routed active={false} token="renewed" />);
+  view.rerender(<Routed active token="renewed" />);
+  await screen.findByRole("button", { name: "Upvote" });
+  saved = true;
+  await act(async () => finish(Response.json({ upvote_count: 1, viewer_upvoted: true })));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Upvote" }).getAttribute("aria-pressed")).toBe("true"));
 });

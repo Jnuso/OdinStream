@@ -79,11 +79,19 @@ def summarize_catalog(rows: list[dict]) -> dict:
     if rows:
         deadline = monotonic() + CATALOG_DEADLINE
         executor = get_catalog_executor()
-        futures = [executor.submit(title_stats, row, deadline) for row in rows]
+        futures = []
+        for row in rows:
+            try:
+                futures.append(executor.submit(title_stats, row, deadline))
+            except RuntimeError:
+                # Catalog enrichment is optional if the executor is shutting down.
+                break
         finished, unfinished = wait(futures, timeout=max(0, deadline - monotonic()))
         for future in unfinished:
             future.cancel()
         for future in finished:
+            if future.cancelled():
+                continue
             runtime, names = future.result()
             if runtime is not None:
                 minutes += runtime

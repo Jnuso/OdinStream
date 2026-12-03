@@ -21,6 +21,7 @@ export default function ProfileConnections({ token, profileId, direction, onClos
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [interacted, setInteracted] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -33,6 +34,7 @@ export default function ProfileConnections({ token, profileId, direction, onClos
         return [...previous, ...page.items.filter((account) => !ids.has(account.user_id))];
       });
       setNextOffset(page.next_offset);
+      setError("");
     }).catch((err) => {
       if (active) setError(err instanceof Error ? err.message : "Could not load these accounts.");
     }).finally(() => {
@@ -42,6 +44,8 @@ export default function ProfileConnections({ token, profileId, direction, onClos
   }, [direction, profileId, request, token]);
 
   function load(offset: number) {
+    if (loading) return;
+    setInteracted(true);
     setError("");
     setLoading(true);
     setRequest({ offset });
@@ -68,14 +72,13 @@ export default function ProfileConnections({ token, profileId, direction, onClos
       {!loading && !error && accounts.length === 0 && (
         <p>{direction === "followers" ? "No followers yet." : "This profile isn’t following anyone yet."}</p>
       )}
-      {error && (
-        <>
-          <p role="alert">{error}</p>
-          <button className="secondary" type="button" onClick={() => load(request.offset)}>Try again</button>
-        </>
-      )}
-      {!loading && !error && nextOffset !== null && (
-        <button className="secondary" type="button" onClick={() => load(nextOffset)}>Load more</button>
+      {error && <p role="alert">{error}</p>}
+      {(nextOffset !== null || error || interacted) && (
+        <button className="secondary" type="button" aria-disabled={loading || (!error && nextOffset === null)} onClick={() => {
+          if (loading) return;
+          if (error) load(request.offset);
+          else if (nextOffset !== null) load(nextOffset);
+        }}>{loading ? "Loading accounts…" : error ? "Try again" : nextOffset === null ? "All accounts loaded" : "Load more"}</button>
       )}
     </Modal>
   );

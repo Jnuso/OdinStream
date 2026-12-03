@@ -4,6 +4,7 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  merge_group:
 
 permissions:
   contents: read
@@ -16,16 +17,79 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check CI change detection
+        working-directory: .
+        run: python3 -m unittest discover -s tests -p test_ci_changes.py -v
+      - name: Detect documentation-only changes
+        id: changes
+        working-directory: .
+        run: python3 tests/ci_changes.py
+      - name: Skip expensive validation for documentation
+        if: steps.changes.outputs.run == 'false'
+        run: echo 'Documentation-only changes; full validation is not needed.'
       - uses: actions/setup-node@v5
+        if: steps.changes.outputs.run == 'true'
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
+        if: steps.changes.outputs.run == 'true'
         run: npm ci
       - name: Run frontend tests
+        if: steps.changes.outputs.run == 'true'
         run: npm test
+      - name: Lint frontend
+        if: steps.changes.outputs.run == 'true'
+        run: npm run lint
       - name: Build frontend
+        if: steps.changes.outputs.run == 'true'
         run: npm run build
       - name: Audit frontend dependencies
+        if: steps.changes.outputs.run == 'true'
         run: npm audit --audit-level=high
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Detect documentation-only changes
+        id: changes
+        working-directory: .
+        run: python3 tests/ci_changes.py
+      - name: Skip expensive validation for documentation
+        if: steps.changes.outputs.run == 'false'
+        run: echo 'Documentation-only changes; full validation is not needed.'
+      - uses: actions/setup-node@v5
+        if: steps.changes.outputs.run == 'true'
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        if: steps.changes.outputs.run == 'true'
+        run: npm ci
+      - name: Install Chromium for browser tests
+        if: steps.changes.outputs.run == 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Run browser tests
+        if: steps.changes.outputs.run == 'true'
+        id: playwright
+        timeout-minutes: 8
+        run: npm run test:e2e -- --workers=2
+      - name: Upload browser failure traces
+        if: ${{ failure() && steps.playwright.outcome == 'failure' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: playwright-failure-traces
+          path: frontend/test-results/**/trace.zip
+          if-no-files-found: ignore
+          retention-days: 7

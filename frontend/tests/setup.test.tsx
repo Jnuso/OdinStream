@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Setup from "../src/components/Setup";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -10,6 +10,57 @@ function next() {
 }
 
 describe("account setup", () => {
+  it("keeps the signup shortlist small and saves a service found by searching", async () => {
+    const popular = ["Netflix", "Amazon Prime Video", "Disney+", "Hulu", "Max", "Apple TV+",
+      "Paramount Plus Essential", "Peacock Premium", "Starz", "Crunchyroll", "AMC+", "Discovery +",
+      "MGM Plus", "BritBox", "Shudder"];
+    const request = vi.fn(async (path: string, _options: RequestInit) => {
+      const url = new URL(path, "http://localhost");
+      if (url.pathname.endsWith("/streaming-services/popular")) return Response.json({ items: popular });
+      if (url.searchParams.get("q") === "criterion") return Response.json({ items: ["Criterion Channel"] });
+      return Response.json({ setup_complete: true });
+    });
+    vi.stubGlobal("fetch", request);
+    const complete = vi.fn();
+    render(<Setup token="token" onComplete={complete} onSignOut={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Username (required)"), { target: { value: "Viewer" } });
+    fireEvent.click(screen.getByRole("radio", { name: /^Private/ }));
+    next();
+    await screen.findByRole("checkbox", { name: "STARZ" });
+    expect(within(screen.getByRole("group", { name: "Popular services" })).getAllByRole("checkbox")).toHaveLength(15);
+    expect(screen.queryByRole("checkbox", { name: "Criterion Channel" })).toBeNull();
+
+    const input = screen.getByRole("searchbox", { name: "Search streaming services" });
+    fireEvent.change(input, { target: { value: "criterion" } });
+    expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Criterion Channel" }));
+    fireEvent.change(input, { target: { value: "criterion " } });
+    expect((screen.getByRole("checkbox", { name: "Criterion Channel" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(input, { target: { value: "" } });
+    expect((within(screen.getByRole("group", { name: "Other selected services" }))
+      .getByRole("checkbox", { name: "Criterion Channel" }) as HTMLInputElement).checked).toBe(true);
+    expect(request.mock.calls.some(([url]) => url.includes("view=directory"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup now" }));
+    await waitFor(() => expect(complete).toHaveBeenCalledOnce());
+    const save = request.mock.calls.find(([, init]) => init.method === "PUT");
+    expect(JSON.parse(String(save?.[1].body)).streaming_services).toEqual(["Criterion Channel"]);
+  });
+
+  it.each([200, 503])("ignores a setup response after leaving onboarding (HTTP %s)", async status => {
+    let finish!: (response: Response) => void;
+    const request = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+    vi.stubGlobal("fetch", request);
+    const complete = vi.fn();
+    const view = render(<Setup token="old-token" onComplete={complete} onSignOut={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Username (required)"), { target: { value: "FirstViewer" } });
+    fireEvent.click(screen.getByRole("radio", { name: /^Private/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup now" }));
+    view.unmount();
+    await act(async () => finish(Response.json({ setup_complete: true }, { status })));
+    expect(complete).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledOnce();
+  });
+
   it("can finish after choosing a valid username and privacy", async () => {
     const fetchMock = vi.fn(async (_path: string, _options: RequestInit) => Response.json({ setup_complete: true }));
     vi.stubGlobal("fetch", fetchMock);

@@ -22,6 +22,14 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [muteNotice, setMuteNotice] = useState("");
+  const mounted = useRef(true);
+  const pending = useRef(false);
+  const statusRead = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     function dismiss(event: PointerEvent) {
@@ -33,6 +41,7 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
 
   useEffect(() => {
     const controller = new AbortController();
+    statusRead.current = controller;
     void api<{ items: SafetyEntry[] }>("/api/me/profile-safety", token, { signal: controller.signal }).then(data => {
       if (controller.signal.aborted) return;
       setMuted(data.items?.some(item => item.target_id === profileId && item.kind === "mute") ?? false);
@@ -47,24 +56,29 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
   }, [token, profileId, muteAttempt]);
 
   async function save(kind: SafetyAction) {
-    if (busy || (kind === "mute" && muted === null)) return;
+    if (pending.current || (kind === "mute" && muted === null)) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     setMuteNotice("");
     try {
       await changeSafety(token, profileId, kind, kind === "mute" && muted ? "DELETE" : "PUT");
+      statusRead.current?.abort();
+      onChanged();
+      if (!mounted.current) return;
       if (kind === "block") {
         setBlockedDialog(false);
         onBlocked();
       } else {
         setMuted(!muted);
+        setMuteLoadFailed(false);
         setMuteNotice(`${muted ? "Unmuted" : "Muted"} ${name}.`);
       }
-      onChanged();
     } catch {
-      setError("Couldn’t save this change. Please try again.");
+      if (mounted.current) setError("Couldn’t save this change. Please try again.");
     } finally {
-      setBusy(false);
+      pending.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 
@@ -100,6 +114,9 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
 
 export default function ProfileSafetySettings({ token, onChanged }: { token: string; onChanged: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const mounted = useRef(true);
+  const pending = useRef(false);
+  const listRead = useRef<AbortController | null>(null);
   const [items, setItems] = useState<SafetyEntry[] | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -108,31 +125,42 @@ export default function ProfileSafetySettings({ token, onChanged }: { token: str
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    let active = true;
-    void api<{ items: SafetyEntry[] }>("/api/me/profile-safety", token).then(data => {
-      if (active) {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listRead.current = controller;
+    void api<{ items: SafetyEntry[] }>("/api/me/profile-safety", token, { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) {
         setItems(data.items ?? []);
         setLoadFailed(false);
       }
-    }).catch(() => { if (active) setLoadFailed(true); });
-    return () => { active = false; };
+    }).catch(() => { if (!controller.signal.aborted) setLoadFailed(true); });
+    return () => controller.abort();
   }, [token, attempt]);
 
   async function remove(item: SafetyEntry, trigger: HTMLButtonElement) {
-    if (busy) return;
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     setNotice("");
     try {
       await changeSafety(token, item.target_id, item.kind, "DELETE");
+      listRead.current?.abort();
+      onChanged();
+      if (!mounted.current) return;
       if (document.activeElement === trigger || document.activeElement === document.body) heading.current?.focus();
       setItems(previous => previous?.filter(entry => entry.target_id !== item.target_id || entry.kind !== item.kind) ?? []);
+      setLoadFailed(false);
       setNotice(`${item.kind === "block" ? "Unblocked" : "Unmuted"} ${item.display_name}.`);
-      onChanged();
     } catch {
-      setError("Couldn’t save this change. Please try again.");
+      if (mounted.current) setError("Couldn’t save this change. Please try again.");
     } finally {
-      setBusy(false);
+      pending.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 

@@ -1,5 +1,5 @@
 import RouteLink from "./RouteLink";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { api, ApiError } from "../data/api";
 import { formatYear } from "../data/social";
 import { dismissShare, fetchShares, markShareSeen, type InboxCursor, type TitleShare } from "../data/titleShares";
@@ -41,6 +41,7 @@ export function InboxTeaser({ items, token, onSharesChanged }: Pick<ShareActions
 }
 
 export default function ShareInbox(actions: ShareActions) {
+  const inbox = useRef<HTMLElement>(null);
   const { token, onSharesChanged } = actions;
   const [items, setItems] = useState<TitleShare[] | null>(null);
   const [next, setNext] = useState<InboxCursor | null>(null);
@@ -52,7 +53,17 @@ export default function ShareInbox(actions: ShareActions) {
     try {
       const page = await fetchShares(token, false, cursor, signal);
       if (signal.aborted) return;
-      setItems(previous => cursor && previous ? [...previous, ...page.items] : page.items);
+      if (cursor && page.next_cursor?.before === cursor.before && page.next_cursor.before_id === cursor.before_id) {
+        throw new Error("Couldn’t load older shares.");
+      }
+      setItems(previous => {
+        if (!cursor || !previous) return page.items;
+        const shares = new Map(previous.map(item => [item.id, item]));
+        for (const item of page.items) {
+          if (!shares.has(item.id)) shares.set(item.id, item);
+        }
+        return [...shares.values()];
+      });
       setNext(page.next_cursor);
       setError("");
     } catch (err) {
@@ -75,12 +86,12 @@ export default function ShareInbox(actions: ShareActions) {
     onSharesChanged();
   }
 
-  return <section className="share-inbox" aria-label="Shared titles" aria-busy={loading}>
+  return <section ref={inbox} tabIndex={-1} className="share-inbox" aria-label="Shared titles" aria-busy={loading}>
     {error && <p className="form-error" role="alert">{error}</p>}
     {!items && !error && <Skeleton label="Loading your inbox…" variant="rows" />}
     {items && (items.length > 0 ? <ul className="title-share-list">
-      {items.map(item => <ShareCard key={item.id} item={item} {...actions} onItemChanged={dismissed => updateItem(item.id, dismissed)} />)}
-    </ul> : <p className="empty">{next ? "More shares are available." : "Your Inbox is empty."}</p>)}
+      {items.map(item => <ShareCard key={item.id} item={item} {...actions} dismissFocus={inbox} onItemChanged={dismissed => updateItem(item.id, dismissed)} />)}
+    </ul> : <p className="empty" role="status">{next ? "More shares are available." : "Your Inbox is empty."}</p>)}
     {(next || error) && <button className="secondary" disabled={loading} onClick={() => {
       if (!controller.current) return;
       setLoading(true);
@@ -90,14 +101,21 @@ export default function ShareInbox(actions: ShareActions) {
   </section>;
 }
 
-function ShareCard({ item, token, onSharesChanged, onSaved, onItemChanged }: ShareActions & {
-  item: TitleShare; onItemChanged?: (dismissed: boolean) => void;
+function ShareCard({ item, token, onSharesChanged, onSaved, onItemChanged, dismissFocus }: ShareActions & {
+  item: TitleShare; onItemChanged?: (dismissed: boolean) => void; dismissFocus?: RefObject<HTMLElement | null>;
 }) {
+  const mounted = useRef(true);
+  const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [seen, setSeen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [saved, setSaved] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   function changed(removed: boolean) {
     if (onItemChanged) onItemChanged(removed);
@@ -105,24 +123,31 @@ function ShareCard({ item, token, onSharesChanged, onSaved, onItemChanged }: Sha
   }
 
   async function open() {
+    if (pending.current) return;
     if (seen || item.seen_at) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
       await markShareSeen(token, item.id);
+      if (!mounted.current) { onSharesChanged(); return; }
       setSeen(true);
       changed(false);
     } catch (err) {
+      if (!mounted.current) return;
       if (err instanceof ApiError && err.status === 404) {
         setDismissed(true);
         changed(true);
       } else setError(err instanceof Error ? err.message : "Couldn’t mark this share as seen.");
     } finally {
-      setBusy(false);
+      pending.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 
   async function save() {
+    if (pending.current || saved) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
@@ -130,26 +155,34 @@ function ShareCard({ item, token, onSharesChanged, onSaved, onItemChanged }: Sha
         media_type: item.media_type, tmdb_id: item.tmdb_id, status: "watchlist",
       }) });
       onSaved();
+      if (!mounted.current) return;
       setSaved("Added to your watchlist.");
     } catch (err) {
+      if (!mounted.current) return;
       if (err instanceof ApiError && err.code === "duplicate_title") setSaved("Already in your library.");
       else setError(err instanceof Error ? err.message : "Couldn’t save this title.");
     } finally {
-      setBusy(false);
+      pending.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 
-  async function dismiss() {
+  async function dismiss(trigger: HTMLButtonElement) {
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
       await dismissShare(token, item.id);
+      if (!mounted.current) { onSharesChanged(); return; }
+      if (document.activeElement === trigger) dismissFocus?.current?.focus();
       setDismissed(true);
       changed(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn’t dismiss this share.");
+      if (mounted.current) setError(err instanceof Error ? err.message : "Couldn’t dismiss this share.");
     } finally {
-      setBusy(false);
+      pending.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 
@@ -162,14 +195,14 @@ function ShareCard({ item, token, onSharesChanged, onSaved, onItemChanged }: Sha
       <p className="muted">From {item.sender_name}{!seen && !item.seen_at && <span className="share-unseen"> · New</span>}</p>
       {item.note && <p className="title-share-note">{item.note}</p>}
       <div className="share-buttons">
-        <RouteLink className="secondary" aria-label={`Open ${item.title_name}`}
-          to={{ name: "title", mediaType: item.media_type, id: item.tmdb_id }}
-          onClick={event => {
-            if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && !busy) void open();
+        <RouteLink className="secondary" aria-label={`Open ${item.title_name}`} aria-disabled={busy}
+          to={{ name: "title", mediaType: item.media_type, id: item.tmdb_id }} onClick={event => {
+            if (pending.current) { event.preventDefault(); return; }
+            if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) void open();
           }}>Open</RouteLink>
-        <button className="secondary" aria-label={`Add ${item.title_name} to watchlist`} disabled={busy || Boolean(saved)}
+        <button className="secondary" aria-label={`Add ${item.title_name} to watchlist`} aria-disabled={busy || Boolean(saved)}
           onClick={() => void save()}>Add to watchlist</button>
-        <button className="text-button" aria-label={`Dismiss ${item.title_name}`} disabled={busy} onClick={() => void dismiss()}>Dismiss</button>
+        <button className="text-button" aria-label={`Dismiss ${item.title_name}`} aria-disabled={busy} onClick={event => void dismiss(event.currentTarget)}>Dismiss</button>
       </div>
       {saved && <p role="status">{saved}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}

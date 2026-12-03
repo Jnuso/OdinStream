@@ -1,5 +1,5 @@
-import { useLibraryEntry, useTitleDetails, useTitleReviews, useWatchRegion } from "./useTitlePageData";
-import { useEffect, useRef, useState } from "react";
+import { useLibraryEntry, useReviews, useTitleDetails, useWatchRegion } from "./useTitlePageData";
+import { useEffect, useId, useRef, useState } from "react";
 import RouteLink from "../components/RouteLink";
 import Poster from "../components/Poster";
 import ReviewCard from "../components/ReviewCard";
@@ -9,12 +9,46 @@ import Skeleton from "../components/Skeleton";
 import { ActorPortrait, type CastCrewMember } from "./CastCrewPage";
 import { cachedCatalog } from "../data/catalogCache";
 import { viewingStatuses, viewingStatusLabels } from "../data/libraryCache";
-import { formatYear, type MediaType, type Review, type TitleSummary } from "../data/social";
+import { episodeLabel, formatYear, reviewPath, type MediaType, type Review, type ReviewEpisode, type TitleSummary } from "../data/social";
 import { countryName, regionOptions } from "../data/region";
 
 const CAST_PAGE_SIZE = 7;
 
-type Episode = { episode_number: number; name: string; overview: string; air_date: string | null; directors?: CastCrewMember[] };
+type Episode = { episode_number: number; name: string | null; overview: string; air_date: string | null; directors?: CastCrewMember[] };
+type WriteReview = (title: TitleSummary, episode?: ReviewEpisode) => void;
+type EditReview = (post: Review) => void;
+
+function CompactReviews({ items, token, viewerId }: { items: Review[]; token: string | null; viewerId?: string }) {
+  return <div className="post-list">{items.map(post =>
+    <ReviewCard key={post.id} post={post} isOwn={post.author.id === viewerId} token={token} compact
+      onEdit={() => {}} onDelete={() => {}} />)}</div>;
+}
+
+function EpisodeReviews({ title, episode, token, viewerId, reloadKey, onReview, onEdit }: {
+  title: TitleSummary; episode: ReviewEpisode; token: string | null; viewerId?: string; reloadKey: number;
+  onReview?: WriteReview; onEdit?: EditReview;
+}) {
+  const { reviews, reviewError, retryReviews } = useReviews(reviewPath(title, episode), token, reloadKey);
+  const ownReview = reviews?.items.find(post => post.author.id === viewerId);
+  const label = episodeLabel(episode);
+  return <section className="title-reviews episode-reviews" aria-label={`Reviews for ${label}`}>
+    {!token ? <p><RouteLink to={{ name: "account" }}>Sign in</RouteLink> to read and share episode reviews.</p>
+      : reviewError ? <div role="alert">
+        <p className="form-error">{reviewError}</p>
+        <button className="text-button" onClick={retryReviews}>Retry episode reviews</button>
+      </div>
+      : !reviews ? <Skeleton label="Loading episode reviews…" variant="posts" count={1} />
+      : <>
+        {ownReview && onEdit
+          ? <button className="secondary" onClick={() => onEdit(ownReview)}>Edit episode review</button>
+          : !ownReview && onReview && <button className="secondary" onClick={() => onReview(title, episode)}>Write episode review</button>}
+        {reviews.items.length
+          ? <CompactReviews items={reviews.items} token={token} viewerId={viewerId} />
+          : <p className="muted">No reviews for this episode yet.</p>}
+      </>}
+  </section>;
+}
+
 function PeopleCredits({ people, role, Heading = "h3" }: {
   people?: CastCrewMember[]; role: "director" | "creator"; Heading?: "h3" | "h4";
 }) {
@@ -39,8 +73,8 @@ function PeopleCredits({ people, role, Heading = "h3" }: {
 
 export default function TitlePage({ selection, token, viewerId, reloadKey = 0, onClose, onReview, onEdit, progressAnchor, sharedProfile, onSaved, onProgressChange }: {
   selection: { media_type: MediaType; id: number }; token: string | null; viewerId?: string; reloadKey?: number;
-  onClose: () => void; onReview?: (title: TitleSummary) => void;
-  onEdit?: (post: Review) => void;
+  onClose: () => void; onReview?: WriteReview;
+  onEdit?: EditReview;
   progressAnchor?: boolean;
   sharedProfile?: string;
   onSaved?: () => void;
@@ -49,16 +83,27 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
   const [episodes, setEpisodes] = useState<Episode[] | null>(null);
   const [episodeError, setEpisodeError] = useState("");
   const [selectedSeason, setSelectedSeason] = useState<number>();
+  const [reviewEpisode, setReviewEpisode] = useState<number>();
+  const episodeReviewId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const statusControl = useRef<HTMLSelectElement>(null);
+  const saveTrigger = useRef<HTMLButtonElement | null>(null);
   const progress = useRef<HTMLElement>(null);
   const [visibleCastCount, setVisibleCastCount] = useState(CAST_PAGE_SIZE);
   const seasonRequest = useRef(0);
   const { detail, detailError, notFound, retryDetails } = useTitleDetails(selection);
-  const { reviews, reviewError, retryReviews } = useTitleReviews(detail, token, reloadKey);
+  const { reviews, reviewError, retryReviews } = useReviews(detail ? reviewPath(detail) : null, token, reloadKey);
   const { region, availability, availableRegions, availabilityError, chooseRegion, retryAvailability } = useWatchRegion(detail);
   const { currentLibraryCheck, savedEntry, saving, saveMessage, saveStatus, retryLibrary } =
     useLibraryEntry(detail, token, onSaved);
   const cast = detail?.cast ?? [];
+
+  useEffect(() => {
+    const trigger = saveTrigger.current;
+    if (!trigger || !savedEntry?.id || saving) return;
+    saveTrigger.current = null;
+    if (document.activeElement === trigger || document.activeElement === document.body) statusControl.current?.focus();
+  }, [savedEntry?.id, saving]);
 
   useEffect(() => () => { seasonRequest.current += 1; }, [selection.media_type, selection.id]);
   useEffect(() => {
@@ -80,6 +125,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
     if (!detail) return;
     const request = ++seasonRequest.current;
     setSelectedSeason(season);
+    setReviewEpisode(undefined);
     setEpisodes(null);
     setEpisodeError("");
     try {
@@ -90,9 +136,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
     }
   }
 
-  const reviewList = (items: Review[]) => <div className="post-list">{items.map(post =>
-    <ReviewCard key={post.id} post={post} isOwn={post.author.id === viewerId} token={token} compact
-      onEdit={() => {}} onDelete={() => {}} />)}</div>;
+  const reviewList = (items: Review[]) => <CompactReviews items={items} token={token} viewerId={viewerId} />;
 
   return <><section className="title-page" aria-label={detail ? `${detail.name} details` : "Title details"}>
     <div className="title-back"><button className="secondary" onClick={onClose}>Back</button></div>
@@ -115,12 +159,16 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
               {token ? (
                 <>
                 {currentLibraryCheck?.error ? <button className="secondary" onClick={retryLibrary}>Retry library check</button>
-                  : savedEntry?.id ? <select className="library-status" aria-label="Viewing status" value={savedEntry.status}
-                      disabled={saving} onChange={event => void saveStatus(event.target.value)}>
+                  : savedEntry?.id ? <select ref={statusControl} className="library-status" aria-label="Viewing status" value={savedEntry.status}
+                      aria-disabled={saving} onChange={event => void saveStatus(event.target.value)}>
                       {viewingStatuses[detail.media_type].map(status => <option key={status} value={status}>{viewingStatusLabels[status]}</option>)}
                     </select>
-                    : <button className={savedEntry ? "secondary" : "primary"} disabled={saving || !currentLibraryCheck || !!savedEntry}
-                        onClick={() => void saveStatus("watchlist")}>
+                    : <button className={savedEntry ? "secondary" : "primary"} disabled={!currentLibraryCheck || !!savedEntry} aria-disabled={saving}
+                        onClick={event => {
+                          if (saving) return;
+                          saveTrigger.current = document.activeElement === event.currentTarget ? event.currentTarget : null;
+                          void saveStatus("watchlist");
+                        }}>
                         {saving ? "Adding…" : !currentLibraryCheck ? "Checking library…" : savedEntry?.status === "watchlist"
                           ? "✓ In your watchlist" : savedEntry ? viewingStatusLabels[savedEntry.status] : "Add to watchlist"}
                       </button>}
@@ -215,7 +263,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                       setSelectedSeason(undefined);
                     } else void openSeason(season.season_number);
                   }}>
-                  {season.name} ({season.episode_count})
+                  {season.name}{season.episode_count > 0 && ` (${season.episode_count})`}
                 </button>
               ))}
               {episodeError && selectedSeason !== undefined && <div>
@@ -223,17 +271,28 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                 <button type="button" className="secondary" onClick={() => void openSeason(selectedSeason)}>Retry season episodes</button>
               </div>}
               {selectedSeason !== undefined && !episodes && !episodeError && <Skeleton label="Loading season episodes…" variant="episodes" />}
-              {episodes &&
+              {selectedSeason !== undefined && episodes &&
                 (episodes.length ? (
                   <ol>
-                    {episodes.map((episode) => (
-                      <li key={episode.episode_number}>
-                        <strong>{episode.name || `Episode ${episode.episode_number}`}</strong>
+                    {episodes.map((episode) => {
+                      const number = episode.episode_number;
+                      const scope = { season_number: selectedSeason, episode_number: number, name: episode.name };
+                      const expanded = reviewEpisode === number;
+                      const panelId = `${episodeReviewId}-${number}`;
+                      return <li key={number}>
+                        <strong>{episode.name || `Episode ${number}`}</strong>
                         {episode.air_date && ` · ${episode.air_date}`}
                         {episode.overview && <p>{episode.overview}</p>}
                         <PeopleCredits people={episode.directors} role="director" Heading="h4" />
-                      </li>
-                    ))}
+                        <button type="button" className="text-button" aria-expanded={expanded} aria-controls={panelId}
+                          aria-label={`Episode reviews for ${episodeLabel(scope)}`}
+                          onClick={() => setReviewEpisode(expanded ? undefined : number)}>Episode reviews</button>
+                        <div id={panelId} hidden={!expanded}>
+                          {expanded && <EpisodeReviews title={detail} episode={scope} token={token} viewerId={viewerId}
+                            reloadKey={reloadKey} onReview={onReview} onEdit={onEdit} />}
+                        </div>
+                      </li>;
+                    })}
                   </ol>
                 ) : (
                   <p>No episode information available.</p>

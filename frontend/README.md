@@ -46,13 +46,19 @@ Open the deployed HTTPS site in your phone’s browser. In Chrome, use **Install
 
 ## Profiles and reviews
 
-The frontend uses FastAPI and Supabase Auth for accounts, profiles, following, feeds, and reviews. The post composer supports ratings from 0.5 to 5 stars in half-star increments, with an optional written review. Viewers can edit or delete their own posts. Profile Tastes saves genre and streaming-service preferences for recommendations, and watch availability covers the United States.
+The frontend uses FastAPI and Supabase Auth for accounts, profiles, following, feeds, and reviews. The post composer supports ratings from 0.5 to 5 stars in half-star increments, with an optional written review and spoiler warning. Viewers can edit or delete their own posts. Profile Overview shows favorites, viewing totals, and recent reviews. Settings groups Profile, Recommendations, People, Data, and Account into accordions. Recommendations saves genre and streaming-service preferences; the title-details country picker stores its choice per browser. Discover service filtering and recommendations remain U.S.-only.
+
+Profiles show the first 30 reviews and offer **Load more reviews** when another page exists. Failed page requests keep the displayed reviews and offer a retry. Changing profiles or sessions ignores late page responses. The owner's in-memory cache retains the first page and its pagination metadata; returning to Overview starts from that page. Offset pagination may shift during concurrent changes; refreshing reloads the newest page.
+
+Feeds also keep loaded posts visible when an older-page request fails. **Retry loading posts** retries that offset. Appended feed and profile pages remove overlapping post IDs. Their final-page buttons remain focusable with `aria-disabled` so keyboard users retain focus and hear the completion status.
+
+Review save/delete dialogs stay open while submitting and reject duplicate submissions. Their submit buttons retain focus during the request; failures keep the draft or confirmation available for retry. Leaving a screen or switching accounts discards obsolete UI completions. Follow-request busy state belongs to the current account, and a late follow failure from a previously opened profile cannot replace the current profile with an error.
 
 Navigation is encoded in the URL hash. Refresh and browser Back/Forward retain the selected feed or profile and Following/Public tab.
 
 ## Import a library
 
-Open **Profile → Settings → Import library**. Choose Letterboxd and upload its export ZIP or the `watched.csv` and `watchlist.csv` files, or choose Trakt and upload a History CSV, Watchlist CSV, or both. Movie plays become Watched, and movie watchlist rows become Watchlist. Trakt TV rows need the show's `tmdb_id`, and an episode row also needs `season_number` and `episode_number`. The importer verifies TV rows against TMDB, preserves existing entries, and reports unavailable rows. [Trakt History CSV export](https://forums.trakt.tv/t/only-as-json/52597/2)
+Open **Profile → Settings → Data → Import library**. Choose Letterboxd and upload its export ZIP or the `watched.csv` and `watchlist.csv` files, or choose Trakt and upload a History CSV, Watchlist CSV, or both. Movie plays become Watched, and movie watchlist rows become Watchlist. Trakt TV rows need the show's `tmdb_id`, and an episode row also needs `season_number` and `episode_number`. The importer verifies TV rows against TMDB, preserves existing entries, and reports unavailable rows. [Trakt History CSV export](https://forums.trakt.tv/t/only-as-json/52597/2)
 
 ## Frontend routes
 

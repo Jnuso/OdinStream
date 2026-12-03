@@ -1,4 +1,5 @@
 import Tabs from "./Tabs";
+import moreIcon from "../assets/more.svg";
 import RouteLink from "./RouteLink";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../data/api";
@@ -50,7 +51,7 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
   onReview?: (title: TitleSummary) => Promise<void>;
 }) {
   const libraryCache = useMemo(() => cache ?? createLibraryCache(token), [cache, token]);
-  const [localFilter, setFilter] = useState<LibraryFilter>("watchlist");
+  const [localFilter, setFilter] = useState<LibraryFilter>("watching");
   const filter = routeFilter ?? localFilter;
   const [localMedia, setMedia] = useState<LibraryMedia>();
   const [localHidden, setHidden] = useState(false);
@@ -76,6 +77,10 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
   const [expanded, setExpanded] = useState<string | null>(null);
   const [removed, setRemoved] = useState<LibraryEntry | null>(null);
   const libraryHeading = useRef<HTMLHeadingElement>(null);
+  const headerMenu = useRef<HTMLDetailsElement>(null);
+  const mounted = useRef(true);
+  const writePending = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -125,19 +130,26 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
   }
 
   async function update(entry: Entry, status: string) {
-    if (!token || busy || loading) return;
+    if (!token || writePending.current || loading) return;
+    writePending.current = true;
+    const trigger = document.activeElement;
     setBusy(entry.id); setError("");
     try {
       await api(`/api/me/saved-titles/${entry.id}`, token, { method: "PATCH", body: JSON.stringify({ status }) });
+      libraryCache.invalidate();
+      onActivityChange?.();
+      if (!mounted.current) return;
+      const movesGroup = (entry.status === "paused") !== (status === "paused");
+      if ((!belongsToView(status) || movesGroup) && (document.activeElement === trigger || document.activeElement === document.body)) {
+        libraryHeading.current?.focus();
+      }
       setItems(previous => previous.flatMap(item => item.id !== entry.id ? [item]
         : belongsToView(status) ? [{ ...item, status }] : []));
-      onActivityChange?.();
-      libraryCache.invalidate();
       setRevision(value => value + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update title.");
+      if (mounted.current) setError(err instanceof Error ? err.message : "Could not update title.");
     }
-    finally { setBusy(null); }
+    finally { writePending.current = false; if (mounted.current) setBusy(null); }
   }
   function belongsToView(status: string) {
     if (filter === "watchlist") return status === "watchlist";
@@ -146,71 +158,89 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
   }
 
   async function remove(entry: LibraryEntry) {
-    if (!token || busy || loading) return;
+    if (!token || writePending.current || loading) return;
+    writePending.current = true;
+    const trigger = document.activeElement;
     setBusy(entry.id); setError("");
     try {
       await api(`/api/me/saved-titles/${entry.id}`, token, { method: "DELETE" });
       onActivityChange?.();
       libraryCache.invalidate();
+      if (!mounted.current) return;
       setRevision(value => value + 1);
       setItems(previous => previous.filter(item => item.id !== entry.id));
       setRemoved(entry);
-      libraryHeading.current?.focus({ preventScroll: true });
-    } catch (err) { setError(err instanceof Error ? err.message : "Could not remove title."); }
-    finally { setBusy(null); }
+      if (document.activeElement === trigger || document.activeElement === document.body) libraryHeading.current?.focus({ preventScroll: true });
+    } catch (err) { if (mounted.current) setError(err instanceof Error ? err.message : "Could not remove title."); }
+    finally { writePending.current = false; if (mounted.current) setBusy(null); }
   }
 
   async function review(entry: LibraryEntry) {
-    if (!onReview || !entry.title || busy) return;
+    if (!onReview || !entry.title || writePending.current) return;
+    writePending.current = true;
     setBusy(entry.id); setError("");
     try {
       await onReview({ ...entry.title, id: entry.tmdb_id, media_type: entry.media_type });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not open the review.");
-    } finally { setBusy(null); }
+      if (mounted.current) setError(err instanceof Error ? err.message : "Could not open the review.");
+    } finally { writePending.current = false; if (mounted.current) setBusy(null); }
   }
 
   async function undo() {
-    if (!token || busy || loading || !removed) return;
+    if (!token || writePending.current || loading || !removed) return;
+    writePending.current = true;
     setBusy(removed.id); setError("");
     try {
       const { media_type, tmdb_id, status } = removed;
       await api("/api/me/saved-titles", token, { method: "POST", body: JSON.stringify({ media_type, tmdb_id, status }) });
-      setRemoved(null);
-      libraryCache.invalidate();
-      setRevision(value => value + 1);
       onActivityChange?.();
+      libraryCache.invalidate();
+      if (!mounted.current) return;
+      setRemoved(null);
+      setRevision(value => value + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not restore title.");
-    } finally { setBusy(null); }
+      if (mounted.current) setError(err instanceof Error ? err.message : "Could not restore title.");
+    } finally { writePending.current = false; if (mounted.current) setBusy(null); }
   }
 
   const visible: LibraryEntry[] = loadedFilter !== firstPage ? [] :
     entries.filter(entry => belongsToView(entry.status))
       .map(entry => ({ ...entry, title: titles[catalogPath(entry)] ?? undefined }));
-  const emptyCopy = hidden ? "No hidden shows" : {
+  const paused = visible.filter(item => item.status === "paused");
+  const emptyCopy = hidden ? "No stopped shows" : {
     watchlist: "Your watchlist is empty", watching: "Nothing in progress yet", watched: "Nothing watched yet",
   }[filter];
   return <section className="library-page">
     <div className="page-heading">
       <div>
         <h1 ref={libraryHeading} tabIndex={-1}>My Library</h1>
+        {token && loadedFilter === firstPage && <span className="library-count">
+          {visible.length}{nextOffset !== null ? "+" : ""} {visible.length === 1 && nextOffset === null ? "title" : "titles"}
+        </span>}
       </div>
-      {token && loadedFilter === firstPage && <span className="library-count">
-        {visible.length}{nextOffset !== null ? "+" : ""} {visible.length === 1 && nextOffset === null ? "title" : "titles"}
-      </span>}
+      {token && <OverflowMenu menuRef={headerMenu} className="library-row-menu" label="Library options"
+        summaryClassName="secondary" summary={<img src={moreIcon} alt="" />}>
+        <div className="library-row-menu-panel">
+          <RouteLink to={{ name: "stats" }}>Viewing stats</RouteLink>
+          {onImport && <button type="button" onClick={() => {
+            if (headerMenu.current) headerMenu.current.open = false;
+            headerMenu.current?.querySelector("summary")?.focus();
+            onImport();
+          }}>Import titles</button>}
+        </div>
+      </OverflowMenu>}
     </div>
     {!token ? <div className="empty"><p>Sign in to save titles and track what you watch.</p>
       {onSignIn && <button className="primary" onClick={onSignIn}>Sign in</button>}</div> : <>
       <Tabs className="library-tabs" label="Library views" active={filter} disabled={busy !== null}
         options={libraryFilters.map(([id, label]) => ({ id, label }))}
-        onChange={value => changeFilter(value, value === "watching" ? undefined : media)} />
+        onChange={value => changeFilter(value, value === filter && !hidden ? media : undefined)} />
       {filter !== "watching" && <div className="library-filters">
-        <Tabs className="library-media-filters" label="Title type" active={media ?? "all"} disabled={busy !== null}
-          options={[{ id: "all", label: "All" }, { id: "movie", label: "Movies" }, { id: "tv", label: "TV" }] as const}
+        <Tabs className="library-media-filters" label="Title type" active={hidden ? undefined : media ?? "all"} disabled={busy !== null}
+          options={[{ id: "all", label: "All" }, { id: "movie", label: "Movies" }, { id: "tv", label: "Shows" }] as const}
           onChange={value => changeFilter(filter, value === "all" ? undefined : value, false)} />
         {filter === "watched" && <button type="button" className="secondary" aria-pressed={hidden}
-          disabled={busy !== null} onClick={() => changeFilter(filter, hidden ? undefined : "tv", !hidden)}>Hidden shows</button>}
+          disabled={busy !== null} onClick={() => changeFilter(filter, hidden ? undefined : "tv", !hidden)}>Stopped</button>}
       </div>}
       {removed && <div className="library-undo">
         <span role="status">Removed {removed.title?.name ?? "title"}.</span>
@@ -226,13 +256,12 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
         {filter === "watchlist" && !media && <>
           <p>Save a movie or show from Home or Search.</p>
           {onBrowse && <button className="primary" onClick={onBrowse}>Browse Home</button>}
-          {onImport && <button className="secondary library-import-link" onClick={onImport}>Import from Letterboxd or Trakt</button>}
         </>}
       </div>}
       <div className="library-list">{visible.filter(item => item.status !== "paused").map(renderEntry)}</div>
-      {visible.some(item => item.status === "paused") && <details className="library-paused">
-        <summary>Paused shows</summary>
-        <div className="library-list">{visible.filter(item => item.status === "paused").map(renderEntry)}</div>
+      {paused.length > 0 && <details className="library-paused">
+        <summary>Paused, {paused.length}{nextOffset !== null ? "+" : ""} {paused.length === 1 && nextOffset === null ? "show" : "shows"}</summary>
+        <div className="library-list">{paused.map(renderEntry)}</div>
       </details>}
       {loadedFilter === firstPage && nextOffset !== null && <button className="secondary library-load-more" disabled={loading || busy !== null}
         onClick={() => void loadMore()}>{loading ? "Loading more…" : "Load more"}</button>}
@@ -240,7 +269,8 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
   </section>;
 
   function renderEntry(item: LibraryEntry) {
-    const mediaLabel = item.media_type === "tv" ? "TV show" : "Movie";
+    const mediaLabel = item.media_type === "tv" ? "Show" : "Movie";
+    const year = item.title?.release_date?.match(/^\d{4}/)?.[0];
     const name = item.title?.name || `${mediaLabel} · TMDB ${item.tmdb_id}`;
     const airLabel = item.media_type === "tv" ? episodeAirLabel(item.title?.next_episode_air_date) : undefined;
     const isExpanded = expanded === item.id;
@@ -253,9 +283,9 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
         </button> : <Poster name={name} posterPath={item.title?.poster_path ?? null} size="w185" />}
         <div>
           <RouteLink className="library-title-link" to={{ name: "title", mediaType: item.media_type, id: item.tmdb_id }}>{name}</RouteLink>
-          <small>{mediaLabel}</small>
-          {airLabel && <small><time dateTime={item.title?.next_episode_air_date ?? undefined}>{airLabel}</time></small>}
           {nextEpisode}
+          {item.status !== "watching" && <small>{mediaLabel}{year && ", " + year}</small>}
+          {airLabel && item.status === "watching" && <small><time dateTime={item.title?.next_episode_air_date ?? undefined}>{airLabel}</time></small>}
           {!item.title && (titles[catalogPath(item)] === null ? <>
             <small>Title details are unavailable. Your saved entry is intact.</small>
             <button type="button" className="text-button" onClick={() => retryTitle(item)}>Retry title details</button>
@@ -263,13 +293,13 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
         </div>
       </div>
       <div className="library-actions">
-        {item.status === "watchlist" && <button className="primary" disabled={!!busy || loading}
+        {item.status === "watchlist" && <button className="primary" aria-disabled={!!busy || loading}
           onClick={() => void update(item, item.media_type === "tv" ? "watching" : "watched")}>
           {item.media_type === "tv" ? "Start watching" : "Mark watched"}
         </button>}
         {item.status === "watching" && quickAction}
         {(item.status === "watched" || item.status === "completed") && onReview && item.title &&
-          <button className="secondary" disabled={!!busy} onClick={() => void review(item)}>Rate it</button>}
+          <button className="secondary" disabled={!!busy} onClick={() => void review(item)}>Write review</button>}
         <LibraryRowMenu name={name} entry={item} disabled={!!busy || loading} expanded={isExpanded}
           onProgress={() => setExpanded(isExpanded ? null : item.id)}
           onStatus={status => void update(item, status)} onRemove={() => void remove(item)} />
@@ -298,7 +328,7 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
       }}>
       {token && item.media_type === "tv" && (showNext || isExpanded)
         ? <ShowProgress entry={item} token={token} expanded={isExpanded} renderRow={renderRow}
-            showNext={showNext} quickMark={showNext && !isExpanded} onActivityChange={onActivityChange} version={progressVersion} />
+            libraryRow showNext={showNext} quickMark={showNext && !isExpanded} onActivityChange={onActivityChange} version={progressVersion} />
         : renderRow()}
     </article>;
   }
@@ -309,9 +339,12 @@ function LibraryRowMenu({ name, entry, disabled, expanded, onProgress, onStatus,
   onProgress: () => void; onStatus: (status: string) => void; onRemove: () => void;
 }) {
   const menu = useRef<HTMLDetailsElement>(null);
+  const statuses = entry.media_type === "tv"
+    ? ["paused", "dropped", "watchlist", "watching", "completed"]
+    : viewingStatuses.movie;
   const labels: Record<string, string> = {
     watchlist: "Move to watchlist", watching: entry.status === "paused" || entry.status === "dropped" ? "Resume watching" : "Move to watching",
-    completed: "Mark watched", watched: "Mark watched", dropped: "Hide from Up next",
+    completed: "Mark show finished", watched: "Mark watched", paused: "Pause", dropped: "Stop watching",
   };
   function select(action: () => void) {
     if (menu.current) menu.current.open = false;
@@ -319,14 +352,16 @@ function LibraryRowMenu({ name, entry, disabled, expanded, onProgress, onStatus,
     action();
   }
   return <OverflowMenu menuRef={menu} className="library-row-menu" label={`Actions for ${name}`}
-    summaryClassName="secondary" summary={<span aria-hidden="true">⋯</span>}>
+    summaryClassName="secondary" summary={<img src={moreIcon} alt="" />}>
     <div className="library-row-menu-panel">
-      {entry.media_type === "tv" && <button type="button" aria-expanded={expanded}
-        onClick={() => select(onProgress)}>{expanded ? "Hide episode progress" : "Episode progress"}</button>}
-      {viewingStatuses[entry.media_type].filter(status => status !== entry.status && status !== "paused" && !(entry.status === "watchlist" && (status === "watching" || status === "watched"))).map(status =>
+      {statuses.filter(status => status !== entry.status
+        && (status !== "paused" && status !== "dropped" || entry.status === "watching" || entry.status === "paused")
+        && !(entry.status === "watchlist" && (status === "watching" || status === "watched"))).map(status =>
         <button type="button" key={status} disabled={disabled}
           onClick={() => select(() => onStatus(status))}>{labels[status]}</button>)}
-      <button type="button" disabled={disabled} onClick={() => select(onRemove)}>Remove</button>
+      {entry.media_type === "tv" && <button type="button" aria-expanded={expanded}
+        onClick={() => select(onProgress)}>{expanded ? "Hide episode progress" : "Episode progress"}</button>}
+      <button type="button" className="library-menu-remove" disabled={disabled} onClick={() => select(onRemove)}>Remove from library</button>
     </div>
   </OverflowMenu>;
 }

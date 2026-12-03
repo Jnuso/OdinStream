@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, ApiError } from "../data/api";
 import { cachedCatalog } from "../data/catalogCache";
 import { viewingStatusLabels, type SavedEntry } from "../data/libraryCache";
@@ -85,20 +85,20 @@ export function useWatchRegion(detail: Details | null) {
   };
 }
 
-export function useTitleReviews(detail: Details | null, token: string | null, reloadKey: number) {
+export function useReviews(path: string | null, token: string | null, reloadKey: number) {
   const [reviews, setReviews] = useState<ReviewPage | null>(null);
   const [reviewError, setReviewError] = useState("");
   const [reviewAttempt, setReviewAttempt] = useState(0);
 
   useEffect(() => {
-    if (!detail || !token) return;
+    if (!path || !token) return;
     const controller = new AbortController();
     setReviewError("");
-    api<ReviewPage>(`/api/titles/${detail.media_type}/${detail.id}/posts`, token, { signal: controller.signal })
+    api<ReviewPage>(path, token, { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setReviews(data); })
       .catch(err => { if (!controller.signal.aborted) setReviewError(err instanceof Error ? err.message : "Could not load reviews."); });
     return () => controller.abort();
-  }, [detail, token, reloadKey, reviewAttempt]);
+  }, [path, token, reloadKey, reviewAttempt]);
 
   return { reviews, reviewError, retryReviews: () => setReviewAttempt(value => value + 1) };
 }
@@ -108,14 +108,17 @@ export function useLibraryEntry(detail: Details | null, token: string | null, on
   const [libraryRetry, setLibraryRetry] = useState(0);
   const [mutation, setMutation] = useState<{ detail: Details; token: string; pending: boolean; message: string }>();
   const currentMutation = mutation?.detail === detail && mutation?.token === token ? mutation : undefined;
-  const saving = currentMutation?.pending ?? false;
+  const saving = mutation?.detail === detail && mutation.pending;
   const saveMessage = currentMutation?.message ?? "";
   const mutationGeneration = useRef(0);
+  const pending = useRef(false);
+  const currentToken = useRef(token);
+  useLayoutEffect(() => { currentToken.current = token; }, [token]);
   const currentLibraryCheck = detail && libraryCheck?.token === token &&
     libraryCheck.mediaType === detail.media_type && libraryCheck.id === detail.id ? libraryCheck : null;
   const savedEntry = currentLibraryCheck?.entry;
 
-  useEffect(() => () => { mutationGeneration.current += 1; }, [detail, token]);
+  useEffect(() => () => { mutationGeneration.current += 1; }, [detail]);
 
   useEffect(() => {
     if (!detail || !token) return;
@@ -130,7 +133,11 @@ export function useLibraryEntry(detail: Details | null, token: string | null, on
           if (controller.signal.aborted) return;
           const saved = page.items.find(item => item.media_type === identity.mediaType && item.tmdb_id === identity.id);
           if (saved) { setLibraryCheck({ ...identity, entry: saved }); return; }
-          offset = page.next_offset ?? null;
+          const nextOffset = page.next_offset ?? null;
+          if (nextOffset !== null && (!Number.isSafeInteger(nextOffset) || nextOffset <= offset)) {
+            throw new Error("Library pagination did not advance.");
+          }
+          offset = nextOffset;
         }
         if (!controller.signal.aborted) setLibraryCheck({ ...identity, entry: null });
       } catch {
@@ -142,7 +149,8 @@ export function useLibraryEntry(detail: Details | null, token: string | null, on
   }, [detail, token, libraryRetry]);
 
   async function saveStatus(status: string) {
-    if (!token || !detail || !currentLibraryCheck || currentLibraryCheck.error || saving || savedEntry?.status === status) return;
+    if (!token || !detail || !currentLibraryCheck || currentLibraryCheck.error || pending.current || savedEntry?.status === status) return;
+    pending.current = true;
     const request = mutationGeneration.current;
     const mutationIdentity = { detail, token };
     setMutation({ ...mutationIdentity, pending: true, message: "" });
@@ -156,14 +164,22 @@ export function useLibraryEntry(detail: Details | null, token: string | null, on
         });
       onSaved?.();
       if (request !== mutationGeneration.current) return;
-      setMutation({ ...mutationIdentity, pending: false,
+      setMutation({ detail, token: currentToken.current ?? token, pending: false,
         message: savedEntry ? `Status changed to ${viewingStatusLabels[status]}.` : "Added to your watchlist." });
-      setLibraryCheck({ token, mediaType: detail.media_type, id: detail.id,
-        entry: { id: entry?.id ?? savedEntry?.id ?? "", media_type: detail.media_type, tmdb_id: detail.id, status } });
+      if (currentToken.current === token) {
+        setLibraryCheck({ token, mediaType: detail.media_type, id: detail.id,
+          entry: { id: entry?.id ?? savedEntry?.id ?? "", media_type: detail.media_type, tmdb_id: detail.id, status } });
+      } else {
+        setLibraryCheck(null);
+        setLibraryRetry(value => value + 1);
+      }
     } catch (err) {
       if (request === mutationGeneration.current) {
-        setMutation({ ...mutationIdentity, pending: false, message: err instanceof Error ? err.message : "Could not save title." });
+        setMutation({ ...mutationIdentity, token: currentToken.current ?? token, pending: false,
+          message: err instanceof Error ? err.message : "Could not save title." });
       }
+    } finally {
+      pending.current = false;
     }
   }
 

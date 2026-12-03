@@ -7,6 +7,46 @@ import ShowProgress from "../src/components/ShowProgress";
 afterEach(() => { clearCatalogCache(); cleanup(); vi.unstubAllGlobals(); });
 const entry = { id: "show", tmdb_id: 42, title: { seasons: [{ season_number: 1, name: "Season 1", episode_count: 3 }] } };
 
+it.each(["PUT", "DELETE"])("invalidates cached progress without reading a closed page after episode %s completes", async method => {
+  let finish!: (response: Response) => void;
+  const watched = { season_number: 1, episode_number: 1 };
+  const request = vi.fn((path: string, options?: RequestInit) => {
+    if (options?.method) return new Promise<Response>(resolve => { finish = resolve; });
+    return Promise.resolve(Response.json(path.includes("/api/catalog/")
+      ? { episodes: [{ episode_number: 1, name: "Pilot" }] }
+      : { items: method === "DELETE" ? [watched] : [], last_watched: method === "DELETE" ? watched : null }));
+  });
+  vi.stubGlobal("fetch", request);
+  const changed = vi.fn();
+  const view = render(<ShowProgress entry={entry} token="token" expanded showNext={false} onActivityChange={changed} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Season 1", exact: true }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Pilot (E1)", exact: true }));
+  expect(request.mock.calls.find(([, options]) => options?.method)?.[1]?.method).toBe(method);
+  const callsBeforeUnmount = request.mock.calls.length;
+  view.unmount();
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(changed).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledTimes(callsBeforeUnmount);
+});
+
+it("serializes synchronous quick-mark clicks before React updates the button", async () => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn((path: string, options?: RequestInit) => options?.method === "PUT"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json(path.includes("/api/catalog/")
+      ? { episodes: [{ episode_number: 1, name: "Pilot" }] }
+      : { items: [], last_watched: null })));
+  vi.stubGlobal("fetch", request);
+  const changed = vi.fn();
+  render(<ShowProgress entry={entry} token="token" expanded={false} quickMark onActivityChange={changed}
+    renderRow={(next, action) => <>{next}{action}</>} />);
+  const mark = await screen.findByRole("button", { name: "Mark next episode watched" });
+  act(() => { mark.click(); mark.click(); });
+  expect(request.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(changed).toHaveBeenCalledOnce();
+});
+
 it("retries a failed next-episode lookup without reloading saved progress", async () => {
   let catalogReads = 0;
   let progressReads = 0;
@@ -26,6 +66,33 @@ it("retries a failed next-episode lookup without reloading saved progress", asyn
   expect(screen.getByRole("button", { name: "Mark next episode watched" })).toBeTruthy();
   expect(progressReads).toBe(1);
   expect(catalogReads).toBe(2);
+});
+
+it("lets viewers remove saved episode progress when catalog metadata is unavailable", async () => {
+  const record = { season_number: 1, episode_number: 3 };
+  let watched = [record];
+  const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.includes("/api/catalog/")) {
+      return Response.json({ message: "Episode information could not be verified." }, { status: 502 });
+    }
+    if (options?.method === "DELETE") {
+      watched = [];
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ items: watched, last_watched: watched[0] ?? null });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<ShowProgress entry={entry} token="token" expanded />);
+  await screen.findByText(/1 episode marked watched/);
+  fireEvent.click(screen.getByRole("button", { name: "Season 1", exact: true }));
+  await screen.findByRole("alert");
+  const saved = screen.getByRole<HTMLInputElement>("checkbox", { name: /saved progress, details unavailable/ });
+  expect(saved.checked).toBe(true);
+  fireEvent.click(saved);
+  await screen.findByText(/0 episodes marked watched/);
+  expect(fetchMock.mock.calls.some(([path, options]) =>
+    path.endsWith("/seasons/1/episodes/3") && options?.method === "DELETE")).toBe(true);
+  expect(screen.queryByRole("checkbox", { name: /saved progress/ })).toBeNull();
 });
 
 it("targets the new season and hides the quick action for an unaired episode", async () => {

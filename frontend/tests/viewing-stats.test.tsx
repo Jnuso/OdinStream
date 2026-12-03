@@ -2,8 +2,32 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import ViewingStats from "../src/components/ViewingStats";
+import { createPageCache } from "../src/data/pageCache";
+import { fetchViewingStats } from "../src/data/viewingStats";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it("reloads from the first page after viewing history shrinks", async () => {
+  const original = { titles: 17, movies: 17, shows: 0, next_offset: 16, ratings: [],
+    catalog: { minutes: 1000, runtime_titles: 16, genre_titles: 0, genres: [] } };
+  const updated = { ...original, titles: 12, movies: 12, next_offset: null,
+    catalog: { ...original.catalog, minutes: 600, runtime_titles: 12 } };
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json(original))
+    .mockResolvedValueOnce(Response.json({ error: "stats_page_not_found", message: "Reload your stats." }, { status: 404 }))
+    .mockResolvedValueOnce(Response.json(updated));
+  vi.stubGlobal("fetch", request);
+  const cache = createPageCache(() => fetchViewingStats("token"));
+  render(<ViewingStats token="token" cache={cache} onLibrary={() => {}} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Include older titles" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Reload stats" }));
+
+  await screen.findByText("Runtime available for 12 of 12 titles.");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(request.mock.calls.map(([url]) => new URL(String(url), window.location.origin).search))
+    .toEqual(["?offset=0", "?offset=16", "?offset=0"]);
+});
 
 it("retries an older stats page without losing totals or counting the page twice", async () => {
   let olderReads = 0;

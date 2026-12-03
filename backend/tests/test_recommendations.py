@@ -111,6 +111,13 @@ class RecommendationTest(unittest.TestCase):
             self.assertEqual(self.client.get(path, params={"limit": 1}, headers=headers).status_code, 200)
             self.assertEqual(self.client.get(path, headers=other).status_code, 200)
             self.assertEqual(build.call_count, 4)
+            preferences.save.side_effect = APIError(503, "database_unavailable", "Try again later.")
+            failed = self.client.put("/api/me/preferences", headers=headers, json=preferences.save.return_value)
+            self.assertEqual(failed.status_code, 503)
+            self.assertEqual(self.client.get(path, headers=headers).status_code, 200)
+            self.assertEqual(build.call_count, 4)
+
+            preferences.save.side_effect = None
             self.assertEqual(self.client.put("/api/me/preferences", headers=headers, json=preferences.save.return_value).status_code, 200)
             self.assertEqual(self.client.get(path, headers=other).status_code, 200)
             self.assertEqual(self.client.get(path, headers=headers).status_code, 200)

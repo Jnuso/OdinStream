@@ -4,7 +4,7 @@ export default function Tabs<Id extends string>({ label, className, options, act
   label: string;
   className: string;
   options: readonly { id: Id; label: ReactNode }[];
-  active: Id;
+  active: Id | undefined;
   onChange: (id: Id) => void;
   disabled?: boolean;
 }) {

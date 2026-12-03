@@ -44,6 +44,7 @@ export async function api<T>(path: string, token?: string, options: RequestInit 
     options.signal?.throwIfAborted();
     if (response.status >= 500) reportAvailabilityFailure("api-server");
     const retryAfter = response.headers.get("Retry-After");
+    const retrySeconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : NaN;
     const gatewayFailure = [502, 503, 504].includes(response.status);
     const fallback = gatewayFailure ? unavailable : "The request failed. Please try again.";
     const message = typeof data?.message === "string" && data.message.trim() ? data.message
@@ -51,7 +52,7 @@ export async function api<T>(path: string, token?: string, options: RequestInit 
     const code = typeof data?.error === "string" && data.error.trim() ? data.error
       : gatewayFailure ? "server_unavailable" : undefined;
     throw new ApiError(message, code,
-      response.status, retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : undefined);
+      response.status, Number.isSafeInteger(retrySeconds) ? retrySeconds : undefined);
   }
   if (response.status === 204) return undefined as T;
   try {

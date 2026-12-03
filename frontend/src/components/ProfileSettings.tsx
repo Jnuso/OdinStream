@@ -1,5 +1,5 @@
 import SettingsSection from "./SettingsSection";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../data/api";
 import { profileSettingsSections, type ProfileSettingsSection } from "../data/navigation";
 import { saveProfile, type Profile } from "../data/social";
@@ -56,11 +56,14 @@ async function encodeProfilePicture(file: File): Promise<string> {
   }
 }
 
-export function ProfileEditor({ token, profile, onSaved }: {
+export function ProfileEditor({ token, profile, onSaved, onPersisted }: {
   token: string;
   profile: Profile;
   onSaved: () => void;
+  onPersisted?: () => void;
 }) {
+  const mounted = useRef(true);
+  const pending = useRef(false);
   const [saved, setSaved] = useState(profile);
   const [displayName, setDisplayName] = useState(profile.display_name);
   const [handle, setHandle] = useState(profile.handle);
@@ -74,9 +77,15 @@ export function ProfileEditor({ token, profile, onSaved }: {
   const textChanged = displayName !== saved.display_name || handle !== saved.handle || bio !== saved.bio;
   const privacyChanged = visibility !== saved.visibility;
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving || !(textChanged || privacyChanged || pictureFile)) return;
+    if (pending.current || !(textChanged || privacyChanged || pictureFile)) return;
+    pending.current = true;
     setSaving(true);
     setError("");
     setMessage("");
@@ -85,30 +94,39 @@ export function ProfileEditor({ token, profile, onSaved }: {
       const jpeg = pictureFile ? await encodeProfilePicture(pictureFile) : null;
       if (textChanged) {
         const updated = await saveProfile(token, { display_name: displayName, handle, bio });
-        setSaved(previous => ({ ...previous, display_name: updated.display_name, handle: updated.handle, bio: updated.bio }));
-        setDisplayName(updated.display_name);
-        setHandle(updated.handle);
-        setBio(updated.bio);
         changed = true;
+        if (mounted.current) {
+          setSaved(previous => ({ ...previous, display_name: updated.display_name, handle: updated.handle, bio: updated.bio }));
+          setDisplayName(updated.display_name);
+          setHandle(updated.handle);
+          setBio(updated.bio);
+        }
       }
       if (jpeg) {
         await api("/api/me/profile/picture", token, { method: "PUT", body: JSON.stringify({ jpeg }) });
-        setPictureFile(null);
-        if (pictureInput.current) pictureInput.current.value = "";
         changed = true;
+        if (mounted.current) {
+          setPictureFile(null);
+          if (pictureInput.current) pictureInput.current.value = "";
+        }
       }
       if (privacyChanged) {
         await api("/api/me/profile/visibility", token, { method: "PATCH", body: JSON.stringify({ visibility }) });
-        setSaved(previous => ({ ...previous, visibility }));
         changed = true;
+        if (mounted.current) setSaved(previous => ({ ...previous, visibility }));
       }
-      setMessage("Profile saved.");
+      if (mounted.current) setMessage("Profile saved.");
     } catch (err) {
+      if (!mounted.current) return;
       const detail = err instanceof Error ? err.message : "Could not save your profile.";
       setError(changed ? `Some changes were saved. ${detail} Try saving again to finish.` : detail);
     } finally {
-      setSaving(false);
-      if (changed) onSaved();
+      pending.current = false;
+      if (changed) onPersisted?.();
+      if (mounted.current) {
+        setSaving(false);
+        if (changed) onSaved();
+      }
     }
   }
 
@@ -148,7 +166,7 @@ export function ProfileEditor({ token, profile, onSaved }: {
     </fieldset>
     {error && <p className="form-error" role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
-    <button className="primary" type="submit" disabled={saving || !(textChanged || privacyChanged || pictureFile)}>
+    <button className="primary" type="submit" disabled={!(textChanged || privacyChanged || pictureFile)} aria-disabled={saving}>
       {saving ? "Saving…" : "Save profile"}
     </button>
   </form>;

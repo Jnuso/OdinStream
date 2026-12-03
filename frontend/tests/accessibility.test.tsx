@@ -37,6 +37,7 @@ it("has labelled navigation, search, and main content", async () => {
     unseenShares={0} onNavigate={() => {}} onSearch={() => {}} onProfile={() => {}} onSettings={() => {}} onSignOut={() => {}}>
     <h1>Home</h1>
   </AppShell>);
+  expect(screen.getByRole("link", { name: "OdinStream" }).getAttribute("href")).toBe("#/home");
   expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeTruthy();
   fireEvent.click(screen.getByRole("link", { name: "Skip to content" }));
   expect(document.activeElement).toBe(screen.getByRole("main"));

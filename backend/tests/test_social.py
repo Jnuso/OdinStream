@@ -23,7 +23,7 @@ class FakeStore:
     def __init__(self):
         self.posts = {}
         self.follows = set()
-        self.profiles = {}
+        self.profile_rows = {}
         self.pictures = {}
 
     def profile_picture(self, viewer_id, profile_id):
@@ -33,17 +33,17 @@ class FakeStore:
         self.pictures[user_id] = picture
 
     def profile(self, viewer_id, profile_id):
-        row = self.profiles.get(profile_id)
+        row = self.profile_rows.get(profile_id)
         if row is None:
             raise APIError(404, "profile_not_found", "Profile not found.")
         return {**row, "viewer_follows": (viewer_id, profile_id) in self.follows}
 
     def profiles(self, viewer_id, limit):
-        return [self.profile(viewer_id, key) for key in list(self.profiles)[:limit]
+        return [self.profile(viewer_id, key) for key in list(self.profile_rows)[:limit]
                 if key != viewer_id]
 
     def update_profile(self, user_id, display_name, handle, bio):
-        self.profiles[user_id] = {"id": user_id, "display_name": display_name, "handle": handle, "bio": bio}
+        self.profile_rows[user_id] = {"id": user_id, "display_name": display_name, "handle": handle, "bio": bio}
         return self.profile(user_id, user_id)
 
     def feed(self, user_id, scope, limit, offset):
@@ -57,24 +57,30 @@ class FakeStore:
         return [shape_post(row) for row in self.posts.values()
                 if row["author_id"] == profile_id][offset:offset + limit]
 
-    def posts_for_title(self, user_id, media_type, tmdb_id, limit):
+    def posts_for_title(self, user_id, media_type, tmdb_id, limit, episode=None):
+        scope = episode or (None, None)
         items = [{**shape_post(row), "viewer_follows": (user_id, row["author_id"]) in self.follows}
-                 for row in self.posts.values() if row["media_type"] == media_type and row["tmdb_id"] == tmdb_id]
+                 for row in self.posts.values() if row["media_type"] == media_type and row["tmdb_id"] == tmdb_id
+                 and (row.get("season_number"), row.get("episode_number")) == scope]
         ratings = [item["rating"] for item in items if item["viewer_follows"]]
         return {"items": items[:limit], "following": {
             "count": len(ratings), "average": sum(ratings) / len(ratings) if ratings else None,
         }}
 
-    def create(self, user_id, media_type, tmdb_id, title, rating, review, spoiler=False):
+    def create(self, user_id, media_type, tmdb_id, title, rating, review, spoiler=False, *, episode=None):
+        scope = (episode["season_number"], episode["episode_number"]) if episode else (None, None)
         if any(row["author_id"] == user_id and row["media_type"] == media_type
-               and row["tmdb_id"] == tmdb_id for row in self.posts.values()):
-            raise APIError(409, "duplicate_post", "You already posted about this title. Edit that post instead.")
+               and row["tmdb_id"] == tmdb_id and (row.get("season_number"), row.get("episode_number")) == scope
+               for row in self.posts.values()):
+            raise APIError(409, "duplicate_post", "You already posted about this review target.")
         post_id = str(uuid4())
         row = {"id": post_id, "media_type": media_type, "tmdb_id": tmdb_id, "title_name": title["name"],
                "poster_path": title["poster_path"], "release_date": title["release_date"],
                "rating": rating, "review": review, "spoiler": spoiler,
                "created_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc),
                "author_id": user_id, "author_name": "Tester", "author_handle": "tester"}
+        if episode:
+            row.update(season_number=scope[0], episode_number=scope[1], episode_name=episode["name"])
         self.posts[post_id] = row
         return shape_post(row)
 
@@ -94,7 +100,7 @@ class FakeStore:
         self.posts.pop(str(post_id))
 
     def follow(self, user_id, profile_id):
-        if profile_id not in self.profiles:
+        if profile_id not in self.profile_rows:
             raise APIError(404, "profile_not_found", "Profile not found.")
         self.follows.add((user_id, profile_id))
 
@@ -114,8 +120,8 @@ class SocialTest(unittest.TestCase):
         app.dependency_overrides[social_store] = lambda: self.store
         self.client = TestClient(app, client=(self.id(), 50000))
         self.user_a, self.user_b = str(uuid4()), str(uuid4())
-        self.store.profiles[self.user_a] = {"id": self.user_a, "display_name": "Ada", "handle": "ada.111111", "bio": ""}
-        self.store.profiles[self.user_b] = {"id": self.user_b, "display_name": "Grace", "handle": "grace.222222", "bio": ""}
+        self.store.profile_rows[self.user_a] = {"id": self.user_a, "display_name": "Ada", "handle": "ada.111111", "bio": ""}
+        self.store.profile_rows[self.user_b] = {"id": self.user_b, "display_name": "Grace", "handle": "grace.222222", "bio": ""}
 
     def tearDown(self):
         app.dependency_overrides.clear()
@@ -130,6 +136,30 @@ class SocialTest(unittest.TestCase):
                                                         "poster_path": "/poster.jpg", "release_date": "1999-03-31"}):
             return self.client.post("/api/titles/movie/603/posts", headers=self.headers(user),
                                     json={"rating": rating, "review": review, **extra})
+
+    def test_upvote_requires_auth_and_returns_the_shared_count(self):
+        post_id = uuid4()
+        url = f"/api/posts/{post_id}/upvote"
+        vote = {"upvote_count": 3, "viewer_upvoted": True}
+        with patch.object(self.store, "set_upvote", create=True, return_value=vote) as upvote:
+            self.assertEqual(self.client.put(url).status_code, 401)
+            upvote.assert_not_called()
+            response = self.client.put(url, headers=self.headers(self.user_b))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), vote)
+            upvote.assert_called_once_with(self.user_b, post_id, True)
+
+    def test_remove_upvote_requires_auth_and_returns_the_shared_count(self):
+        post_id = uuid4()
+        url = f"/api/posts/{post_id}/upvote"
+        vote = {"upvote_count": 2, "viewer_upvoted": False}
+        with patch.object(self.store, "set_upvote", create=True, return_value=vote) as upvote:
+            self.assertEqual(self.client.delete(url).status_code, 401)
+            upvote.assert_not_called()
+            response = self.client.delete(url, headers=self.headers(self.user_b))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), vote)
+            upvote.assert_called_once_with(self.user_b, post_id, False)
 
     def test_report_requires_auth_and_uses_the_verified_viewer(self):
         post_id = uuid4()
@@ -170,7 +200,7 @@ class SocialTest(unittest.TestCase):
                 self.assertFalse(photo.getexif())
                 self.assertTrue({"comment", "icc_profile", "xmp"}.isdisjoint(photo.info))
             saved.append(stored)
-        self.assertNotEqual(*saved)
+        self.assertNotEqual(saved[0], saved[1])
         self.assertEqual(self.client.get(own).status_code, 401)
         self.assertEqual(self.client.get(other, headers=headers).status_code, 404)
         for invalid in ("invalid!", "/9j//9k="):
@@ -301,6 +331,44 @@ class SocialTest(unittest.TestCase):
         self.assertEqual(len(title_posts.json()["items"]), 1)
         profile_posts = self.client.get(f"/api/profiles/{self.user_a}/posts", headers=self.headers(self.user_b))
         self.assertEqual(len(profile_posts.json()["items"]), 1)
+
+    def test_each_episode_has_an_independent_review_and_rating(self):
+        title_url = "/api/titles/tv/1396"
+        season_url = f"{title_url}/seasons/0/episodes"
+        headers = self.headers(self.user_a)
+        catalog = {
+            "/tv/1396": {"id": 1396, "name": "Show"},
+            "/tv/1396/season/0": {"season_number": 0, "episodes": [
+                {"episode_number": 1, "name": "First special"}, {"episode_number": 2},
+            ]},
+        }
+        with patch("app.social.tmdb_get", side_effect=catalog.__getitem__):
+            show = self.client.post(f"{title_url}/posts", headers=headers, json={"rating": 5})
+            first = self.client.post(f"{season_url}/1/posts", headers=headers,
+                                     json={"rating": 2.5, "review": " A twist. ", "spoiler": True})
+            second = self.client.post(f"{season_url}/2/posts", headers=headers, json={"rating": 4})
+            self.assertEqual([show.status_code, first.status_code, second.status_code], [201, 201, 201])
+            self.assertEqual(self.client.post(f"{season_url}/1/posts", headers=headers,
+                                              json={"rating": 3}).status_code, 409)
+            self.assertEqual(self.client.post(f"{season_url}/3/posts", headers=headers,
+                                              json={"rating": 3}).status_code, 404)
+
+        self.assertEqual(first.json()["episode"], {"season_number": 0, "episode_number": 1, "name": "First special"})
+        self.assertEqual(first.json()["review"], "A twist.")
+        self.assertTrue(first.json()["spoiler"])
+        other = self.headers(self.user_b)
+        self.store.follow(self.user_b, self.user_a)
+        for url, expected in ((f"{title_url}/posts", show), (f"{season_url}/1/posts", first),
+                              (f"{season_url}/2/posts", second)):
+            page = self.client.get(url, headers=other).json()
+            self.assertEqual([item["id"] for item in page["items"]], [expected.json()["id"]])
+            self.assertEqual(page["following"], {"count": 1, "average": expected.json()["rating"]})
+        post_url = f"/api/posts/{first.json()['id']}"
+        self.assertEqual(self.client.patch(post_url, headers=other, json={"rating": 3}).status_code, 404)
+        edit = self.client.patch(post_url, headers=headers, json={"rating": 3})
+        self.assertEqual(edit.json()["episode"], first.json()["episode"])
+        self.assertEqual(self.client.delete(post_url, headers=headers).status_code, 204)
+        self.assertEqual(self.client.get(f"{season_url}/1/posts", headers=other).json()["items"], [])
 
 
 if __name__ == "__main__":

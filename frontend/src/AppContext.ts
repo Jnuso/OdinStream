@@ -2,7 +2,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import type { useAppCaches } from "./data/useAppCaches";
 import type { useFollowRequests } from "./data/useFollowRequests";
 import type { useUnseenShares } from "./data/useUnseenShares";
-import type { Review, TitleSummary } from "./data/social";
+import type { Review, ReviewEpisode, TitleSummary } from "./data/social";
 
 type AppModel = {
   token: string | null;
@@ -15,7 +15,7 @@ type AppModel = {
   refreshShares: () => void;
   openLibraryImport: () => void;
   editReview: (post: Review) => void;
-  writeReview: (title: TitleSummary) => void;
+  writeReview: (title: TitleSummary, episode?: ReviewEpisode) => void;
   account: (embedded?: boolean) => ReactNode;
 };
 

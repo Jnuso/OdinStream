@@ -205,7 +205,11 @@ def run_lookups(worker: Callable[[T], R], items: Sequence[T]) -> list[R]:
     futures = []
     try:
         executor = get_catalog_executor()
-        futures = [executor.submit(worker, item) for item in items]
+        for item in items:
+            try:
+                futures.append(executor.submit(worker, item))
+            except RuntimeError as exc:
+                raise APIError(503, "catalog_unavailable", "Movie data is unavailable. Try again.") from exc
         done, pending = wait(futures, timeout=24, return_when=FIRST_EXCEPTION)
         if pending:
             for future in done:

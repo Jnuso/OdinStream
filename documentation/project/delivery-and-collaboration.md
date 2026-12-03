@@ -44,6 +44,15 @@ The team should update this guide based on actual progress and course deadlines.
 
 - **Method:** Kanban, with work flowing continuously through visible stages rather than fixed sprints. Agree on work-in-progress limits and review cadence as a team.
 - **Git:** use feature branches and pull requests; at least one teammate reviews each change before merging.
-- **Trello:** create the board and initial cards after this documentation is reviewed. Organize the board for Kanban rather than sprint commitments.
+- **Trello:** review the cards against current implementation and acceptance evidence before moving them through Kanban. [OdinStream board](https://trello.com/b/zJ40oEY3/odinstream)
 - **Credentials:** keep `.env` files and tokens out of Git; share credentials through an approved secure channel and provide placeholder configuration.
 - **Definition of done:** acceptance criteria are met, relevant checks pass, code is reviewed, and the feature is demonstrated or otherwise verified. Update documentation where needed.
+
+## Phase III submission checklist
+
+The course syllabus calls for an internet-accessible MVP with a frontend, backend, and persistent storage where appropriate, followed by a live demonstration and presentation. It lists examples of project documentation. Confirm the assigned presentation slot, submission location, and exact artifact requirements with the instructor. [Course syllabus](../guidelines/4095/syllabus.pdf)
+
+- [ ] Record the deployed URLs and the tested Git revision. Verify a visitor flow and a signed-in persistence flow using disposable accounts. [Deployment runbook](deployment-runbook.md)
+- [ ] Gather the proposal, MVP scope, acceptance criteria, API contract, database design, UI guidelines, and deployment notes. Confirm a teammate can find the setup commands and known limitations. [Project documents](README.md)
+- [ ] Confirm the presenters, rehearse the live flow, and prepare a backup. [Demo script](demo-script.md)
+- [ ] Gather individual contributions, peer-review evidence, and examples of how the team tested and corrected AI-assisted work for the project reflection.

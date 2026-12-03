@@ -78,10 +78,13 @@ it("preserves caller cancellation while reading a gateway error response", async
   }
 });
 
-it("limits availability reports per source while allowing a new report after one minute", async () => {
+it.each([false, true])("limits availability reports per source and permits recovery (first submission throws: %s)", async firstSubmissionThrows => {
   let elapsed = 0;
   vi.spyOn(performance, "now").mockImplementation(() => elapsed);
   const captureException = vi.fn();
+  if (firstSubmissionThrows) {
+    captureException.mockImplementationOnce(() => { throw new Error("Telemetry transport unavailable"); });
+  }
   vi.doMock("@sentry/browser", () => ({
     init: vi.fn(), globalHandlersIntegration: vi.fn(), captureException,
   }));
@@ -100,8 +103,37 @@ it("limits availability reports per source while allowing a new report after one
     await Promise.resolve();
     expect(captureException.mock.calls.map(([, context]) => context.tags.source))
       .toEqual(["api-server", "api-network", "api-server"]);
+    expect(captureException.mock.results.slice(1).map(result => result.type)).toEqual(["return", "return"]);
   } finally {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.doUnmock("@sentry/browser");
+    vi.resetModules();
+  }
+});
+
+it("preserves API failure and recovery when the telemetry SDK cannot initialize", async () => {
+  const init = vi.fn(() => { throw new Error("Telemetry configuration rejected"); });
+  const captureException = vi.fn();
+  vi.doMock("@sentry/browser", () => ({ init, globalHandlersIntegration: vi.fn(), captureException }));
+  vi.stubEnv("VITE_SENTRY_DSN", "https://fixture@example.invalid/1");
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json({ message: "Try again later." }, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ items: [] })));
+  vi.resetModules();
+  try {
+    const { api: configuredApi } = await import("../src/data/api");
+    const { startErrorTracking } = await import("../src/data/errorTracking");
+
+    await expect(configuredApi("/api/catalog/trending")).rejects.toMatchObject({
+      status: 503, code: "server_unavailable", message: "Try again later.",
+    });
+    await expect(startErrorTracking()).resolves.toBeNull();
+    await expect(configuredApi("/api/catalog/trending")).resolves.toEqual({ items: [] });
+    expect(init).toHaveBeenCalledOnce();
+    expect(captureException).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.doUnmock("@sentry/browser");
     vi.resetModules();

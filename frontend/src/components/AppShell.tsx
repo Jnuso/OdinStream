@@ -45,7 +45,7 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
       document.getElementById("main")?.focus();
     }}>Skip to content</a>
     <header className="app-topbar">
-      <RouteLink className="app-brand" aria-label="OdinStream" to={{ name: "home" }}><BrandWordmark /></RouteLink>
+      <RouteLink className="app-brand" to={{ name: "home" }}><BrandWordmark /></RouteLink>
       <form className="app-search" role="search" onSubmit={event => {
         event.preventDefault();
         if (draft.trim()) onSearch(draft.trim());

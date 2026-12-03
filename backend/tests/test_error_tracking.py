@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -20,6 +20,29 @@ class CapturingTransport(Transport):
 
 
 class ErrorTrackingTest(unittest.TestCase):
+    def test_telemetry_failure_preserves_the_api_error_response(self):
+        app = FastAPI()
+        app.add_exception_handler(Exception, handle_unexpected_error)
+        tracker = Mock(spec=Client)
+        tracker.capture_event.side_effect = ConnectionError("telemetry unavailable")
+        app.state.error_tracker = tracker
+
+        @app.get("/fixture")
+        def broken_route():
+            raise RuntimeError("request failed")
+
+        with (
+            self.assertLogs("app.main", "ERROR"),
+            self.assertLogs("app.error_tracking", "WARNING") as logs,
+            TestClient(app, raise_server_exceptions=False) as client,
+        ):
+            response = client.get("/fixture")
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json(), {"error": "internal_error", "message": "An unexpected error occurred."})
+        self.assertEqual(tracker.capture_event.call_count, 1)
+        self.assertIn("Could not report the API exception to Sentry", logs.output[0])
+
     def test_unexpected_http_failure_is_reported_and_returns_generic_error(self):
         app = FastAPI()
         app.add_exception_handler(Exception, handle_unexpected_error)

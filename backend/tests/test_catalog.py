@@ -10,7 +10,7 @@ import jwt
 from fastapi.testclient import TestClient
 
 from app.accounts import preference_store
-from app.catalog import cached_tmdb_response, clear_tmdb_cache, tmdb_get
+from app.catalog import cached_tmdb_response, clear_tmdb_cache, streaming_provider_ids, tmdb_get
 from app.errors import APIError
 from app.main import app
 from app.settings import Settings, get_settings
@@ -56,6 +56,34 @@ class CatalogTest(unittest.TestCase):
             ("/watch/providers/tv", {"watch_region": "US"}),
         ])
 
+    def test_popular_services_do_not_load_the_directory(self):
+        with patch("app.catalog.tmdb_get") as fetch:
+            response = self.client.get("/api/catalog/streaming-services/popular")
+        self.assertEqual(response.status_code, 200)
+        names = response.json()["items"]
+        self.assertEqual(len(set(names)), 15)
+        self.assertIn("Starz", names)
+        self.assertNotIn("Amazon Video", names)
+        fetch.assert_not_called()
+
+    def test_service_directory_search_is_bounded_and_preserves_distinct_plans(self):
+        names = ["Amazon Prime Video", "Amazon Prime Video with Ads", "Amazon Prime Video Free with Ads",
+                 "Amazon Video", "Peacock Premium", "Peacock Premium Plus", "Paramount Plus Premium",
+                 *(f"Specialty {i:02d}" for i in range(20))]
+        providers = {"results": [{"provider_id": 1000 + i, "provider_name": name} for i, name in enumerate(names)]}
+        with patch("app.catalog.tmdb_get", return_value=providers):
+            base = "/api/catalog/streaming-services"
+            self.assertEqual(self.client.get(f"{base}/search", params={"q": "hbo max"}).json()["items"], ["Max"])
+            self.assertEqual(len(self.client.get(f"{base}/search", params={"q": "specialty"}).json()["items"]), 12)
+            catalog = self.client.get(base, params={"view": "directory"}).json()["items"]
+            self.assertEqual(streaming_provider_ids(["Amazon Prime Video with Ads"]), {1000, 1001})
+
+        self.assertEqual(catalog, sorted(catalog, key=str.casefold))
+        self.assertIn("Paramount Plus Premium", catalog)
+        self.assertIn("Specialty 19", catalog)
+        for name in names[1:4] + ["Peacock Premium Plus"]:
+            self.assertNotIn(name, catalog)
+
     def test_trending_excludes_people_and_adult_titles(self):
         movies = [
             {"id": index, "media_type": "movie", "title": f"Movie {index}", "backdrop_path": "/wide.jpg"}
@@ -72,6 +100,41 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual([item["id"] for item in response.json()["items"]], list(range(10, 16)))
         self.assertEqual(response.json()["items"][0]["backdrop_path"], "/wide.jpg")
+
+    def test_trending_recovers_after_tmdb_returns_an_invalid_results_shape(self):
+        self.assert_trending_recovers(200, {"results": None}, 502, "catalog_upstream_error")
+
+    def test_trending_recovers_after_tmdb_rate_limits_the_request(self):
+        self.assert_trending_recovers(429, {"status_message": "Rate limited"}, 503, "catalog_rate_limited")
+
+    def assert_trending_recovers(self, upstream_status, error_body, api_status, error_code):
+        replies = iter([
+            (upstream_status, error_body),
+            (200, {"results": [{"id": 42, "media_type": "movie", "title": "Recovered"}]}),
+        ])
+        requests = []
+
+        def respond(request):
+            requests.append(request.url.path)
+            status, body = next(replies)
+            return httpx.Response(status, json=body)
+
+        with (
+            httpx.Client(base_url="https://tmdb.example.test", transport=httpx.MockTransport(respond)) as upstream,
+            patch("app.catalog._get_client", return_value=upstream),
+            patch.dict("os.environ", {"TMDB_READ_ACCESS_TOKEN": "test-token"}),
+        ):
+            failed = self.client.get("/api/catalog/trending")
+            recovered = self.client.get("/api/catalog/trending")
+            cached = self.client.get("/api/catalog/trending")
+
+        self.assertEqual(failed.status_code, api_status)
+        self.assertEqual(failed.json()["error"], error_code)
+        self.assertEqual(recovered.status_code, 200)
+        self.assertEqual([item["id"] for item in recovered.json()["items"]], [42])
+        self.assertEqual(cached.status_code, 200)
+        self.assertEqual(cached.json(), recovered.json())
+        self.assertEqual(requests, ["/trending/all/week", "/trending/all/week"])
 
     def test_card_subscriptions_return_only_unique_us_subscription_names(self):
         providers = {"results": {
@@ -182,6 +245,20 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual((missing["region"], missing["flatrate"], missing["rent"], missing["buy"]), ("FR", [], [], []))
         self.assertEqual(invalid.status_code, 422)
 
+    def test_details_survive_a_watch_provider_outage_and_missing_optional_metadata(self):
+        data = {"id": 1, "title": "A", "genres": None, "credits": {"cast": [None], "crew": [None]}}
+        with patch("app.catalog.tmdb_get", side_effect=[
+            data, APIError(503, "catalog_unavailable", "Movie and TV data is unavailable."),
+        ]):
+            response = self.client.get("/api/catalog/movie/1")
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["name"], "A")
+        self.assertEqual(result["genres"], [])
+        self.assertEqual(result["cast"], [])
+        self.assertEqual(result["directors"], [])
+        self.assertEqual(result["availability"], {"region": "US", "link": None, "flatrate": [], "rent": [], "buy": [], "available_regions": []})
+
     def test_movie_details_include_directors_and_cast(self):
         director = {"id": 2, "name": "Director One", "profile_path": "/director.jpg"}
         data = {"id": 1, "title": "A", "watch/providers": {}, "credits": {
@@ -247,8 +324,12 @@ class CatalogTest(unittest.TestCase):
         valid = {"results": {"US": {"flatrate": [{"provider_id": 8}]}}}
         invalid = {"results": {"US": {"flatrate": [{"provider_name": "Netflix"}]}}}
         appended = {"append_to_response": "watch/providers,aggregate_credits"}
+        standalone_requests = []
 
         def upstream(request):
+            if request.url.path.endswith("/watch/providers"):
+                standalone_requests.append(request.url.path)
+                return httpx.Response(200, json=valid)
             data = invalid if request.url.path.endswith("/2") else valid
             return httpx.Response(200, json={"watch/providers": data})
 
@@ -264,6 +345,9 @@ class CatalogTest(unittest.TestCase):
             self.assertIsNone(cached_tmdb_response("/tv/2/watch/providers"))
             self.assertIsNone(cached_tmdb_response("/tv/3/watch/providers"))
             self.assertIsNone(cached_tmdb_response("/movie/1/watch/providers"))
+            self.assertEqual(tmdb_get("/tv/2/watch/providers"), valid)
+            self.assertEqual(tmdb_get("/tv/2/watch/providers"), valid)
+            self.assertEqual(standalone_requests, ["/3/tv/2/watch/providers"])
             now.return_value = 9.0
             tmdb_get("/tv/1", appended)
             now.return_value = 11.0
@@ -446,6 +530,34 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(events, ["shared", "upstream"])
         self.assertEqual(upstream, ["/3/movie/1", "/3/movie/1"])
 
+    def test_title_details_keep_valid_watch_options_with_incomplete_provider_data(self):
+        data = {"id": 1, "title": "A", "watch/providers": {"results": {"US": {
+            "link": {}, "flatrate": [None, {"provider_name": " Example service "}], "rent": None,
+        }}}}
+        with patch("app.catalog.tmdb_get", return_value=data):
+            response = self.client.get("/api/catalog/movie/1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["availability"], {
+            "region": "US", "link": None, "flatrate": ["Example service"], "rent": [], "buy": [], "available_regions": ["US"],
+        })
+
+    def test_title_details_preserve_valid_seasons_when_optional_metadata_is_missing(self):
+        data = {"id": 1, "name": "Show", "watch/providers": {"results": {}}, "seasons": [
+            None, {"season_number": False}, {"season_number": 1, "name": None},
+            {"season_number": 2, "name": "Season Two", "episode_count": 3},
+        ]}
+        with patch("app.catalog.tmdb_get", return_value=data):
+            response = self.client.get("/api/catalog/tv/1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["seasons"], [
+            {"season_number": 1, "name": "Season 1", "episode_count": 0},
+            {"season_number": 2, "name": "Season Two", "episode_count": 3},
+        ])
+        with patch("app.catalog.tmdb_get", return_value={**data, "seasons": None}):
+            response = self.client.get("/api/catalog/tv/1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["seasons"], [])
+
     def test_season_route(self):
         data = {"name": "Season 1", "episodes": [
             {"episode_number": 1, "name": "Pilot",
@@ -460,6 +572,21 @@ class CatalogTest(unittest.TestCase):
             {"id": 7, "name": "Director", "profile_path": None},
         ])
         self.assertEqual(response.json()["episodes"][1]["directors"], [])
+
+    def test_season_route_rejects_unverifiable_episodes_but_accepts_an_empty_season(self):
+        path = "/api/catalog/tv/1/seasons/1"
+        for data in (
+            {}, {"episodes": None}, {"episodes": [None]}, {"episodes": [{"episode_number": 0}]},
+            {"episodes": [{"episode_number": True}]}, {"season_number": 2, "episodes": []},
+        ):
+            with self.subTest(data=data), patch("app.catalog.tmdb_get", return_value=data):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 502)
+                self.assertEqual(response.json()["error"], "catalog_upstream_error")
+        with patch("app.catalog.tmdb_get", return_value={"season_number": 1, "episodes": []}):
+            response = self.client.get(path)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["episodes"], [])
 
     def test_person_credits_include_only_distinct_cast_titles(self):
         movie = {"id": 1, "media_type": "movie", "title": "Movie", "release_date": "2022-01-01"}

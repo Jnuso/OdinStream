@@ -1,5 +1,7 @@
 # Saved titles: first data model and API contract
 
+This document preserves the initial design. The saved-title, authentication, setup, episode, and deletion endpoints now exist in `develop`; use [the API contract](../api-contract.md) for current routes, watch-date ordering, and error shapes. The [database guide](../../../supabase/README.md) documents runtime roles and migrations. Hosted end-to-end verification remains separate from implementation and mocked unit tests.
+
 Status: initial implementation in progress. Supabase Auth, TMDB verification before saving, immediate deletion of account records upon account deletion, and the initial statuses and one-status-per-title model were selected. The saved-title table, owner-scoped API role, and initial FastAPI endpoints are implemented; runtime configuration and full end-to-end verification remain necessary. Open model and API decisions remain for team review.
 
 ## Goal and boundaries
