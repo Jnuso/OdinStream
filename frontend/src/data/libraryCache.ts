@@ -18,7 +18,7 @@ export const viewingStatuses = {
 } as const;
 export const viewingStatusLabels: Record<string, string> = {
   watchlist: "Watchlist", watching: "Watching", watched: "Watched",
-  completed: "Watched", paused: "Paused", dropped: "Hidden",
+  completed: "Watched", paused: "Paused", dropped: "Stopped",
 };
 
 export function fetchLibraryPage(token: string | null, filter: LibraryFilter, offset = 0,

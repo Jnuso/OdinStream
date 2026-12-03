@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { removePost, type Review } from "../data/social";
+import { episodeLabel, removePost, type Review } from "../data/social";
 import Modal from "./Modal";
 import ReviewCard from "./ReviewCard";
 
@@ -86,8 +86,7 @@ function ViewerPosts({
         <Modal label="Delete review" onClose={() => setDeleting(null)} closeDisabled={busy}>
           <h2>Delete this review?</h2>
           <p className="muted">
-            Your review for {deleting.title_name} will be removed from your profile and the
-            feeds.
+            Your review for {deleting.title_name}{deleting.episode && ` · ${episodeLabel(deleting.episode)}`} will be removed from your profile and Activity.
           </p>
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="confirmation-actions">
