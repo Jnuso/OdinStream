@@ -22,7 +22,7 @@ Status: draft for review. Stories describe user outcomes rather than implementat
 - Visitors can search without signing in. Search returns identifiable movie and show results and supports opening a result's details.
 - The app communicates loading, no matches, and a failed request.
 
-**US-04 — Explore a title.** As a viewer, I want title details and U.S. watch options so I can decide what to watch.
+**US-04 — Explore a title.** As a viewer, I want title details and watch options for my country (default United States) so I can decide what to watch.
 
 - A detail view shows available title metadata and a poster when supplied; a show exposes seasons and episodes when available.
 - Streaming, rental, and purchase options are shown for the United States where supplied, with the provider link and required attribution.
@@ -46,7 +46,7 @@ Status: draft for review. Stories describe user outcomes rather than implementat
 
 - A signed-in user can submit a rating and optional review for a title and edit or delete their own post.
 - Other users can read the published rating and review. The server rejects attempts to modify another user's post.
-- A rating is required, the review is optional, and a user edits the original post rather than creating another for the same title. Posts from public accounts are public. The presentation proposes a five-star scale; confirm detailed rating rules. Spoiler controls are not in the MVP.
+- A rating is required, the review is optional, and a user edits the original post rather than creating another for the same title. Posts from public accounts are public. The presentation proposes a five-star scale; confirm detailed rating rules. A review can be marked as containing spoilers; other readers see a warning and reveal it by choice, and the author can add or remove the mark when editing.
 
 **US-08 — Profiles and following.** As a viewer, I want to see public profiles and follow people so I can keep up with their posts.
 

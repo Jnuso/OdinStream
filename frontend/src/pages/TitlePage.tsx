@@ -1,4 +1,4 @@
-import { useLibraryEntry, useTitleDetails, useTitleReviews } from "./useTitlePageData";
+import { useLibraryEntry, useTitleDetails, useTitleReviews, useWatchRegion } from "./useTitlePageData";
 import { useEffect, useRef, useState } from "react";
 import RouteLink from "../components/RouteLink";
 import Poster from "../components/Poster";
@@ -10,6 +10,7 @@ import { ActorPortrait, type CastCrewMember } from "./CastCrewPage";
 import { cachedCatalog } from "../data/catalogCache";
 import { viewingStatuses, viewingStatusLabels } from "../data/libraryCache";
 import { formatYear, type MediaType, type Review, type TitleSummary } from "../data/social";
+import { countryName, regionOptions } from "../data/region";
 
 const CAST_PAGE_SIZE = 7;
 
@@ -54,6 +55,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
   const seasonRequest = useRef(0);
   const { detail, detailError, notFound, retryDetails } = useTitleDetails(selection);
   const { reviews, reviewError, retryReviews } = useTitleReviews(detail, token, reloadKey);
+  const { region, availability, availableRegions, availabilityError, chooseRegion, retryAvailability } = useWatchRegion(detail);
   const { currentLibraryCheck, savedEntry, saving, saveMessage, saveStatus, retryLibrary } =
     useLibraryEntry(detail, token, onSaved);
   const cast = detail?.cast ?? [];
@@ -144,30 +146,45 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
               entry={{ ...savedEntry, title: detail }} expanded onActivityChange={onProgressChange} showNext={false} />
           </section>}
           <div className="title-detail-panels">
-            <section className="catalog-watch">
-              <h3>Where to watch in the United States</h3>
-              {([
-                ["flatrate", "Stream"],
-                ["rent", "Rent"],
-                ["buy", "Buy"],
-              ] as const).map(
-                ([key, label]) =>
-                  detail.availability[key].length > 0 && (
-                    <p className="title-provider-row" key={key}>
-                      <strong>{label}</strong> <span>{detail.availability[key].join(", ")}</span>
-                    </p>
-                  ),
-              )}
-              {!detail.availability.flatrate.length &&
-                !detail.availability.rent.length &&
-                !detail.availability.buy.length && (
-                  <p>Availability information is not available for this country.</p>
-                )}
-              {detail.availability.link && (
-                <a href={detail.availability.link} target="_blank" rel="noreferrer">
-                  View watch options on TMDB
-                </a>
-              )}
+            <section className="catalog-watch" aria-busy={!availability && !availabilityError}>
+              <div className="watch-heading">
+                <h3>Where to watch in {countryName(region)}</h3>
+                <label className="watch-region">
+                  <span>Country</span>
+                  <select value={region} onChange={event => chooseRegion(event.target.value)}>
+                    {regionOptions(availableRegions, region).map(option => (
+                      <option key={option.code} value={option.code}>{option.name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {availabilityError ? <div role="alert">
+                  <p className="form-error">{availabilityError}</p>
+                  <button className="text-button" onClick={retryAvailability}>Retry watch options</button>
+                </div>
+                : !availability ? <Skeleton label="Loading watch options…" variant="rows" count={2} />
+                : <>
+                  {([
+                    ["flatrate", "Stream"],
+                    ["rent", "Rent"],
+                    ["buy", "Buy"],
+                  ] as const).map(
+                    ([key, label]) =>
+                      availability[key].length > 0 && (
+                        <p className="title-provider-row" key={key}>
+                          <strong>{label}</strong> <span>{availability[key].join(", ")}</span>
+                        </p>
+                      ),
+                  )}
+                  {!availability.flatrate.length && !availability.rent.length && !availability.buy.length && (
+                    <p>Availability information is not available for this country.</p>
+                  )}
+                  {availability.link && (
+                    <a href={availability.link} target="_blank" rel="noreferrer">
+                      View watch options on TMDB
+                    </a>
+                  )}
+                </>}
               <p className="muted">Availability data provided by JustWatch.</p>
             </section>
             <section className="title-reviews">
