@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { useAppCaches } from "../src/data/useAppCaches";
 import Activity from "../src/components/Activity";
 import { clearCatalogCache } from "../src/data/catalogCache";
 import { fetchFeed, type Post } from "../src/data/social";
@@ -229,4 +230,57 @@ it("does not retain another account's feed when the session changes", async () =
   expect(screen.queryByRole("link", { name: /^Private title/ })).toBeNull();
   expect(screen.getByText("Loading activity…")).toBeTruthy();
   await act(async () => pending.resolve(page("New account title")));
+});
+
+it("reflects a completed upvote after token renewal", async () => {
+  const post = { ...page("Renewal review").items[0], poster_path: "/poster.jpg", upvote_count: 2, viewer_upvoted: false };
+  fetchMock.mockResolvedValue({ items: [post], next_offset: null });
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
+  const view = render(<Activity {...props} scope="public" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Upvote" }));
+  view.rerender(<Activity {...props} token="renewed-token" scope="public" />);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("renewed-token", "public"));
+  await screen.findByRole("button", { name: "Upvote" });
+  await act(async () => finish(Response.json({ upvote_count: 3, viewer_upvoted: true })));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Upvote" }).getAttribute("aria-pressed")).toBe("true"));
+});
+
+
+it.each([false, true])("keeps a saved vote when a renewed feed read finishes later (%s)", async switchAccount => {
+  const post = { ...page("Late feed").items[0], poster_path: "/poster.jpg", upvote_count: 2, viewer_upvoted: false };
+  const refreshed = deferred();
+  fetchMock.mockResolvedValueOnce({ items: [post], next_offset: null }).mockReturnValueOnce(refreshed.promise);
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
+  const view = render(<Activity {...props} scope="public" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Upvote" }));
+  view.rerender(<Activity {...props} viewerId={switchAccount ? "other" : "me"} token="renewed" scope="public" />);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  await act(async () => finish(Response.json({ upvote_count: 3, viewer_upvoted: true })));
+  await act(async () => refreshed.resolve({ items: [post], next_offset: null }));
+  const button = await screen.findByRole("button", { name: "Upvote" });
+  expect(button.getAttribute("aria-pressed")).toBe(switchAccount ? "false" : "true");
+});
+
+
+it("refreshes a renewed feed when a vote finishes after leaving Activity", async () => {
+  let saved = false;
+  const post = { ...page("Routed vote").items[0], poster_path: "/poster.jpg" };
+  fetchMock.mockImplementation(async () => ({ items: [{ ...post, upvote_count: saved ? 1 : 0, viewer_upvoted: saved }], next_offset: null }));
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
+  function Routed({ active, token }: { active: boolean; token: string }) {
+    const caches = useAppCaches(token, "me", "public");
+    return active ? <Activity {...props} token={token} scope="public" cache={caches.activity}
+      reloadKey={caches.socialVersion} onUpvotePersisted={caches.refreshSocial} /> : <p>Another route</p>;
+  }
+  const view = render(<Routed active token="first" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Upvote" }));
+  view.rerender(<Routed active={false} token="renewed" />);
+  view.rerender(<Routed active token="renewed" />);
+  await screen.findByRole("button", { name: "Upvote" });
+  saved = true;
+  await act(async () => finish(Response.json({ upvote_count: 1, viewer_upvoted: true })));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Upvote" }).getAttribute("aria-pressed")).toBe("true"));
 });

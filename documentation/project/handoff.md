@@ -2,6 +2,38 @@
 
 Entries are newest first. Older sections retain the evidence and open issues from that review; use the latest entry for current status.
 
+## December 3 Library recovery follow-ups
+
+[PR #30](https://github.com/Jnuso/OdinStream/pull/30) rejects repeated, backward, fractional, or unsafe continuation offsets during title-status lookups. Failed checks keep saves disabled and expose the existing retry, which restarts from the first Library page. All five malformed-offset regressions failed before the guard and pass afterward.
+
+Pausing or resuming a show moves its row between Watching and Paused. Focus now returns to the Library heading when the focused row is recreated, while preserving focus if the viewer moved elsewhere during the save. Native browser checks verified both actions. Episode-review deletion confirmations identify the season/episode, and Stopped status feedback matches the Library view. The API contract now describes service search and reversible upvotes.
+
+Safety settings also clear an obsolete list-load error after a pending Unblock or Unmute succeeds during token renewal; both new regressions failed before the fix. All **380 frontend tests**, TypeScript, production build, and lint pass. Backend code and schema are unchanged in this batch; remote frontend/backend checks passed at `fe1d8b7`. Docker remained stopped, and the temporary browser/server were closed after verification.
+
+## December 3 develop integration and interaction recovery
+
+PR #27 has merged. The remaining native stack is [#29](https://github.com/Jnuso/OdinStream/pull/29) → [#30](https://github.com/Jnuso/OdinStream/pull/30), based on develop. PR #30 was rebased onto the updated #29, preserving episode reviews, reversible upvotes, author pictures, the Library redesign, and streaming-service selection. Conflict resolution retains both upvote callbacks and persisted-deletion notifications, plus pagination and session-renewal tests.
+
+Completed upvotes now update the same viewer after token renewal, invalidate the active cache, and survive late pre-save feed reads. Switching viewers discards the old completion. The combined branch passed **366 frontend tests**, **289 backend tests**, TypeScript, production build, and lint before the subsequent streaming-picker fix; frontend/backend CI also passed at `367350e`.
+
+Streaming-service search and catalog retries now focus the search field before removing the Retry button. Both regressions failed before the fix; all 26 focused picker/preferences/setup tests and TypeScript pass afterward. A native browser fixture verified focus during loading and after results arrive for both retry paths. A further regression covers leaving Activity, renewing the session, and returning before the upvote completes: persisted votes now notify the account-scoped social cache even after the original screen unmounts. Final local validation passes **369 frontend tests**, **289 backend tests**, TypeScript, production build, and lint. Final-head checks are tracked in the PR. No new migration was introduced by these fixes; the upstream migrations retain their own develop CI evidence. Hosted acceptance remains separate.
+
+## December 2 session recovery and latest develop integration
+
+[PR #30](https://github.com/Jnuso/OdinStream/pull/30) now also prevents late safety reads from overwriting completed block/mute changes, preserves pending follow approvals across token renewal, and keeps connection dialogs open for the same viewer. Completed review deletions refresh account caches after navigation, including active viewing statistics. Connection pagination retains keyboard focus through loading, retry, and the final page.
+
+Native stack #28 retains #25 → #27 → #29 → #30. Develop `1064b0f` was merged into the bottom layer and the official GitHub stack CLI rebased the upper layers. Share-dialog conflict resolution preserves both mounted-request safeguards and the new focus/retry behavior; both sets of regression tests remain. Demo and test instructions retain the upstream rehearsal and local browser-suite guidance.
+
+The combined tree passes **344 frontend tests**, **267 backend tests**, TypeScript, and the production build. Native browser checks also verified mute and follow saves during token renewal, persistent connection dialogs, and focus through connection pagination. Hosted signed-in acceptance, email delivery, monitoring, and disposable-viewer smoke configuration remain release follow-ups. The newly added upstream Playwright suite has not yet been run in this worktree.
+
+## December 2 reviewed promotions and follow recovery
+
+[PR #26](https://github.com/Jnuso/OdinStream/pull/26), [PR #24](https://github.com/Jnuso/OdinStream/pull/24), and [PR #23](https://github.com/Jnuso/OdinStream/pull/23) were reviewed, approved, and merged in that order. PR #24's single stylesheet conflict was resolved by preserving both spoiler/country-picker controls and the newer Library styles. Its reconciled tree passed 205 frontend tests, 256 backend tests, TypeScript, the production build, and GitHub database checks. PR #23's final frontend/backend checks passed before promotion to main at `5f5f9ee`.
+
+The remaining native stack #28 is now #25 → #27 → #29 → [#30](https://github.com/Jnuso/OdinStream/pull/30), based on develop. After the promotion merges, the bottom layer was synchronized with develop and the official GitHub stack CLI restacked the follow-ups. All three existing layers retained identical file contents. PR #25 is mergeable again; these follow-up PRs remain unmerged.
+
+PR #30 keeps suggested follow actions guarded until refreshed server status arrives, prevents stale actions after read failures, and recovers on retry without duplicating the saved write. Focus remains on pending actions and returns to the stable Find people heading after retry. All 287 frontend tests, TypeScript, build, and lint pass; native browser checks confirmed refresh failure, retry, and keyboard focus. Remote checks are tracked in the PR. Hosted acceptance, email delivery, monitoring, and disposable-viewer smoke configuration remain separate release work.
+
 ## December 2 PR 27 review fixes
 
 [PR #27](https://github.com/Jnuso/OdinStream/pull/27) collects the follow-up fixes in separate commits. Native GitHub stack #28 orders ready-for-review [PR #25](https://github.com/Jnuso/OdinStream/pull/25) before #27, with `develop` as the stack base. Manage their dependency through the native stack rather than manually retargeting #27. It fixes loading-layout scroll restoration and stores separate scroll positions for repeated visits to the same route. Native browser traversal preserved two Library positions (approximately 630px and 1,259px) and the intervening title position (2,944px).

@@ -263,6 +263,55 @@ it("aborts an obsolete mute lookup when the account token changes", async () => 
   expect(screen.getByRole("button", { name: "Unmute" })).toBeTruthy();
 });
 
+it.each([false, true])("keeps a completed mute change when a pre-save token-refresh read arrives late (muted: %s)", async initiallyMuted => {
+  let finishRead!: (response: Response) => void;
+  let finishWrite!: (response: Response) => void;
+  let reads = 0;
+  const initial = { items: initiallyMuted ? [{ target_id: "other", kind: "mute" }] : [] };
+  vi.stubGlobal("fetch", vi.fn((_path: string, options?: RequestInit) => {
+    if (options?.method) return new Promise<Response>(resolve => { finishWrite = resolve; });
+    return ++reads === 1 ? Promise.resolve(Response.json(initial))
+      : new Promise<Response>(resolve => { finishRead = resolve; });
+  }));
+  const actions = { profileId: "other", name: "Other Viewer", onChanged: vi.fn(), onBlocked: vi.fn() };
+  const view = render(<ProfileSafetyActions {...actions} token="old-token" />);
+  openMoreActions();
+  const button = await screen.findByRole("button", { name: initiallyMuted ? "Unmute" : "Mute", exact: true });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  view.rerender(<ProfileSafetyActions {...actions} token="new-token" />);
+  await waitFor(() => expect(reads).toBe(2));
+  await act(async () => finishWrite(new Response(null, { status: 204 })));
+  await screen.findByRole("button", { name: initiallyMuted ? "Mute" : "Unmute", exact: true });
+  await act(async () => finishRead(Response.json(initial)));
+  expect(screen.getByRole("button", { name: initiallyMuted ? "Mute" : "Unmute", exact: true })).toBeTruthy();
+  expect(actions.onChanged).toHaveBeenCalledOnce();
+});
+
+it.each(["block", "mute"] as const)("does not restore a removed %s from an obsolete settings read", async kind => {
+  let finishRead!: (response: Response) => void;
+  let finishWrite!: (response: Response) => void;
+  let reads = 0;
+  const initial = { items: [{ target_id: "other", kind, display_name: "Other", handle: "other" }] };
+  vi.stubGlobal("fetch", vi.fn((_path: string, options?: RequestInit) => {
+    if (options?.method) return new Promise<Response>(resolve => { finishWrite = resolve; });
+    return ++reads === 1 ? Promise.resolve(Response.json(initial))
+      : new Promise<Response>(resolve => { finishRead = resolve; });
+  }));
+  const changed = vi.fn();
+  const view = render(<ProfileSafetySettings token="old-token" onChanged={changed} />);
+  const label = `${kind === "block" ? "Unblock" : "Unmute"} Other`;
+  const remove = await screen.findByRole("button", { name: label });
+  view.rerender(<ProfileSafetySettings token="new-token" onChanged={changed} />);
+  await waitFor(() => expect(reads).toBe(2));
+  fireEvent.click(remove);
+  await act(async () => finishWrite(new Response(null, { status: 204 })));
+  await screen.findByText("You haven’t blocked or muted anyone.");
+  await act(async () => finishRead(Response.json(initial)));
+  expect(screen.queryByRole("button", { name: label })).toBeNull();
+  expect(changed).toHaveBeenCalledOnce();
+});
+
 it("retries mute status and offers Unmute when the profile was already muted", async () => {
   const request = vi.fn()
     .mockResolvedValueOnce(Response.json({}, { status: 503 }))
@@ -527,6 +576,30 @@ it.each([
   expect(props.onOpenProfile).toHaveBeenCalledWith("sam");
 });
 
+it.each(["followers", "following"])("keeps the %s dialog open through token renewal but hides it on account change", async direction => {
+  const label = direction === "followers" ? "Followers" : "Following";
+  const request = vi.fn(async (url: string, _options?: RequestInit) => {
+    if (url.includes("/connections/")) return Response.json({ items: [{ user_id: "sam", display_name: "Sam", handle: "sam.watches" }], next_offset: null });
+    return Response.json(url.endsWith("/posts") ? { items: [] }
+      : { ...profile, id: url.includes("/profiles/other") ? "other" : "me", follower_count: 1, following_count: 1 });
+  });
+  vi.stubGlobal("fetch", request);
+  const view = render(<Profile {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: `1 ${label}` }));
+  const dialog = screen.getByRole("dialog", { name: label });
+  const account = await screen.findByRole("button", { name: /sam.watches/i });
+  account.focus();
+  view.rerender(<Profile {...props} token="renewed-token" />);
+  expect(screen.getByRole("dialog", { name: label })).toBe(dialog);
+  expect(document.activeElement).toBe(account);
+  await waitFor(() => expect(request.mock.calls.some(([url, options]) => url.includes("/connections/")
+    && new Headers(options?.headers).get("Authorization") === "Bearer renewed-token")).toBe(true));
+  view.rerender(<Profile {...props} token="other-token" viewerId="other" />);
+  expect(screen.queryByRole("dialog", { name: label })).toBeNull();
+  await screen.findByRole("button", { name: `1 ${label}` });
+  expect(screen.queryByRole("dialog", { name: label })).toBeNull();
+});
+
 it("shows private profile posts to approved followers", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith("/posts") ? { items: [] }
     : { ...profile, id: "other", bio: "Movie nights", viewer_follows: true, can_view_posts: true }))));
@@ -547,4 +620,26 @@ it("can cancel a pending private follow request", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Cancel request" }));
   expect(await screen.findByRole("button", { name: "Request to follow" })).toBeTruthy();
   expect(fetchMock.mock.calls.some(([url, options]) => url.endsWith("/follow") && options?.method === "DELETE")).toBe(true);
+});
+
+
+it.each(["block", "mute"])("clears an obsolete safety-list error after a successful %s removal", async kind => {
+  const entry = { target_id: "other", kind, display_name: "Other", handle: "other" };
+  let finish!: (response: Response) => void;
+  let reads = 0;
+  vi.stubGlobal("fetch", vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "DELETE") return new Promise<Response>(resolve => { finish = resolve; });
+    return Promise.resolve(++reads === 1 ? Response.json({ items: [entry] })
+      : Response.json({ message: "Temporary outage" }, { status: 503 }));
+  }));
+  const changed = vi.fn();
+  const view = render(<ProfileSafetySettings token="first" onChanged={changed} />);
+  fireEvent.click(await screen.findByRole("button", { name: `${kind === "block" ? "Unblock" : "Unmute"} Other` }));
+  view.rerender(<ProfileSafetySettings token="renewed" onChanged={changed} />);
+  await screen.findByRole("alert");
+  await act(async () => finish(new Response(null, { status: 204 })));
+  await screen.findByText(`${kind === "block" ? "Unblocked" : "Unmuted"} Other.`);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry account list" })).toBeNull();
+  expect(changed).toHaveBeenCalledOnce();
 });

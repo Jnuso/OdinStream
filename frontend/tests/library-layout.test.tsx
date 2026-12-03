@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { clearCatalogCache } from "../src/data/catalogCache";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Library from "../src/components/Library";
 
 beforeEach(() => {
@@ -188,4 +188,26 @@ it("starts a show directly from the Watchlist", async () => {
   await screen.findByRole("heading", { name: "Your watchlist is empty" });
   selectView("Watching");
   await screen.findByRole("link", { name: "Slow Horses" });
+});
+
+
+it.each([["Pause", false], ["Resume watching", false], ["Pause", true], ["Resume watching", true]] as const)("keeps a stable focus target after %s moves a Library row (moved away: %s)", async (action, movedAway) => {
+  const original = fixture();
+  let finish!: () => void;
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "PATCH") return new Promise<Response>(resolve => { finish = () => { void original(input, init).then(resolve); }; });
+    return original(input, init);
+  }));
+  render(<><Library token="token" /><button>Other action</button></>);
+  await screen.findByText("Andor");
+  if (action === "Resume watching") screen.getByText("Paused, 1 show").closest("details")!.open = true;
+  const menu = screen.getByLabelText(`Actions for ${action === "Pause" ? "Andor" : "Fargo"}`).closest("details")!;
+  menu.open = true;
+  const button = within(menu).getByRole("button", { name: action, exact: true });
+  button.focus();
+  fireEvent.click(button);
+  const other = screen.getByRole("button", { name: "Other action" });
+  if (movedAway) other.focus();
+  await act(async () => finish());
+  await waitFor(() => expect(document.activeElement).toBe(movedAway ? other : screen.getByRole("heading", { name: "My Library" })));
 });

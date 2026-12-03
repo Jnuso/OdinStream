@@ -58,7 +58,7 @@ export default function AppRoutes({ route }: { route: Route }) {
         }} onSignIn={signIn} onBrowse={() => setPage("home")}
         onImport={signedIn ? openLibraryImport : undefined} />;
     case "stats":
-      return token ? <ViewingStats key={viewerId} token={token} cache={caches.stats} onLibrary={() => setPage("library")} />
+      return token ? <ViewingStats key={`${viewerId}:${caches.statsVersion}`} token={token} cache={caches.stats} onLibrary={() => setPage("library")} />
         : <section><div className="page-heading"><h1>Viewing stats</h1></div>
           <SignInPrompt text="Sign in to see your viewing stats." onSignIn={signIn} /></section>;
     case "search":
@@ -75,7 +75,7 @@ export default function AppRoutes({ route }: { route: Route }) {
         <div className="page-heading"><h1>Activity</h1></div>
         {token ? <Activity token={token} cache={caches.activity} viewerId={viewerId} scope={feed}
           onScope={scope => navigateRoute({ name: "activity", tab: scope === "public" ? "everyone" : "following" })}
-          onEdit={editReview} onPostDeleted={caches.refreshReviews}
+          onEdit={editReview} onPostDeleted={caches.refreshReviews} onUpvotePersisted={caches.refreshSocial}
           reloadKey={caches.socialVersion}
           inbox={shareActions ? { active: route.tab === "inbox", count: unseenShares.count, onOpen: openInbox, content: <ShareInbox key={viewerId} {...shareActions} /> } : undefined}
           people={<FindPeople key={viewerId} token={token} onOpenProfile={openProfile} onChange={caches.refreshSocial} />} />

@@ -7,14 +7,89 @@ import { useFollowRequests } from "../src/data/useFollowRequests";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 const changed = vi.fn();
 const open = vi.fn();
-function Harness({ owner = "me", reloadKey = 0 }: { owner?: string; reloadKey?: number }) {
-  const model = useFollowRequests(owner, owner, true, reloadKey, changed);
+function Harness({ owner = "me", token = owner, reloadKey = 0 }: { owner?: string; token?: string; reloadKey?: number }) {
+  const model = useFollowRequests(token, owner, true, reloadKey, changed);
   return <FollowRequests key={owner} model={model} onOpenProfile={open} />;
 }
 const people = [
   { user_id: "maya", display_name: "Maya", handle: "maya.watches", created_at: "2026-11-19T12:00:00Z" },
   { user_id: "leo", display_name: "Leo", handle: "leo", created_at: "2026-11-19T13:00:00Z" },
 ];
+
+it.each([
+  { action: "approve", refresh: "token" }, { action: "decline", refresh: "token" },
+  { action: "approve", refresh: "cache" }, { action: "decline", refresh: "cache" },
+] as const)("preserves a pending $action across a $refresh refresh", async ({ action, refresh }) => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn((_input: RequestInfo | URL, options?: RequestInit) => options?.method === "POST"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json({ items: [people[0]], next_offset: null })));
+  vi.stubGlobal("fetch", request);
+  const view = render(<Harness />);
+  const label = `${action === "approve" ? "Approve" : "Decline"} Maya`;
+  const button = await screen.findByRole("button", { name: label });
+  button.focus();
+  fireEvent.click(button);
+  view.rerender(<Harness token={refresh === "token" ? "renewed-token" : "me"} reloadKey={refresh === "cache" ? 1 : 0} />);
+  // Let the hook's scheduled refresh run while the mutation is still pending.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button);
+  expect(request.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(changed).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: label })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow requests" }));
+});
+
+it("keeps an approval error when an older background refresh arrives late", async () => {
+  let finishRead!: (response: Response) => void;
+  let reads = 0;
+  const page = { items: [people[0]], next_offset: null };
+  vi.stubGlobal("fetch", vi.fn((_input: RequestInfo | URL, options?: RequestInit) => {
+    if (options?.method === "POST") return Promise.resolve(Response.json({ message: "Please retry approval." }, { status: 503 }));
+    return ++reads === 1 ? Promise.resolve(Response.json(page))
+      : new Promise<Response>(resolve => { finishRead = resolve; });
+  }));
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  try {
+    render(<Harness />);
+    const approve = await screen.findByRole("button", { name: "Approve Maya" });
+    fireEvent.focus(window);
+    await waitFor(() => expect(reads).toBe(2));
+    fireEvent.click(approve);
+    expect((await screen.findByRole("alert")).textContent).toContain("Please retry approval.");
+    await act(async () => finishRead(Response.json(page)));
+    expect(screen.getByRole("alert").textContent).toContain("Please retry approval.");
+    expect(changed).not.toHaveBeenCalled();
+  } finally { visibility.mockRestore(); }
+});
+
+it("retries a failed pending approval with the renewed token", async () => {
+  let finish!: (response: Response) => void;
+  let writes = 0;
+  const request = vi.fn((_input: RequestInfo | URL, options?: RequestInit) => {
+    if (options?.method === "POST") return ++writes === 1
+      ? new Promise<Response>(resolve => { finish = resolve; })
+      : Promise.resolve(new Response(null, { status: 204 }));
+    return Promise.resolve(Response.json({ items: [people[0]], next_offset: null }));
+  });
+  vi.stubGlobal("fetch", request);
+  const view = render(<Harness />);
+  const approve = await screen.findByRole("button", { name: "Approve Maya" });
+  approve.focus();
+  fireEvent.click(approve);
+  view.rerender(<Harness token="renewed-token" />);
+  await act(async () => finish(Response.json({ message: "Please retry." }, { status: 503 })));
+  expect((await screen.findByRole("alert")).textContent).toContain("Please retry.");
+  expect(approve.getAttribute("aria-disabled")).toBe("false");
+  fireEvent.click(approve);
+  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  const tokens = request.mock.calls.filter(([, options]) => options?.method === "POST")
+    .map(([, options]) => new Headers(options?.headers).get("Authorization"));
+  expect(tokens).toEqual(["Bearer me", "Bearer renewed-token"]);
+  expect(screen.queryByRole("button", { name: "Approve Maya" })).toBeNull();
+});
 function fixture({ fail = false, paginated = false } = {}) {
   let items = [...people];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

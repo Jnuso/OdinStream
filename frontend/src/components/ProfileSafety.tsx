@@ -24,6 +24,7 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
   const [muteNotice, setMuteNotice] = useState("");
   const mounted = useRef(true);
   const pending = useRef(false);
+  const statusRead = useRef<AbortController | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -40,6 +41,7 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
 
   useEffect(() => {
     const controller = new AbortController();
+    statusRead.current = controller;
     void api<{ items: SafetyEntry[] }>("/api/me/profile-safety", token, { signal: controller.signal }).then(data => {
       if (controller.signal.aborted) return;
       setMuted(data.items?.some(item => item.target_id === profileId && item.kind === "mute") ?? false);
@@ -61,6 +63,7 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
     setMuteNotice("");
     try {
       await changeSafety(token, profileId, kind, kind === "mute" && muted ? "DELETE" : "PUT");
+      statusRead.current?.abort();
       onChanged();
       if (!mounted.current) return;
       if (kind === "block") {
@@ -68,6 +71,7 @@ export function ProfileSafetyActions({ token, profileId, name, onChanged, onBloc
         onBlocked();
       } else {
         setMuted(!muted);
+        setMuteLoadFailed(false);
         setMuteNotice(`${muted ? "Unmuted" : "Muted"} ${name}.`);
       }
     } catch {
@@ -112,6 +116,7 @@ export default function ProfileSafetySettings({ token, onChanged }: { token: str
   const heading = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(true);
   const pending = useRef(false);
+  const listRead = useRef<AbortController | null>(null);
   const [items, setItems] = useState<SafetyEntry[] | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -125,14 +130,15 @@ export default function ProfileSafetySettings({ token, onChanged }: { token: str
   }, []);
 
   useEffect(() => {
-    let active = true;
-    void api<{ items: SafetyEntry[] }>("/api/me/profile-safety", token).then(data => {
-      if (active) {
+    const controller = new AbortController();
+    listRead.current = controller;
+    void api<{ items: SafetyEntry[] }>("/api/me/profile-safety", token, { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) {
         setItems(data.items ?? []);
         setLoadFailed(false);
       }
-    }).catch(() => { if (active) setLoadFailed(true); });
-    return () => { active = false; };
+    }).catch(() => { if (!controller.signal.aborted) setLoadFailed(true); });
+    return () => controller.abort();
   }, [token, attempt]);
 
   async function remove(item: SafetyEntry, trigger: HTMLButtonElement) {
@@ -143,10 +149,12 @@ export default function ProfileSafetySettings({ token, onChanged }: { token: str
     setNotice("");
     try {
       await changeSafety(token, item.target_id, item.kind, "DELETE");
+      listRead.current?.abort();
       onChanged();
       if (!mounted.current) return;
       if (document.activeElement === trigger || document.activeElement === document.body) heading.current?.focus();
       setItems(previous => previous?.filter(entry => entry.target_id !== item.target_id || entry.kind !== item.kind) ?? []);
+      setLoadFailed(false);
       setNotice(`${item.kind === "block" ? "Unblocked" : "Unmuted"} ${item.display_name}.`);
     } catch {
       if (mounted.current) setError("Couldn’t save this change. Please try again.");

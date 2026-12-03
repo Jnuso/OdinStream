@@ -535,6 +535,42 @@ it.each(["feed", "profile/me"])("refreshes Picks after deleting a review from %s
   expect(recommendationRequests).toBe(2);
 });
 
+it.each(["feed", "profile/me"])("refreshes an already open stats page when deletion from %s finishes after navigation", async route => {
+  let finishDelete!: (response: Response) => void;
+  let deleted = false;
+  let statsReads = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/me/setup") return Response.json({ setup_complete: true });
+    if (path === "/api/me/profile") return Response.json(profile);
+    if (path === "/api/feed" || path === `/api/profiles/${id}/posts`) return Response.json({ items: deleted ? [] : [post], next_offset: null });
+    if (path === "/api/posts/post" && options?.method === "DELETE") return new Promise<Response>(resolve => {
+      finishDelete = response => { deleted = true; resolve(response); };
+    });
+    if (path === "/api/me/stats") {
+      statsReads += 1;
+      return Response.json({ titles: 0, movies: 0, shows: 0, next_offset: null,
+        ratings: deleted ? [] : [{ stars: 4.5, count: 1 }],
+        catalog: { minutes: 0, runtime_titles: 0, genre_titles: 0, genres: [] } });
+    }
+    return Response.json({ items: [], next_offset: null });
+  }));
+  window.history.replaceState(null, "", "/#/stats");
+  render(<App />);
+  await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
+  await screen.findByText("4.5 stars");
+  await visit(route);
+  fireEvent.click(await screen.findByText("Review actions"));
+  fireEvent.click(screen.getByRole("button", { name: "Delete", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete review" }));
+  await visit("stats");
+  await screen.findByText("4.5 stars");
+  expect(statsReads).toBe(1);
+  await act(async () => finishDelete(new Response(null, { status: 204 })));
+  await screen.findByText("Ratings you post will appear here.");
+  expect(statsReads).toBe(2);
+});
+
 it("refreshes Picks when a recommendation is saved from its details", async () => {
   let saved = false;
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

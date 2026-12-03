@@ -139,7 +139,10 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
       libraryCache.invalidate();
       onActivityChange?.();
       if (!mounted.current) return;
-      if (!belongsToView(status) && (document.activeElement === trigger || document.activeElement === document.body)) libraryHeading.current?.focus();
+      const movesGroup = (entry.status === "paused") !== (status === "paused");
+      if ((!belongsToView(status) || movesGroup) && (document.activeElement === trigger || document.activeElement === document.body)) {
+        libraryHeading.current?.focus();
+      }
       setItems(previous => previous.flatMap(item => item.id !== entry.id ? [item]
         : belongsToView(status) ? [{ ...item, status }] : []));
       setRevision(value => value + 1);

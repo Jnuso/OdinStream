@@ -84,7 +84,7 @@ export default function Profile({
   const [attempt, setAttempt] = useState(0);
   const [followBusy, setFollowBusy] = useState(false);
   const [connections, setConnections] = useState<{
-    token: string; target: string; direction: ConnectionDirection;
+    owner: string; target: string; direction: ConnectionDirection;
   } | null>(null);
   const [picture, setPicture] = useState<{ token: string; target: string; url: string } | null>(null);
   const hasPicture = loadedFor?.token === token && loadedFor.target === target && profile?.has_picture;
@@ -238,7 +238,7 @@ export default function Profile({
                 : <><strong>{profile.following_count}</strong> Following</>;
               return canViewConnections ? (
                 <button key={direction} type="button" aria-haspopup="dialog"
-                  onClick={() => setConnections({ token, target, direction })}>
+                  onClick={() => setConnections({ owner: viewerId, target, direction })}>
                   {stat}
                 </button>
               ) : <span key={direction}>{stat}</span>;
@@ -257,7 +257,7 @@ export default function Profile({
           Follow requests {requestCount}
         </button>}
       </div>}
-      {canViewConnections && connections?.target === target && connections.token === token && (
+      {canViewConnections && connections?.target === target && connections.owner === viewerId && (
         <ProfileConnections
           token={token}
           profileId={target}
@@ -297,11 +297,11 @@ export default function Profile({
             viewerId={viewerId}
 
             onEdit={onEdit}
-            onDeleted={() => {
+            onPersisted={() => {
               ownProfile?.posts.invalidate();
-              setAttempt((value) => value + 1);
               (onPostDeleted ?? onChanged)();
             }}
+            onDeleted={() => setAttempt(value => value + 1)}
             empty={
               <section className="empty">
                 <h2>No reviews yet.</h2>

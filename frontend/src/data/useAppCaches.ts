@@ -13,6 +13,7 @@ export function useAppCaches(token: string | null, viewerId: string, feed: "foll
   const [favoriteVersion, setFavoriteVersion] = useState(0);
   const [recommendationVersion, setRecommendationVersion] = useState(0);
   const [progressVersion, setProgressVersion] = useState(0);
+  const [reviewVersion, setReviewVersion] = useState(0);
 
   const library = useMemo(() => createLibraryCache(token), [token]);
   const activeLibrary = useRef(library);
@@ -28,7 +29,8 @@ export function useAppCaches(token: string | null, viewerId: string, feed: "foll
   const picksVersion = libraryVersion + favoriteVersion + recommendationVersion;
   const picksKey = useMemo(() => ({ token, picksVersion }), [token, picksVersion]);
   const recommendations = useMemo(() => picksKey.token ? createRecommendationCaches(picksKey.token) : undefined, [picksKey]);
-  const statsKey = useMemo(() => ({ token, libraryVersion, progressVersion }), [token, libraryVersion, progressVersion]);
+  const statsVersion = libraryVersion + progressVersion + reviewVersion;
+  const statsKey = useMemo(() => ({ token, statsVersion }), [token, statsVersion]);
   const stats = useMemo(() => createPageCache(() => fetchViewingStats(statsKey.token!)), [statsKey]);
 
   const refreshSocial = () => {
@@ -38,9 +40,12 @@ export function useAppCaches(token: string | null, viewerId: string, feed: "foll
     if (activeViewer.current === viewerId) setRecommendationVersion(value => value + 1);
   };
   return {
-    library, preferences, activity, profile, recommendations, stats, socialVersion, libraryVersion, favoriteVersion, progressVersion,
+    library, preferences, activity, profile, recommendations, stats, statsVersion, socialVersion, libraryVersion, favoriteVersion, progressVersion,
     refreshSocial, refreshPicks,
-    refreshReviews: () => { stats.invalidate(); refreshSocial(); refreshPicks(); },
+    refreshReviews: () => {
+      if (activeViewer.current !== viewerId) return;
+      setReviewVersion(value => value + 1); refreshSocial(); refreshPicks();
+    },
     refreshProgress: () => {
       if (activeViewer.current !== viewerId) return;
       setProgressVersion(value => value + 1); refreshPicks();
