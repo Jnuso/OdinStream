@@ -15,6 +15,8 @@ For a separate QA stack with real Auth/API/SQL checks, see [local integration in
 
 ## GitHub Actions migrations
 
+README-only edits are excluded from migration and local integration workflow path filters. SQL, configuration, database tests, and workflow changes still trigger their existing checks; manual migration runs retain their deployment behavior.
+
 `.github/workflows/database-migrations.yml` tests migrations and database policies in a local PostgreSQL instance on pull requests. After the tests pass on a push to `main` involving `supabase/` or the workflow, it applies pending migrations to the configured development project. A manual run is allowed only for `main` and can apply pending migrations; it is not a dry run. Deployments are serialized. Do not use this environment for production.
 
 ### Develop branch deployment

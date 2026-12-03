@@ -25,7 +25,19 @@ Run just the browser suite with `npm --prefix frontend run test:e2e`. Run the
 database policy suite separately with Docker and the pinned Supabase CLI.
 [Local Supabase setup](../supabase/README.md)
 
-## Live TMDB API checks
+## CI change detection
+
+Frontend and backend workflows always publish their existing checks, but skip dependency installation, tests, builds, audits, Playwright browser checks, and Python lint when the complete diff contains only `documentation/**` or the explicitly listed README/agent guidance files in `ci_changes.py`. A small standard-library regression suite and the diff check still run. Database, integration, and API deployment-candidate workflows retain their path filters and exclude the backend or Supabase README where applicable. Check the **Detect documentation-only changes** step for the decision and the **Skip expensive validation for documentation** step for confirmation.
+
+Push checks compare the previous and new commit. Pull request checks compare the complete PR against its merge base: adding a docs commit to a PR that still contains code does not bypass validation. New branches, unavailable diffs, manual runs, and merge-queue runs use full validation. Workflow changes and moves of code into documentation also run full validation. This keeps required check names available instead of leaving a path-filtered workflow pending.
+
+Run the detector's unit and temporary-repository tests without external services:
+
+```powershell
+python -m unittest discover -s tests -p 'test_ci_changes.py' -v
+```
+
+## TMDB smoke checks
 
 These read-only smoke tests check movie and TV search, title details, season episodes, country-specific watch-provider response structure, Breaking Bad US subscription providers, and retrieval of its poster image. Watch-provider information comes from TMDB's JustWatch-powered endpoints; no separate JustWatch API is used. Availability varies, so the tests do not require a particular provider or country to be present. These checks exercise TMDB directly. For OdinStream's backend suite, see [backend setup](../backend/README.md#run-the-test-suite); for deployed API and viewer checks, see [the deployment runbook](../documentation/project/deployment-runbook.md#verification).
 
