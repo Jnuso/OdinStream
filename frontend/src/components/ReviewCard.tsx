@@ -1,6 +1,6 @@
 import RouteLink from "./RouteLink";
 import { useEffect, useRef, useState } from "react";
-import { avatarColor, formatYear, initials, type Review } from "../data/social";
+import { avatarColor, fetchProfilePicture, formatYear, initials, type Review } from "../data/social";
 import { cachedCatalog } from "../data/catalogCache";
 import { api } from "../data/api";
 import Poster from "./Poster";
@@ -29,6 +29,10 @@ export default function ReviewCard({
   const year = formatYear(post.release_date);
   const catalogPath = `/api/catalog/${post.media_type}/${post.tmdb_id}`;
   const [catalogPoster, setCatalogPoster] = useState<{ path: string; posterPath: string } | null>(null);
+  const { id: authorId, has_picture: hasPicture } = post.author;
+  const [authorPicture, setAuthorPicture] = useState<{ authorId: string; token: string; url: string } | null>(null);
+  const pictureUrl = hasPicture && authorPicture?.authorId === authorId && authorPicture.token === token
+    ? authorPicture.url : undefined;
   const [revealed, setRevealed] = useState(isOwn);
   const reviewText = useRef<HTMLParagraphElement>(null);
   const revealTrigger = useRef<HTMLButtonElement | null>(null);
@@ -56,6 +60,15 @@ export default function ReviewCard({
       .catch(() => {});
     return () => { active = false; };
   }, [catalogPath, compact, post.poster_path]);
+
+  useEffect(() => {
+    if (compact || !token || !hasPicture) return;
+    let active = true;
+    fetchProfilePicture(token, authorId)
+      .then(url => { if (active) setAuthorPicture({ authorId, token, url }); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [authorId, compact, hasPicture, token]);
 
   const date = new Date(post.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   const rating = <span className="stars" aria-label={`${post.rating} out of 5 stars`}>
@@ -151,7 +164,10 @@ export default function ReviewCard({
     <article className="post-card" aria-label={`${post.author.display_name} on ${post.title_name}`}>
       <div className="post-author">
         <RouteLink className="author-link" to={profileRoute}>
-          <span className={`avatar ${avatarColor(post.author.id)}`}>{initials(post.author.display_name)}</span>
+          <span className={`avatar ${avatarColor(authorId)}`} aria-hidden="true">
+            {pictureUrl ? <img src={pictureUrl} alt="" onError={() => setAuthorPicture(null)} />
+              : initials(post.author.display_name)}
+          </span>
           <span>
             <strong>{post.author.display_name}</strong>
             <small>@{post.author.handle}</small>

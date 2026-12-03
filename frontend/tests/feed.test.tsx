@@ -18,6 +18,29 @@ function deferred() {
   return { promise: new Promise<ReturnType<typeof page>>(done => { resolve = done; }), resolve: (data: ReturnType<typeof page>) => resolve(data) };
 }
 
+it("shows profile pictures in Everyone and falls back to initials", async () => {
+  const first = { ...page("First review").items[0], poster_path: "/poster.jpg" };
+  const author = { id: "other", display_name: "Other Author", handle: "other", has_picture: true };
+  const second = { ...first, id: "second", title_name: "Second review", author };
+  const third = { ...second, id: "third", title_name: "Third review" };
+  fetchMock.mockResolvedValue({ items: [first, second, third], next_offset: null });
+  const picture = vi.fn(async (_path: string, _options: RequestInit) => Response.json({ jpeg: "photo" }));
+  vi.stubGlobal("fetch", picture);
+  render(<Activity {...props} scope="public" />);
+
+  const firstAvatar = (await screen.findByRole("article", { name: "Me on First review" })).querySelector(".avatar");
+  expect(firstAvatar?.textContent).toBe("M");
+  const picturedCards = screen.getAllByRole("article", { name: /^Other Author on/ });
+  const avatars = picturedCards.map(card => card.querySelector(".avatar"));
+  await waitFor(() => expect(avatars.map(avatar => avatar?.querySelector("img")?.getAttribute("src")))
+    .toEqual(["data:image/jpeg;base64,photo", "data:image/jpeg;base64,photo"]));
+  expect(picture).toHaveBeenCalledOnce();
+  expect(picture.mock.calls[0][0]).toMatch(/\/api\/profiles\/other\/picture$/);
+  expect(new Headers(picture.mock.calls[0][1].headers).get("Authorization")).toBe("Bearer token");
+  fireEvent.error(avatars[0]!.querySelector("img")!);
+  expect(avatars[0]?.textContent).toBe("OA");
+});
+
 it("adds and removes a vote without reordering Everyone", async () => {
   const [first, second] = ["First review", "Second review"].map(title => ({
     ...page(title).items[0], id: title === "First review" ? "first" : "second",

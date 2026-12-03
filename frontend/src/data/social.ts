@@ -20,7 +20,7 @@ export type Post = {
   viewer_follows?: boolean;
   upvote_count?: number;
   viewer_upvoted?: boolean;
-  author: { id: string; display_name: string; handle: string };
+  author: { id: string; display_name: string; handle: string; has_picture?: boolean };
 };
 
 export type Profile = {
@@ -72,6 +72,20 @@ export async function fetchFeed(token: string, scope: "public" | "following", of
 
 export async function fetchProfile(token: string, profileId: string): Promise<Profile> {
   return api<Profile>(`/api/profiles/${profileId}`, token);
+}
+
+const pendingPictures = new Map<string, Promise<string>>();
+
+export function fetchProfilePicture(token: string, profileId: string): Promise<string> {
+  const key = JSON.stringify([token, profileId]);
+  const existing = pendingPictures.get(key);
+  if (existing) return existing;
+
+  const request = api<{ jpeg: string }>(`/api/profiles/${profileId}/picture`, token)
+    .then(({ jpeg }) => `data:image/jpeg;base64,${jpeg}`)
+    .finally(() => pendingPictures.delete(key));
+  pendingPictures.set(key, request);
+  return request;
 }
 
 export type ProfilePostsPage = { items: Post[]; next_offset: number | null };

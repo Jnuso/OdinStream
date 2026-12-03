@@ -1079,6 +1079,7 @@ footer button {
 .author-link small, .suggested-user .author-link small { font-size: 11px; }
 .author-link > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .author-link .avatar { width: 32px; height: 32px; font-size: 12px; }
+.author-link .avatar img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .post-author time { font-size: 11px; white-space: nowrap; }
 .post-review { min-width: 0; padding-top: 0; }
 .post-review > .eyebrow { font-size: 11px; }

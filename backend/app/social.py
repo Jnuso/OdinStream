@@ -27,10 +27,11 @@ router = APIRouter(prefix="/api", tags=["social"])
 MediaType = Literal["movie", "tv"]
 SafetyAction = Literal["block", "mute"]
 HANDLE = re.compile(r"^[A-Za-z0-9_.]{3,30}$")
+# Read optional picture metadata while the backend and database deploy separately.
 POST_COLUMNS = """post.id, post.media_type, post.tmdb_id, post.title_name, post.poster_path,
     post.release_date, post.rating, post.review, post.spoiler, post.created_at, post.updated_at,
-    author.user_id as author_id, author.display_name as author_name, author.handle as author_handle"""
-# Read optional picture metadata while the backend and database deploy separately.
+    author.user_id as author_id, author.display_name as author_name, author.handle as author_handle,
+    (to_jsonb(author)->>'picture_jpeg') is not null as author_has_picture"""
 PROFILE_COLUMNS = """profile.user_id, profile.display_name, profile.handle,
     (to_jsonb(profile)->>'picture_jpeg') is not null as has_picture,
     case when profile.visibility = 'private' and profile.user_id <> nullif(current_setting('app.user_id', true), '')::uuid
@@ -89,6 +90,7 @@ def shape_post(row: dict) -> dict:
             "id": str(row["author_id"]),
             "display_name": row["author_name"],
             "handle": row["author_handle"],
+            "has_picture": row.get("author_has_picture", False),
         },
     }
 

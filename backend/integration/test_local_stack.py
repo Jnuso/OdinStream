@@ -9,6 +9,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from html.parser import HTMLParser
+from io import BytesIO
 import os
 from pathlib import Path
 import secrets
@@ -24,6 +25,7 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.db import close_pools, get_pool, user_connection
 from app.main import app
@@ -264,6 +266,29 @@ class LocalStackTest(unittest.TestCase):
                 "select current_user, current_setting('app.user_id', true)").fetchone()
             self.assertEqual(role, self.role)
             self.assertIn(owner, (None, ""))
+
+    def test_everyone_reports_whether_the_author_has_a_profile_picture(self):
+        author_id, _, author = self.viewer("public")
+        _, _, reader = self.viewer("public")
+        with patch("app.social.tmdb_get", side_effect=catalog_fixture):
+            post = self.client.post("/api/titles/movie/603/posts", headers=author, json={"rating": 4})
+        self.assertEqual(post.status_code, 201, post.text)
+        post_id = post.json()["id"]
+
+        def everyone_author():
+            feed = self.client.get("/api/feed?scope=public", headers=reader)
+            self.assertEqual(feed.status_code, 200, feed.text)
+            return next(item["author"] for item in feed.json()["items"] if item["id"] == post_id)
+
+        self.assertIs(everyone_author()["has_picture"], False)
+        image = BytesIO()
+        Image.new("RGB", (16, 16), "red").save(image, format="JPEG")
+        jpeg = base64.b64encode(image.getvalue()).decode("ascii")
+        upload = self.client.put("/api/me/profile/picture", headers=author, json={"jpeg": jpeg})
+        self.assertEqual(upload.status_code, 204, upload.text)
+        self.assertIs(everyone_author()["has_picture"], True)
+        picture = self.client.get(f"/api/profiles/{author_id}/picture", headers=reader)
+        self.assertEqual(picture.status_code, 200, picture.text)
 
     def test_everyone_upvote_can_be_added_and_removed(self):
         _, _, author = self.viewer("public")
