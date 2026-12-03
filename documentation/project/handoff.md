@@ -2,6 +2,14 @@
 
 Entries are newest first. Older sections retain the evidence and open issues from that review; use the latest entry for current status.
 
+## December 3 develop integration and interaction recovery
+
+PR #27 has merged. The remaining native stack is [#29](https://github.com/Jnuso/OdinStream/pull/29) → [#30](https://github.com/Jnuso/OdinStream/pull/30), based on develop. PR #30 was rebased onto the updated #29, preserving episode reviews, reversible upvotes, author pictures, the Library redesign, and streaming-service selection. Conflict resolution retains both upvote callbacks and persisted-deletion notifications, plus pagination and session-renewal tests.
+
+Completed upvotes now update the same viewer after token renewal, invalidate the active cache, and survive late pre-save feed reads. Switching viewers discards the old completion. The combined branch passed **366 frontend tests**, **289 backend tests**, TypeScript, production build, and lint before the subsequent streaming-picker fix; frontend/backend CI also passed at `367350e`.
+
+Streaming-service search and catalog retries now focus the search field before removing the Retry button. Both regressions failed before the fix; all 26 focused picker/preferences/setup tests and TypeScript pass afterward. A native browser fixture verified focus during loading and after results arrive for both retry paths. Final-head checks are tracked in the PR. No new migration was introduced by these fixes; the upstream migrations retain their own develop CI evidence. Hosted acceptance remains separate.
+
 ## December 2 session recovery and latest develop integration
 
 [PR #30](https://github.com/Jnuso/OdinStream/pull/30) now also prevents late safety reads from overwriting completed block/mute changes, preserves pending follow approvals across token renewal, and keeps connection dialogs open for the same viewer. Completed review deletions refresh account caches after navigation, including active viewing statistics. Connection pagination retains keyboard focus through loading, retry, and the final page.
