@@ -41,10 +41,20 @@ FAVORITE_GENRES = (
 )
 STREAMING_SERVICES = (
     "Netflix",
+    "Amazon Prime Video",
+    "Disney+",
+    "Hulu",
     "Max",
     "Apple TV+",
-    "Hulu",
-    "Disney+",
+    "Paramount Plus Essential",
+    "Peacock Premium",
+    "Starz",
+    "Crunchyroll",
+    "AMC+",
+    "Discovery +",
+    "MGM Plus",
+    "BritBox",
+    "Shudder",
 )
 
 

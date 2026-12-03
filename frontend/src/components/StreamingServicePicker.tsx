@@ -1,51 +1,176 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../data/api";
 import { createPageCache } from "../data/pageCache";
 import { preferenceOptions } from "../data/preferencesCache";
+import Modal from "./Modal";
+import "./StreamingServicePicker.css";
 
-const initialLimit = 8;
-const servicesCache = createPageCache(async () => {
-  const { items } = await api<{ items: string[] }>("/api/catalog/streaming-services");
-  if (!items?.length) throw new Error("Streaming services are unavailable.");
+const servicesPath = "/api/catalog/streaming-services";
+const popularCache = createPageCache(async () => {
+  const { items } = await api<{ items: string[] }>(`${servicesPath}/popular`);
+  return items;
+});
+const directoryCache = createPageCache(async () => {
+  const { items } = await api<{ items: string[] }>(`${servicesPath}?view=directory`);
   return items;
 });
 
-export default function StreamingServicePicker({ selected, onToggle, setup = false }: {
-  selected: string[];
-  onToggle: (name: string) => void;
-  setup?: boolean;
-}) {
-  const listId = useId();
-  const [items, setItems] = useState(() => servicesCache.peek() ?? preferenceOptions.streaming_services);
-  const [expanded, setExpanded] = useState(false);
+const serviceLabels: Record<string, string> = {
+  "Amazon Prime Video": "Prime Video",
+  "Apple TV+": "Apple TV",
+  Max: "HBO Max",
+  "Paramount Plus Essential": "Paramount+ Essential",
+  "Paramount Plus Premium": "Paramount+ Premium",
+  "Peacock Premium": "Peacock",
+  Starz: "STARZ",
+  "Discovery +": "discovery+",
+  "MGM Plus": "MGM+",
+};
+const equivalentServices: Record<string, string> = {
+  "Amazon Prime Video with Ads": "Amazon Prime Video",
+  "Peacock Premium Plus": "Peacock Premium",
+};
+
+function serviceName(name: string) {
+  return equivalentServices[name] ?? name;
+}
+
+function searchKey(value: string) {
+  return value.toLowerCase().replaceAll("+", "plus").replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+type Selections = { selected: string[]; onToggle: (name: string) => void };
+
+function ServiceOptions({ items, selected, onToggle }: Selections & { items: string[] }) {
+  return <div className="service-picker-options">
+    {[...new Set(items.map(serviceName))].map(name => {
+      const saved = selected.find(item => serviceName(item) === name);
+      return <label className="service-picker-option" key={name}>
+        <input type="checkbox" checked={saved !== undefined} onChange={() => onToggle(saved ?? name)} />
+        <span>{serviceLabels[name] ?? name}</span>
+      </label>;
+    })}
+  </div>;
+}
+
+function SearchField({ query, onChange }: { query: string; onChange: (value: string) => void }) {
+  const id = useId();
+  function preventSubmit(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
+  }
+  return <div className="setup-field service-picker-search">
+    <label htmlFor={id}>Search streaming services</label>
+    <input id={id} type="search" value={query} onChange={event => onChange(event.target.value)}
+      onKeyDown={preventSubmit} autoComplete="off" maxLength={100} placeholder="Enter a service name" />
+  </div>;
+}
+
+function ServiceCatalog({ onClose, ...choices }: Selections & { onClose: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [query, setQuery] = useState("");
+  const [items, setItems] = useState(directoryCache.peekFresh);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
-    void servicesCache.load().then(
+    directoryCache.load().then(
       data => { if (active) setItems(data); },
       () => { if (active) setFailed(true); },
     );
     return () => { active = false; };
   }, [attempt]);
 
-  const options = [...new Set([...items, ...selected])];
-  const visible = options.filter((name, index) => expanded || index < initialLimit || selected.includes(name));
+  const keyword = searchKey(query);
+  const visible = [...new Set([...(items ?? []), ...choices.selected].map(serviceName))]
+    .filter(name => searchKey(name).includes(keyword) || searchKey(serviceLabels[name] ?? name).includes(keyword))
+    .sort((a, b) => (serviceLabels[a] ?? a).localeCompare(serviceLabels[b] ?? b, "en"));
 
-  return <>
-    <div id={listId} className={setup ? "setup-choices" : "streaming-service-options"}>
-      {visible.map(name => <label className={setup ? "setup-choice" : "service-check"} key={name}>
-        <input type="checkbox" checked={selected.includes(name)} onChange={() => onToggle(name)} />{name}
-      </label>)}
-    </div>
-    {items.length > initialLimit && <button type="button" className="secondary streaming-service-action" aria-controls={listId}
-      aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-      {expanded ? "See fewer services" : "See more services"}
-    </button>}
-    {failed && <button type="button" className="secondary streaming-service-action" onClick={() => {
-      setFailed(false);
-      setAttempt(value => value + 1);
-    }}>Retry loading more services</button>}
-  </>;
+  return createPortal(
+    <Modal label="Streaming service catalog" onClose={onClose} className="service-catalog-screen" initialFocus={heading}>
+      <div className="service-catalog-content">
+        <header className="page-heading">
+          <button type="button" className="secondary service-catalog-back" onClick={onClose}>
+            <span aria-hidden="true">← </span>Back to services
+          </button>
+          <h1 ref={heading} tabIndex={-1}>Streaming service catalog</h1>
+          <p>Choose the U.S. services you use.</p>
+        </header>
+        <SearchField query={query} onChange={setQuery} />
+        {failed ? <div className="service-picker-status">
+          <p role="alert">The streaming service catalog couldn’t load.</p>
+          <button type="button" className="secondary" onClick={() => {
+            setFailed(false);
+            setAttempt(value => value + 1);
+          }}>Retry catalog</button>
+        </div> : !items && <p className="service-picker-status muted" role="status">Loading streaming services…</p>}
+        {items && !visible.length && <p className="service-picker-status muted" role="status">No matching services.</p>}
+        <ServiceOptions items={visible} {...choices} />
+      </div>
+    </Modal>,
+    document.body,
+  );
+}
+
+export default function StreamingServicePicker(choices: Selections) {
+  const [popular, setPopular] = useState(() => popularCache.peek() ?? preferenceOptions.streaming_services);
+  const [query, setQuery] = useState("");
+  const [result, setResult] = useState<{ query: string; items?: string[] }>();
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const search = query.trim();
+  const searching = searchKey(search).length >= 2;
+  const currentResult = result?.query === search ? result : undefined;
+
+  useEffect(() => {
+    let active = true;
+    popularCache.load().then(data => { if (active && data.length) setPopular(data); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!searching || catalogOpen) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams({ q: search });
+      api<{ items: string[] }>(`${servicesPath}/search?${params}`, undefined, { signal: controller.signal })
+        .then(({ items }) => { if (!controller.signal.aborted) setResult({ query: search, items }); })
+        .catch(() => { if (!controller.signal.aborted) setResult({ query: search }); });
+    }, 200);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [catalogOpen, search, searching, searchAttempt]);
+
+  const extraSelected = choices.selected.filter(name => !popular.includes(serviceName(name)));
+  return <div className="service-picker">
+    <SearchField query={query} onChange={value => {
+      if (value.trim() !== search) setResult(undefined);
+      setQuery(value);
+    }} />
+    {search ? <div className="service-picker-results">
+      {!searching ? <p className="muted" role="status">Enter at least two characters to search.</p>
+        : !currentResult ? <p className="muted" role="status">Searching streaming services…</p>
+          : !currentResult.items ? <>
+            <p role="alert">Streaming service search couldn’t load.</p>
+            <button type="button" className="secondary" onClick={() => {
+              setResult(undefined);
+              setSearchAttempt(value => value + 1);
+            }}>Retry search</button>
+          </> : currentResult.items.length
+            ? <ServiceOptions items={currentResult.items} {...choices} />
+            : <p className="muted" role="status">No matching services.</p>}
+    </div> : <>
+      <div role="group" aria-label="Popular services">
+        <p className="service-picker-label">Popular services</p>
+        <ServiceOptions items={popular} {...choices} />
+      </div>
+      {extraSelected.length > 0 && <div role="group" aria-label="Other selected services">
+        <p className="service-picker-label">Other selected services</p>
+        <ServiceOptions items={extraSelected} {...choices} />
+      </div>}
+    </>}
+    <button type="button" className="secondary service-picker-open" aria-haspopup="dialog"
+      onClick={() => setCatalogOpen(true)}>View full catalog</button>
+    {catalogOpen && <ServiceCatalog {...choices} onClose={() => setCatalogOpen(false)} />}
+  </div>;
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Session } from "@supabase/supabase-js";
 import Account, { AccountFavorites, AccountPreferences } from "../src/components/Account";
 import { createPreferencesCache } from "../src/data/preferencesCache";
@@ -64,7 +64,7 @@ it("opens with preloaded preferences and caches the server-confirmed save", asyn
   const preferencesFetch = vi.fn()
     .mockResolvedValueOnce(response(initial))
     .mockResolvedValueOnce(response(updated));
-  vi.stubGlobal("fetch", (input: RequestInfo | URL) => String(input).endsWith("/streaming-services")
+  vi.stubGlobal("fetch", (input: RequestInfo | URL) => String(input).includes("/streaming-services")
     ? Promise.resolve(response({}, 503))
     : preferencesFetch());
   const preferencesCache = createPreferencesCache("a");
@@ -192,26 +192,45 @@ it("keeps a deletion draft on token refresh and submits with the refreshed token
   expect(new Headers(request.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe("Bearer refreshed-a");
 });
 
-it("expands the ranked services and saves a selection from the full list", async () => {
-  const items = ["Netflix", "Max", "Hulu", "Disney+", "Prime Video", "Apple TV+", "Peacock", "Paramount+", "Crunchyroll"];
+it("opens the full catalog separately and saves a selection from it", async () => {
+  const show = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
+  const close = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "close");
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute("open", ""); } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute("open"); } },
+  });
   const initial = { favorite_genres: [], streaming_services: [] };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).endsWith("/streaming-services")) return response({ items });
+    if (String(input).includes("view=directory")) return response({ items: ["Netflix", "MUBI"] });
+    if (String(input).endsWith("/streaming-services/popular")) return response({ items: ["Netflix"] });
     return response(init?.body ? JSON.parse(String(init.body)) : initial);
   });
   vi.stubGlobal("fetch", fetchMock);
-  render(<TastePanel session={session("a")} />);
-  const expand = await screen.findByRole("button", { name: "See more services" });
-  expect(screen.queryByRole("checkbox", { name: "Crunchyroll" })).toBeNull();
-  fireEvent.click(expand);
-  fireEvent.click(screen.getByRole("checkbox", { name: "Crunchyroll" }));
-  fireEvent.click(screen.getByRole("button", { name: "See fewer services" }));
-  expect((screen.getByRole("checkbox", { name: "Crunchyroll" }) as HTMLInputElement).checked).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Save taste" }));
-  await screen.findByText("Taste saved.");
-  expect(fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")?.[1]?.body).toBe(
-    JSON.stringify({ ...initial, streaming_services: ["Crunchyroll"] }),
-  );
+  try {
+    render(<TastePanel session={session("a")} />);
+    const open = await screen.findByRole("button", { name: "View full catalog" });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("view=directory"))).toBe(false);
+    expect(screen.queryByRole("checkbox", { name: "MUBI" })).toBeNull();
+    open.focus();
+    fireEvent.click(open);
+    const catalog = screen.getByRole("dialog", { name: "Streaming service catalog" });
+    fireEvent.click(await within(catalog).findByRole("checkbox", { name: "MUBI" }));
+    fireEvent.click(within(catalog).getByRole("button", { name: "Back to services" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(open);
+    expect((screen.getByRole("checkbox", { name: "MUBI" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save taste" }));
+    await screen.findByText("Taste saved.");
+    expect(fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")?.[1]?.body).toBe(
+      JSON.stringify({ ...initial, streaming_services: ["MUBI"] }),
+    );
+  } finally {
+    cleanup();
+    if (show) Object.defineProperty(HTMLDialogElement.prototype, "showModal", show);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    if (close) Object.defineProperty(HTMLDialogElement.prototype, "close", close);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+  }
 });
 
 

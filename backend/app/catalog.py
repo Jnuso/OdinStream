@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
@@ -16,7 +17,7 @@ from fastapi import APIRouter, Depends, Query
 from app.accounts import current_user, preference_store
 from app.auth import AuthenticatedUser
 from app.errors import APIError
-from app.preferences import PreferenceStore
+from app.preferences import STREAMING_SERVICES, PreferenceStore
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
@@ -24,7 +25,9 @@ filtered_router = APIRouter(prefix="/api/me/catalog", tags=["catalog"])
 
 SERVICE_IDS = {"Netflix": {8}, "Hulu": {15}, "Disney+": {337}, "Apple TV+": {350}, "Max": {384, 1899}}
 SERVICE_NAMES = {"Netflix": {"netflix"}, "Hulu": {"hulu"}, "Disney+": {"disney plus", "disney+"},
-                 "Apple TV+": {"apple tv plus", "apple tv+"}, "Max": {"max", "hbo max"}}
+                 "Apple TV+": {"apple tv plus", "apple tv", "apple tv+"}, "Max": {"max", "hbo max"},
+                 "Amazon Prime Video": {"amazon prime video", "amazon prime video with ads", "prime video"},
+                 "Peacock Premium": {"peacock", "peacock premium", "peacock premium plus"}}
 _SERVICE_NAMES_BY_KEY = {name.casefold(): name for name in SERVICE_IDS}
 _SERVICE_NAMES_BY_KEY.update((alias, name) for name, aliases in SERVICE_NAMES.items() for alias in aliases)
 TMDB_BASE = "https://api.themoviedb.org/3"
@@ -308,13 +311,14 @@ def merge_streaming_providers(pages: Iterable[dict]) -> list[dict]:
             name = legacy_names.get(provider_id) or item.get("provider_name")
             if not isinstance(name, str) or not name.strip():
                 continue
+            name = " ".join(name.split())
             key = service_name_key(name)
             display_priorities = item.get("display_priorities")
             rank = item.get("display_priority")
             if isinstance(display_priorities, dict):
                 rank = display_priorities.get("US", rank)
             rank = rank if isinstance(rank, int) and rank >= 0 else float("inf")
-            display_name = key if key in SERVICE_IDS else " ".join(name.split())
+            display_name = _SERVICE_NAMES_BY_KEY.get(name.casefold(), name)
             provider = providers.setdefault(key, {"name": display_name, "ids": set(), "rank": rank})
             provider["ids"].add(provider_id)
             provider["rank"] = min(provider["rank"], rank)
@@ -340,9 +344,55 @@ def streaming_provider_ids(selected: list[str], *, catalog: list[dict] | None = 
     return ids
 
 
+_WATCH_PAGE_ONLY = frozenset({
+    "amazon prime video free with ads", "amazon video", "apple tv store", "google play movies",
+    "fandango", "fandango at home", "fandango at home free", "justwatch tv free", "justwatch tv store",
+    "netflix kids", "youtube", "youtube free", "youtube premium", "adult swim",
+})
+
+# Include common brand spellings when the directory uses a different name.
+_SERVICE_SEARCH_NAMES = {
+    "Apple TV+": "apple tv plus", "Max": "hbo max", "Disney+": "disney plus",
+    "AMC+": "amc plus", "Discovery +": "discovery plus", "Starz": "stars", "ViX": "vix",
+    "MGM Plus": "mgm+", "Amazon Prime Video": "prime video ultra",
+}
+
+
+def _search_key(value: str) -> str:
+    return re.sub(r"[^\w]+", "", value.casefold().replace("+", " plus "))
+
+
+def _selectable_service_names() -> set[str]:
+    names = set(STREAMING_SERVICES)
+    names.update(provider["name"] for provider in streaming_providers() if provider["name"].casefold() not in _WATCH_PAGE_ONLY)
+    return names
+
+
 @router.get("/streaming-services")
-def list_streaming_services() -> dict:
+def list_streaming_services(view: Literal["directory"] | None = None) -> dict:
+    if view == "directory":
+        return {"items": sorted(_selectable_service_names(), key=str.casefold)}
     return {"items": [provider["name"] for provider in streaming_providers()]}
+
+
+@router.get("/streaming-services/popular")
+def popular_streaming_services() -> dict:
+    return {"items": list(STREAMING_SERVICES)}
+
+
+@router.get("/streaming-services/search")
+def search_streaming_services(q: str = Query(max_length=100)) -> dict:
+    query = _search_key(q)
+    if not query:
+        return {"items": []}
+    matches = []
+    for name in _selectable_service_names():
+        keys = (_search_key(name), _search_key(_SERVICE_SEARCH_NAMES.get(name, "")))
+        if any(query in key for key in keys):
+            rank = 0 if query in keys else 1 if any(key.startswith(query) for key in keys) else 2
+            matches.append((rank, name))
+    matches.sort(key=lambda match: (match[0], match[1].casefold()))
+    return {"items": [name for _, name in matches[:12]]}
 
 
 @router.get("/trending")

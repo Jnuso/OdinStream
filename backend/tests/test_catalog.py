@@ -10,7 +10,7 @@ import jwt
 from fastapi.testclient import TestClient
 
 from app.accounts import preference_store
-from app.catalog import cached_tmdb_response, clear_tmdb_cache, tmdb_get
+from app.catalog import cached_tmdb_response, clear_tmdb_cache, streaming_provider_ids, tmdb_get
 from app.errors import APIError
 from app.main import app
 from app.settings import Settings, get_settings
@@ -55,6 +55,34 @@ class CatalogTest(unittest.TestCase):
             ("/watch/providers/movie", {"watch_region": "US"}),
             ("/watch/providers/tv", {"watch_region": "US"}),
         ])
+
+    def test_popular_services_do_not_load_the_directory(self):
+        with patch("app.catalog.tmdb_get") as fetch:
+            response = self.client.get("/api/catalog/streaming-services/popular")
+        self.assertEqual(response.status_code, 200)
+        names = response.json()["items"]
+        self.assertEqual(len(set(names)), 15)
+        self.assertIn("Starz", names)
+        self.assertNotIn("Amazon Video", names)
+        fetch.assert_not_called()
+
+    def test_service_directory_search_is_bounded_and_preserves_distinct_plans(self):
+        names = ["Amazon Prime Video", "Amazon Prime Video with Ads", "Amazon Prime Video Free with Ads",
+                 "Amazon Video", "Peacock Premium", "Peacock Premium Plus", "Paramount Plus Premium",
+                 *(f"Specialty {i:02d}" for i in range(20))]
+        providers = {"results": [{"provider_id": 1000 + i, "provider_name": name} for i, name in enumerate(names)]}
+        with patch("app.catalog.tmdb_get", return_value=providers):
+            base = "/api/catalog/streaming-services"
+            self.assertEqual(self.client.get(f"{base}/search", params={"q": "hbo max"}).json()["items"], ["Max"])
+            self.assertEqual(len(self.client.get(f"{base}/search", params={"q": "specialty"}).json()["items"]), 12)
+            catalog = self.client.get(base, params={"view": "directory"}).json()["items"]
+            self.assertEqual(streaming_provider_ids(["Amazon Prime Video with Ads"]), {1000, 1001})
+
+        self.assertEqual(catalog, sorted(catalog, key=str.casefold))
+        self.assertIn("Paramount Plus Premium", catalog)
+        self.assertIn("Specialty 19", catalog)
+        for name in names[1:4] + ["Peacock Premium Plus"]:
+            self.assertNotIn(name, catalog)
 
     def test_trending_excludes_people_and_adult_titles(self):
         movies = [

@@ -401,7 +401,7 @@ it("defaults Home to saved services, preserves the viewer's choice, and refreshe
     const url = new URL(String(input), "http://localhost");
     if (url.pathname === "/api/me/setup") return Response.json({ setup_complete: true });
     if (url.pathname === "/api/me/profile") return Response.json(profile);
-    if (url.pathname === "/api/catalog/streaming-services") return Response.json({ items: ["Netflix", "Max"] });
+    if (url.pathname === "/api/catalog/streaming-services/popular") return Response.json({ items: ["Netflix", "Max"] });
     if (url.pathname === "/api/me/preferences") {
       if (init?.method === "PUT") preferences = JSON.parse(String(init.body));
       return Response.json(preferences);
@@ -429,7 +429,7 @@ it("defaults Home to saved services, preserves the viewer's choice, and refreshe
   expect(requests).toEqual(["Streaming original", "Unfiltered original"]);
 
   await visit("profile/me/settings/recommendations");
-  fireEvent.click(await screen.findByRole("checkbox", { name: "Max" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "HBO Max" }));
   fireEvent.click(screen.getByRole("button", { name: "Save taste" }));
   await screen.findByText("Taste saved.");
   await visit("home");

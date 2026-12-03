@@ -1106,8 +1106,6 @@ footer button {
 .account-preferences legend { font-size: 14px; font-weight: 600; margin: 0 0 14px; }
 .account-preferences .service-check { display: inline-flex; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid #ffffff1c; border-radius: 8px; font-size: 13px; cursor: pointer; }
 .account-preferences .service-check:has(input:checked) { background: var(--accent-soft); border-color: var(--line); }
-.streaming-service-options { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; }
-.streaming-service-action { margin-top: 10px; }
 .account-preferences input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
 .account-danger { max-width: none; margin-top: 24px; padding: 28px; border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--line)); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); border-radius: 12px; }
 .account-danger h2 { margin-bottom: 12px; }
