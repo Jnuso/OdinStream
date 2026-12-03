@@ -23,7 +23,7 @@ class FakeStore:
     def __init__(self):
         self.posts = {}
         self.follows = set()
-        self.profiles = {}
+        self.profile_rows = {}
         self.pictures = {}
 
     def profile_picture(self, viewer_id, profile_id):
@@ -33,17 +33,17 @@ class FakeStore:
         self.pictures[user_id] = picture
 
     def profile(self, viewer_id, profile_id):
-        row = self.profiles.get(profile_id)
+        row = self.profile_rows.get(profile_id)
         if row is None:
             raise APIError(404, "profile_not_found", "Profile not found.")
         return {**row, "viewer_follows": (viewer_id, profile_id) in self.follows}
 
     def profiles(self, viewer_id, limit):
-        return [self.profile(viewer_id, key) for key in list(self.profiles)[:limit]
+        return [self.profile(viewer_id, key) for key in list(self.profile_rows)[:limit]
                 if key != viewer_id]
 
     def update_profile(self, user_id, display_name, handle, bio):
-        self.profiles[user_id] = {"id": user_id, "display_name": display_name, "handle": handle, "bio": bio}
+        self.profile_rows[user_id] = {"id": user_id, "display_name": display_name, "handle": handle, "bio": bio}
         return self.profile(user_id, user_id)
 
     def feed(self, user_id, scope, limit, offset):
@@ -94,7 +94,7 @@ class FakeStore:
         self.posts.pop(str(post_id))
 
     def follow(self, user_id, profile_id):
-        if profile_id not in self.profiles:
+        if profile_id not in self.profile_rows:
             raise APIError(404, "profile_not_found", "Profile not found.")
         self.follows.add((user_id, profile_id))
 
@@ -114,8 +114,8 @@ class SocialTest(unittest.TestCase):
         app.dependency_overrides[social_store] = lambda: self.store
         self.client = TestClient(app, client=(self.id(), 50000))
         self.user_a, self.user_b = str(uuid4()), str(uuid4())
-        self.store.profiles[self.user_a] = {"id": self.user_a, "display_name": "Ada", "handle": "ada.111111", "bio": ""}
-        self.store.profiles[self.user_b] = {"id": self.user_b, "display_name": "Grace", "handle": "grace.222222", "bio": ""}
+        self.store.profile_rows[self.user_a] = {"id": self.user_a, "display_name": "Ada", "handle": "ada.111111", "bio": ""}
+        self.store.profile_rows[self.user_b] = {"id": self.user_b, "display_name": "Grace", "handle": "grace.222222", "bio": ""}
 
     def tearDown(self):
         app.dependency_overrides.clear()
@@ -170,7 +170,7 @@ class SocialTest(unittest.TestCase):
                 self.assertFalse(photo.getexif())
                 self.assertTrue({"comment", "icc_profile", "xmp"}.isdisjoint(photo.info))
             saved.append(stored)
-        self.assertNotEqual(*saved)
+        self.assertNotEqual(saved[0], saved[1])
         self.assertEqual(self.client.get(own).status_code, 401)
         self.assertEqual(self.client.get(other, headers=headers).status_code, 404)
         for invalid in ("invalid!", "/9j//9k="):

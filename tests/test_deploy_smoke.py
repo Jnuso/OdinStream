@@ -82,9 +82,10 @@ def _request(
             hdrs = {k.lower(): v for k, v in resp.headers.items()}
             return HttpResult(status=resp.status, headers=hdrs, body_text=raw.decode("utf-8", errors="replace"), body_bytes=raw)
     except urllib.error.HTTPError as exc:
-        raw = exc.read().decode("utf-8", errors="replace")
-        hdrs = {k.lower(): v for k, v in exc.headers.items()}
-        return HttpResult(status=exc.code, headers=hdrs, body_text=raw)
+        with exc:
+            raw = exc.read().decode("utf-8", errors="replace")
+            hdrs = {k.lower(): v for k, v in exc.headers.items()}
+            return HttpResult(status=exc.code, headers=hdrs, body_text=raw)
 
 
 def _join(base_url: str, path: str) -> str:
@@ -152,7 +153,11 @@ def check_frontend(frontend: str, timeout: float) -> None:
 def check_public_api(base_url: str, frontend: str, timeout: float) -> None:
     for path in ("/health", "/ready"):
         status = _request(_join(base_url, path), timeout=timeout)
-        if status.status != 200 or status.json().get("status") != "ok":
+        try:
+            payload = status.json() if status.status == 200 else None
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"{path} returned invalid JSON (HTTP {status.status}).") from exc
+        if not isinstance(payload, dict) or payload.get("status") != "ok":
             raise RuntimeError(f"{path} did not report ok (HTTP {status.status}).")
     for media_type, name, title_id in (("movie", "Inception", 27205), ("tv", "Breaking Bad", 1396)):
         query = urllib.parse.urlencode({"query": name, "media_type": media_type})

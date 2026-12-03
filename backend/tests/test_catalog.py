@@ -73,6 +73,41 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual([item["id"] for item in response.json()["items"]], list(range(10, 16)))
         self.assertEqual(response.json()["items"][0]["backdrop_path"], "/wide.jpg")
 
+    def test_trending_recovers_after_tmdb_returns_an_invalid_results_shape(self):
+        self.assert_trending_recovers(200, {"results": None}, 502, "catalog_upstream_error")
+
+    def test_trending_recovers_after_tmdb_rate_limits_the_request(self):
+        self.assert_trending_recovers(429, {"status_message": "Rate limited"}, 503, "catalog_rate_limited")
+
+    def assert_trending_recovers(self, upstream_status, error_body, api_status, error_code):
+        replies = iter([
+            (upstream_status, error_body),
+            (200, {"results": [{"id": 42, "media_type": "movie", "title": "Recovered"}]}),
+        ])
+        requests = []
+
+        def respond(request):
+            requests.append(request.url.path)
+            status, body = next(replies)
+            return httpx.Response(status, json=body)
+
+        with (
+            httpx.Client(base_url="https://tmdb.example.test", transport=httpx.MockTransport(respond)) as upstream,
+            patch("app.catalog._get_client", return_value=upstream),
+            patch.dict("os.environ", {"TMDB_READ_ACCESS_TOKEN": "test-token"}),
+        ):
+            failed = self.client.get("/api/catalog/trending")
+            recovered = self.client.get("/api/catalog/trending")
+            cached = self.client.get("/api/catalog/trending")
+
+        self.assertEqual(failed.status_code, api_status)
+        self.assertEqual(failed.json()["error"], error_code)
+        self.assertEqual(recovered.status_code, 200)
+        self.assertEqual([item["id"] for item in recovered.json()["items"]], [42])
+        self.assertEqual(cached.status_code, 200)
+        self.assertEqual(cached.json(), recovered.json())
+        self.assertEqual(requests, ["/trending/all/week", "/trending/all/week"])
+
     def test_card_subscriptions_return_only_unique_us_subscription_names(self):
         providers = {"results": {
             "US": {"flatrate": [{"provider_name": "Netflix"}, {"provider_name": "netflix"}, None],
@@ -261,8 +296,12 @@ class CatalogTest(unittest.TestCase):
         valid = {"results": {"US": {"flatrate": [{"provider_id": 8}]}}}
         invalid = {"results": {"US": {"flatrate": [{"provider_name": "Netflix"}]}}}
         appended = {"append_to_response": "watch/providers,aggregate_credits"}
+        standalone_requests = []
 
         def upstream(request):
+            if request.url.path.endswith("/watch/providers"):
+                standalone_requests.append(request.url.path)
+                return httpx.Response(200, json=valid)
             data = invalid if request.url.path.endswith("/2") else valid
             return httpx.Response(200, json={"watch/providers": data})
 
@@ -278,6 +317,9 @@ class CatalogTest(unittest.TestCase):
             self.assertIsNone(cached_tmdb_response("/tv/2/watch/providers"))
             self.assertIsNone(cached_tmdb_response("/tv/3/watch/providers"))
             self.assertIsNone(cached_tmdb_response("/movie/1/watch/providers"))
+            self.assertEqual(tmdb_get("/tv/2/watch/providers"), valid)
+            self.assertEqual(tmdb_get("/tv/2/watch/providers"), valid)
+            self.assertEqual(standalone_requests, ["/3/tv/2/watch/providers"])
             now.return_value = 9.0
             tmdb_get("/tv/1", appended)
             now.return_value = 11.0

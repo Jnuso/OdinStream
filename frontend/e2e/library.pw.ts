@@ -19,6 +19,7 @@ for (const saveFailure of [null, 429, 503]) {
     const entry = { id: "fixture-entry", media_type: "movie", tmdb_id: 603, status: "watchlist" };
     let saved = false;
     let writes = 0;
+    const firstWrite = Promise.withResolvers<void>();
     await page.route("**/auth/v1/**", route => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith("/token")) {
@@ -37,8 +38,11 @@ for (const saveFailure of [null, 429, 503]) {
       if (path === "/api/me/saved-titles" && request.method() === "POST") {
         expect(request.headers().authorization).toBe(`Bearer ${accessToken}`);
         expect(request.postDataJSON()).toEqual({ media_type: "movie", tmdb_id: 603, status: "watchlist" });
-        if (++writes === 1 && saveFailure !== null) {
-          return route.fulfill({ status: saveFailure, json: { message: "Unable to save. Try again." } });
+        if (++writes === 1) {
+          await firstWrite.promise;
+          if (saveFailure !== null) {
+            return route.fulfill({ status: saveFailure, json: { message: "Unable to save. Try again." } });
+          }
         }
         saved = true;
         return route.fulfill({ status: 201, json: entry });
@@ -54,7 +58,13 @@ for (const saveFailure of [null, 429, 503]) {
     await expect(page).toHaveURL(/#\/home$/);
 
     await page.goto("/#/title/movie/603");
-    await page.getByRole("button", { name: "Add to watchlist" }).click();
+    try {
+      await page.getByRole("button", { name: "Add to watchlist" }).click();
+      await expect(page.getByRole("button", { name: "Adding…" })).toBeDisabled();
+      await expect(page.getByText("Added to your watchlist.")).toHaveCount(0);
+    } finally {
+      firstWrite.resolve();
+    }
     if (saveFailure !== null) {
       await expect(page.getByText("Unable to save. Try again.")).toBeVisible();
       await expect(page.getByRole("combobox", { name: "Viewing status" })).toHaveCount(0);

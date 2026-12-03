@@ -6,15 +6,30 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import BytesIO, StringIO
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.response import addinfourl
 from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 
 from test_deploy_smoke import (
-    HttpResult, SMOKE_CREDENTIALS, _request, main, run_public_post_deploy, run_viewer_smoke, wait_for_revision,
+    HttpResult, SMOKE_CREDENTIALS, _request, check_public_api, main, run_public_post_deploy, run_viewer_smoke,
+    wait_for_revision,
 )
 
 
 class SmokeTransportChecks(unittest.TestCase):
+    @patch("test_deploy_smoke.urllib.request.build_opener")
+    def test_failed_probe_releases_response_stream(self, opener):
+        url = "https://api.example.invalid/ready"
+        stream = BytesIO(b'{"status":"database_unavailable"}')
+        opener.return_value.open.side_effect = HTTPError(url, 503, "Unavailable", {"Retry-After": "3"}, stream)
+
+        result = _request(url)
+
+        self.assertEqual(result.status, 503)
+        self.assertEqual(result.headers["retry-after"], "3")
+        self.assertEqual(result.json(), {"status": "database_unavailable"})
+        self.assertTrue(stream.closed)
+
     @patch("test_deploy_smoke.urllib.request.build_opener")
     def test_signed_request_rejects_plain_http_before_opening_a_connection(self, opener):
         for name in ("authorization", "ApiKey"):
@@ -75,6 +90,23 @@ class SmokeCommandChecks(unittest.TestCase):
 
 class RevisionWaitChecks(unittest.TestCase):
     @patch("test_deploy_smoke.sleep")
+    @patch("test_deploy_smoke.monotonic", side_effect=[0, 0, 1, 16, 17, 32])
+    @patch("test_deploy_smoke._request")
+    def test_rollout_recovers_from_timeout_and_invalid_health_body(self, request, _monotonic, sleep):
+        revision = "a" * 40
+        headers = {"x-odinstream-revision": revision}
+        request.side_effect = [
+            TimeoutError("deployment has not started serving"),
+            HttpResult(200, headers, "<html>gateway starting</html>"),
+            HttpResult(200, headers, '{"status":"ok"}'),
+        ]
+
+        wait_for_revision("https://api.example.invalid", revision, 35, 10)
+
+        self.assertEqual([probe.kwargs["timeout"] for probe in request.call_args_list], [10, 10, 3])
+        self.assertEqual([pause.args for pause in sleep.call_args_list], [(15,), (15,)])
+
+    @patch("test_deploy_smoke.sleep")
     @patch("test_deploy_smoke.monotonic", side_effect=[0, 0, 5, 5])
     @patch("test_deploy_smoke._request")
     def test_timeout_identifies_the_last_observed_revision(self, request, _monotonic, _sleep):
@@ -99,6 +131,31 @@ class RevisionWaitChecks(unittest.TestCase):
 
 class PublicSmokeChecks(unittest.TestCase):
     origin = "https://app.example.invalid"
+
+    @patch("test_deploy_smoke._request")
+    def test_ready_http_200_with_malformed_body_identifies_the_probe(self, request):
+        for body, reason in (("<html>gateway</html>", "returned invalid JSON"), ("[]", "did not report ok")):
+            with self.subTest(body=body):
+                request.side_effect = [HttpResult(200, {}, '{"status":"ok"}'), HttpResult(200, {}, body)]
+                with self.assertRaisesRegex(RuntimeError, rf"/ready {reason} \(HTTP 200\)"):
+                    check_public_api("https://api.example.invalid", self.origin, timeout=5)
+
+    @patch("test_deploy_smoke._request")
+    def test_api_liveness_does_not_hide_database_readiness_failure(self, request):
+        base = "https://api.example.invalid"
+        for status in (200, 503):
+            with self.subTest(status=status):
+                request.reset_mock()
+                request.side_effect = [
+                    HttpResult(200, {}, '{"status":"ok"}'),
+                    HttpResult(status, {}, '{"status":"database_unavailable"}'),
+                ]
+
+                with self.assertRaisesRegex(RuntimeError, rf"/ready did not report ok \(HTTP {status}\)"):
+                    check_public_api(base, self.origin, timeout=5)
+
+                self.assertEqual([probe.args[0] for probe in request.call_args_list],
+                                 [f"{base}/health", f"{base}/ready"])
 
     @staticmethod
     def frontend_responses():

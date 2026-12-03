@@ -100,6 +100,12 @@ class TestReadinessCheck(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(status, "database_unavailable")
 
+    def test_connection_alone_does_not_establish_readiness(self) -> None:
+        for row in (None, (), (0,), ("1",)):
+            with self.subTest(row=row):
+                self.assertEqual(check_database_ready(lambda: _FakePool(row=row)),
+                                 (False, "unexpected_result"))
+
 
 class TestGracefulEnrichment(unittest.TestCase):
     def tearDown(self) -> None:
