@@ -53,3 +53,22 @@ Navigation is encoded in the URL hash. Refresh and browser Back/Forward retain t
 ## Import a library
 
 Open **Profile → Settings → Import library**. Choose Letterboxd and upload its export ZIP or the `watched.csv` and `watchlist.csv` files, or choose Trakt and upload a History CSV, Watchlist CSV, or both. Movie plays become Watched, and movie watchlist rows become Watchlist. Trakt TV rows need the show's `tmdb_id`, and an episode row also needs `season_number` and `episode_number`. The importer verifies TV rows against TMDB, preserves existing entries, and reports unavailable rows. [Trakt History CSV export](https://forums.trakt.tv/t/only-as-json/52597/2)
+
+## Frontend routes
+
+The app uses hash routes. Links to titles and cast or crew can be opened directly or in a new tab.
+
+| Screen | Route |
+| --- | --- |
+| Home | `#/home` |
+| Library | `#/library`, `#/library/{status}` |
+| Viewing stats | `#/stats` |
+| Search | `#/search?q={query}`, with optional `type` and `page` |
+| Activity | `#/activity`, `#/activity/everyone`, `#/activity/inbox` |
+| Title | `#/title/{movie\|tv}/{id}`, with optional `/progress` for TV |
+| Cast & crew | `#/cast-crew/{id}/{acting\|creator\|director}` |
+| Profile | `#/profile/me`, `#/profile/{id}` |
+| Settings | `#/profile/me/settings/{profile\|taste\|people\|data\|account}` |
+| Sign in | `#/account` |
+
+`src/App.tsx` owns session and setup, while `src/AppRoutes.tsx` chooses the screen from the typed route in `src/data/routes.ts`. Title and cast and crew pages live in `src/pages/`. Shared UI lives in `src/components/`.

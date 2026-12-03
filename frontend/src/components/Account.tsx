@@ -3,40 +3,39 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../data/auth";
 import { api } from "../data/api";
 import Skeleton from "./Skeleton";
+import BrandWordmark from "./BrandWordmark";
 import FavoritesPicker from "./FavoritesPicker";
 import StreamingServicePicker from "./StreamingServicePicker";
-import { favoriteKey, type Favorite } from "../data/favorites";
+import { favoriteKey, fetchFavorites, type Favorite } from "../data/favorites";
 import { preferenceOptions, type createPreferencesCache, type Preferences } from "../data/preferencesCache";
 
 export function AccountFavorites({ token, onChange }: { token: string; onChange?: () => void }) {
   const [items, setItems] = useState<Favorite[] | null>(null);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    if (!expanded || items) return;
-    let active = true;
-    void Promise.all([
-      api<{ items: Favorite[] }>("/api/me/favorite-titles", token),
-      api<{ items: Favorite[] }>("/api/me/favorite-people", token),
-    ]).then(([titles, people]) => {
-      if (active) setItems([...titles.items, ...people.items]);
+    const controller = new AbortController();
+    void fetchFavorites(token, controller.signal).then(({ titles, people }) => {
+      if (!controller.signal.aborted) setItems([...titles, ...people]);
     }).catch((err: unknown) => {
-      if (active) setError(err instanceof Error ? err.message : "Could not load favorites.");
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Could not load favorites.");
     });
-    return () => { active = false; };
-  }, [token, attempt, expanded, items]);
+    return () => controller.abort();
+  }, [token, attempt]);
 
   async function change(item: Favorite, method: "PUT" | "DELETE") {
     if (saving) return;
     setSaving(true);
     setError("");
+    setNotice("");
     const path = item.media_type ? `favorite-titles/${item.media_type}/${item.id}` : `favorite-people/${item.id}`;
     try {
       await api(`/api/me/${path}`, token, { method });
       onChange?.();
+      setNotice("Saved");
       setItems(previous => {
         const remaining = (previous ?? []).filter(value => favoriteKey(value) !== favoriteKey(item));
         return method === "PUT" ? [item, ...remaining] : remaining;
@@ -49,17 +48,20 @@ export function AccountFavorites({ token, onChange }: { token: string; onChange?
   }
 
   return <section className="account-preferences preferences">
-    <h2>Recommendation favorites</h2>
-    <button type="button" className="secondary" aria-expanded={expanded}
-      onClick={() => setExpanded(value => !value)}>{expanded ? "Close favorites" : "Edit favorites"}</button>
-    {expanded && error && <p className="form-error" role="alert">{error}</p>}
-    {expanded && (items ? <FavoritesPicker selected={items} disabled={saving}
-      onAdd={item => void change(item, "PUT")} onRemove={item => void change(item, "DELETE")} />
+    <h2>Favorites</h2>
+    <div role="status">{notice}</div>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {items ? <>
+      <FavoritesPicker scope="titles" selected={items.filter(item => Boolean(item.media_type))} disabled={saving}
+        onAdd={item => void change(item, "PUT")} onRemove={item => void change(item, "DELETE")} />
+      <FavoritesPicker scope="people" selected={items.filter(item => !item.media_type)} disabled={saving}
+        onAdd={item => void change(item, "PUT")} onRemove={item => void change(item, "DELETE")} />
+    </>
       : error ? <button type="button" className="secondary" onClick={() => {
         setError("");
         setAttempt(value => value + 1);
       }}>Retry loading favorites</button>
-        : <Skeleton label="Loading favorites…" variant="form" />)}
+        : <Skeleton label="Loading favorites…" variant="form" />}
   </section>;
 }
 
@@ -84,7 +86,7 @@ export function AccountPreferences({ token, cache, onChange }: {
     setPreferences(null); setError(""); setMessage("");
     (currentCache?.load() ?? api<Preferences>("/api/me/preferences", tokenRef.current))
       .then(data => { if (active) setPreferences(data); })
-      .catch(err => { if (active) setError(err instanceof Error ? err.message : "Could not load preferences."); });
+      .catch(err => { if (active) setError(err instanceof Error ? err.message : "Could not load your taste."); });
     return () => { active = false; };
   }, [reload]);
 
@@ -105,8 +107,8 @@ export function AccountPreferences({ token, cache, onChange }: {
       const saved = await api<Preferences>("/api/me/preferences", tokenRef.current, { method: "PUT", body: JSON.stringify(preferences) });
       cacheRef.current?.store(saved);
       onChange?.();
-      setPreferences(saved); setMessage("Preferences saved.");
-    } catch (err) { setError(err instanceof Error ? err.message : "Could not save preferences."); }
+      setPreferences(saved); setMessage("Taste saved.");
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not save your taste."); }
     finally { setSaving(false); }
   }
 
@@ -124,13 +126,13 @@ export function AccountPreferences({ token, cache, onChange }: {
           <StreamingServicePicker selected={preferences.streaming_services} onToggle={name => toggle("streaming_services", name)} />
         </fieldset>
         <p className="muted">Availability is limited to the United States.</p>
-        <button className="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save preferences"}</button>
+        <button className="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save taste"}</button>
         {message && <p role="status">{message}</p>}
       </form>);
   else content = error
-    ? <button className="secondary" onClick={() => setReload(value => value + 1)}>Retry loading preferences</button>
-    : <Skeleton label="Loading preferences…" variant="form" />;
-  return <section className="account-preferences preferences"><h2>Genres and services</h2>
+    ? <button className="secondary" onClick={() => setReload(value => value + 1)}>Retry loading taste</button>
+    : <Skeleton label="Loading taste…" variant="form" />;
+  return <section className="account-preferences preferences"><h2>Genres and streaming services</h2>
     {error && <p className="form-error" role="alert">{error}</p>}
     {content}
   </section>;
@@ -197,7 +199,7 @@ function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => v
   return (
     <section className="account-danger">
       <h2>Delete account</h2>
-      <p>This permanently removes your profile, library, posts, and preferences. This cannot be undone.</p>
+      <p>This permanently removes your profile, library, reviews, and taste settings. This cannot be undone.</p>
       <form onSubmit={submit}>
         <label htmlFor="delete-account-password">Current password</label>
         <input
@@ -282,7 +284,7 @@ export default function Account({ session, recovery, callbackError, onClearCallb
   }
 
   if (session && !recovery && mode !== "recovery") return <section className="account-page">
-    {embedded ? <h2>Account settings</h2> : <div className="page-heading"><h1>Account settings</h1></div>}
+    {!embedded && <div className="page-heading"><h1>Account settings</h1></div>}
     {callbackError && <p className="form-error" role="alert">{callbackError}</p>}
     <section className="account-preferences">
       <h3>Sign-in details</h3>
@@ -290,10 +292,14 @@ export default function Account({ session, recovery, callbackError, onClearCallb
       <ChangeCredential field="email" />
       <ChangeCredential field="password" />
     </section>
-    <DeleteAccount token={session.access_token} onDeleted={onDeleted} />
+    {embedded ? <details className="profile-danger-zone"><summary>Danger zone</summary>
+      <DeleteAccount token={session.access_token} onDeleted={onDeleted} />
+    </details> : <DeleteAccount token={session.access_token} onDeleted={onDeleted} />}
   </section>;
 
-  return <section className="account-page account-auth"><span className="eyebrow">Your next watch starts here</span><h1>{mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : mode === "recovery" ? "Choose a new password" : "Welcome back"}</h1><p className="muted">{mode === "signup" ? "Save your favorites and share what’s worth watching." : mode === "signin" ? "Sign in to your library, reviews, and recommendations." : "Let’s get you back into your account."}</p>
+  return <section className="account-page account-auth">
+    <div className="account-auth-brand"><BrandWordmark large /></div>
+    <span className="eyebrow">Your next watch starts here</span><h1>{mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : mode === "recovery" ? "Choose a new password" : "Welcome back"}</h1><p className="muted">{mode === "signup" ? "Save your favorites and share what’s worth watching." : mode === "signin" ? "Sign in to your library, reviews, and picks." : "Let’s get you back into your account."}</p>
     <form className="composer account-form" onSubmit={submit}>
       {mode !== "recovery" && <><label htmlFor="account-email">Email</label><input id="account-email" type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" /></>}
       {mode !== "reset" && <><label htmlFor="account-password">Password</label><input id="account-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={mode === "signin" ? 1 : 8} autoComplete={mode === "signin" ? "current-password" : "new-password"} /></>}

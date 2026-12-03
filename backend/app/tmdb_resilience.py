@@ -92,8 +92,8 @@ def check_database_ready(pool_getter: Callable[[], Any]) -> tuple[bool, str]:
                 if row and row[0] == 1:
                     return True, "ok"
         return False, "unexpected_result"
-    except Exception:
-        logger.exception("Readiness check failed: database unreachable")
+    except Exception as exc:
+        logger.warning("Readiness check failed: %s", type(exc).__name__)
         return False, "database_unavailable"
 
 

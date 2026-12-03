@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import TitleDetails from "../src/components/TitleDetails";
+import TitleDetails from "../src/pages/TitlePage";
 
 const title = { id: 603, media_type: "movie", name: "The Matrix", poster_path: null, release_date: "1999-03-31", overview: "A classic.", genres: [], seasons: [], runtime: 136, availability: { flatrate: [], rent: [], buy: [], link: null } };
 const post = { id: "post", tmdb_id: 603, media_type: "movie", title_name: "The Matrix", poster_path: null, release_date: "1999-03-31", rating: 4.5, review: "Still holds up.", created_at: "2026-11-19T12:00:00Z", updated_at: "2026-11-19T12:00:00Z", author: { id: "me", display_name: "Raif", handle: "Raif" } };
@@ -27,15 +27,15 @@ function fixture(own: boolean, status: string | null = null, laterPage = false) 
 }
 it("opens a title review with the selected title", async () => {
   fixture(false); const review = vi.fn();
-  render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onOpenTitle={vi.fn()} onOpenProfile={vi.fn()} onReview={review} />);
+  render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onReview={review} />);
   await screen.findByText("No reviews yet. Share what you thought.");
-  fireEvent.click(screen.getByRole("button", { name: "Rate" }));
+  fireEvent.click(screen.getByRole("button", { name: "Write review" }));
   expect(review).toHaveBeenCalledWith(title);
 });
 
 it("recognizes a watchlisted title even on a later library page", async () => {
   const fetchMock = fixture(false, "watchlist", true);
-  render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onOpenTitle={vi.fn()} onOpenProfile={vi.fn()} />);
+  render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} />);
   const status = await screen.findByRole("combobox", { name: "Viewing status" }) as HTMLSelectElement;
   expect(status.value).toBe("watchlist");
   expect(screen.queryByRole("button", { name: "Add to watchlist" })).toBeNull();
@@ -45,7 +45,7 @@ it("recognizes a watchlisted title even on a later library page", async () => {
 
 it("updates the button immediately after adding a title", async () => {
   const fetchMock = fixture(false);
-  render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onOpenTitle={vi.fn()} onOpenProfile={vi.fn()} />);
+  render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
   const status = await screen.findByRole("combobox", { name: "Viewing status" }) as HTMLSelectElement;
   expect(status.value).toBe("watchlist");
@@ -58,16 +58,16 @@ it("updates the button immediately after adding a title", async () => {
 
 it("shows the existing watched status without offering a duplicate save", async () => {
   fixture(false, "watched");
-  render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onOpenTitle={vi.fn()} onOpenProfile={vi.fn()} />);
+  render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} />);
   const status = await screen.findByRole("combobox", { name: "Viewing status" }) as HTMLSelectElement;
   expect(status.value).toBe("watched");
   expect(screen.queryByRole("button", { name: "Add to watchlist" })).toBeNull();
 });
 it("offers to edit an existing review instead of creating a duplicate", async () => {
   fixture(true); const edit = vi.fn(); const review = vi.fn();
-  render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onOpenTitle={vi.fn()} onOpenProfile={vi.fn()} onReview={review} onEdit={edit} viewerId="me" />);
+  render(<TitleDetails token="token" selection={{ media_type: "movie", id: 603 }} onClose={vi.fn()} onReview={review} onEdit={edit} viewerId="me" />);
   expect(await screen.findByText("Still holds up.")).toBeTruthy();
-  fireEvent.click(await screen.findByRole("button", { name: "Edit rating" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit review" }));
   expect(edit).toHaveBeenCalledWith(post);
   expect(review).not.toHaveBeenCalled();
 });

@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import CatalogSearch from "../src/components/CatalogSearch";
-import Discover from "../src/components/Discover";
+import Picks from "../src/components/Picks";
 import ProviderBadge from "../src/components/ProviderBadge";
 import { clearCatalogCache } from "../src/data/catalogCache";
 
@@ -24,7 +24,7 @@ it.each([
     return Response.json({ items: [{ id: 4, name: "Example Movie", media_type: "movie" }], total_pages: 1 });
   });
   vi.stubGlobal("fetch", request);
-  render(<CatalogSearch token={null} externalQuery="example" onOpenTitle={vi.fn()} onOpenPerson={vi.fn()} />);
+  render(<CatalogSearch token={null} externalQuery="example" />);
   const retry = await screen.findByRole("button", { name: "Retry search results" });
   expect(screen.getByText(loadedName)).toBeTruthy();
   fireEvent.click(retry);
@@ -75,15 +75,15 @@ it("loads streaming badges only for visible movie and TV search results", async 
     ] });
   });
   vi.stubGlobal("fetch", request);
-  render(<CatalogSearch token={null} onOpenTitle={vi.fn()} onOpenPerson={vi.fn()} />);
+  render(<CatalogSearch token={null} />);
   fireEvent.change(screen.getByLabelText("Search catalog"), { target: { value: "example" } });
   fireEvent.click(screen.getByRole("button", { name: "Search", exact: true }));
-  await screen.findByRole("button", { name: /A director/ });
+  await screen.findByRole("link", { name: /A director/ });
   await waitFor(() => expect(callbacks).toHaveLength(2));
   expect(request).toHaveBeenCalledTimes(1);
   act(() => callbacks.forEach(notify => notify([{ isIntersecting: true }])));
-  await screen.findByRole("button", { name: /A film.*On Netflix/ });
-  await screen.findByRole("button", { name: /A show.*On Hulu/ });
+  await screen.findByRole("link", { name: /A film.*On Netflix/ });
+  await screen.findByRole("link", { name: /A show.*On Hulu/ });
   expect(request).toHaveBeenCalledTimes(3);
 });
 
@@ -93,12 +93,12 @@ it("shows cold-start feedback during a slow request and resets it when switching
   vi.stubGlobal("fetch", vi.fn((path: string) => path.includes("streaming_only=true")
     ? new Promise<Response>(resolve => { finishStreaming = resolve; })
     : new Promise<Response>(() => {})));
-  render(<Discover token="token" />);
-  expect(screen.getByRole("status", { name: "Loading recommendations…" })).toBeTruthy();
+  render(<Picks token="token" />);
+  expect(screen.getByRole("status", { name: "Loading picks…" })).toBeTruthy();
   act(() => vi.advanceTimersByTime(4_000));
   expect(screen.getByRole("status", { name: "Waking up the server…" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: Off" }));
-  expect(screen.getByRole("status", { name: "Loading recommendations…" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: false }));
+  expect(screen.getByRole("status", { name: "Loading picks…" })).toBeTruthy();
   await act(async () => finishStreaming(picks("Streaming pick")));
   expect(screen.getByText("Streaming pick")).toBeTruthy();
   expect(screen.queryByRole("status", { name: "Waking up the server…" })).toBeNull();
@@ -143,18 +143,18 @@ it("reuses fresh picks when the viewer switches back to either filter mode", asy
     }));
   });
   vi.stubGlobal("fetch", fetchMock);
-  render(<Discover token="token" />);
+  render(<Picks token="token" />);
   await screen.findByText("Any recommendation");
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: Off" }));
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: false }));
   await screen.findByText("Subscription pick");
   expect(screen.getByText("On Netflix +1")).toBeTruthy();
-  expect(screen.getByRole("button", { name: /On Netflix, Hulu.*Subscription pick/ })).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "On your streaming services" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /On Netflix, Hulu.*Subscription pick/ })).toBeTruthy();
+  expect(screen.getByText("On your services")).toBeTruthy();
   expect(screen.queryByText("Any recommendation")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: On" }));
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: true }));
   await screen.findByText("Any recommendation");
   expect(screen.queryByText("Subscription pick")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: Off" }));
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: false }));
   await screen.findByText("Subscription pick");
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
@@ -174,9 +174,9 @@ it("returns to all picks from a verified empty streaming list", async () => {
     requests.push(filtered);
     return filtered ? Response.json({ items: [], basis: "popular" }) : picks("Any recommendation");
   }));
-  render(<Discover token="token" />);
+  render(<Picks token="token" />);
   await screen.findByText("Any recommendation");
-  const filter = screen.getByRole("button", { name: "Filter by my streaming services: Off" });
+  const filter = screen.getByRole("button", { name: "On my services", pressed: false });
   fireEvent.click(filter);
 
   await screen.findByRole("heading", { name: "No picks on your saved services" });
@@ -198,22 +198,22 @@ it("refreshes both cached lists after activity or an account change", async () =
     return picks(`${mode} ${account} ${generation}`);
   });
   vi.stubGlobal("fetch", fetchMock);
-  const view = render(<Discover token="first" version={0} />);
+  const view = render(<Picks token="first" version={0} />);
   await screen.findByText("All Bearer first 1");
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: Off" }));
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: false }));
   await screen.findByText("Streaming Bearer first 1");
 
   generation = 2;
-  view.rerender(<Discover token="first" version={1} />);
+  view.rerender(<Picks token="first" version={1} />);
   expect(screen.queryByText("Streaming Bearer first 1")).toBeNull();
   await screen.findByText("Streaming Bearer first 2");
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: On" }));
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: true }));
   await screen.findByText("All Bearer first 2");
 
-  view.rerender(<Discover token="second" version={1} />);
+  view.rerender(<Picks token="second" version={1} />);
   expect(screen.queryByText("All Bearer first 2")).toBeNull();
   await screen.findByText("All Bearer second 2");
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: Off" }));
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: false }));
   await screen.findByText("Streaming Bearer second 2");
   expect(fetchMock).toHaveBeenCalledTimes(6);
 });
@@ -222,15 +222,13 @@ it("offers account settings when the viewer has no saved streaming services", as
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => String(input).includes("streaming_only=true")
     ? Response.json({ error: "no_streaming_services", message: "Choose streaming services in Account before filtering." }, { status: 422 })
     : picks("Any recommendation")));
-  const openAccount = vi.fn();
-  render(<Discover token="token" onOpenAccount={openAccount} />);
+  render(<Picks token="token" />);
   await screen.findByText("Any recommendation");
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: Off" }));
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: false }));
 
-  expect((await screen.findByRole("alert")).textContent).toContain("Choose streaming services in Account");
+  expect((await screen.findByRole("alert")).textContent).toContain("Choose streaming services in Settings > Taste");
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Manage streaming services" }));
-  expect(openAccount).toHaveBeenCalledOnce();
+  expect(screen.getByRole("link", { name: "Edit taste" }).getAttribute("href")).toBe("#/profile/me/settings/taste");
   fireEvent.click(screen.getByRole("button", { name: "Show all picks" }));
   await screen.findByText("Any recommendation");
 });
@@ -244,15 +242,15 @@ it("can retry an availability error with the service filter still on", async () 
       ? Response.json({ error: "recommendations_unavailable", message: "Streaming availability is unavailable." }, { status: 503 })
       : picks("Subscription pick");
   }));
-  render(<Discover token="token" />);
+  render(<Picks token="token" />);
   await screen.findByText("Any recommendation");
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: Off" }));
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: false }));
 
   expect((await screen.findByRole("alert")).textContent).toContain("Streaming availability is unavailable.");
   expect(screen.getByRole("button", { name: "Show all picks" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await screen.findByText("Subscription pick");
-  expect(screen.getByRole("button", { name: "Filter by my streaming services: On" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "On my services", pressed: true }).getAttribute("aria-pressed")).toBe("true");
   expect(filteredRequests).toBe(2);
 });
 
@@ -264,7 +262,7 @@ it("keeps verified streaming picks visible while retrying incomplete availabilit
     .mockReturnValueOnce(pendingRetry)
     .mockImplementationOnce(async () => picks("Refreshed pick"));
   vi.stubGlobal("fetch", fetchMock);
-  render(<Discover token="token" streamingOnly />);
+  render(<Picks token="token" streamingOnly />);
 
   await screen.findByText("Verified pick");
   expect(screen.getByRole("status").textContent).toContain("Some streaming availability could not be checked.");
@@ -289,23 +287,22 @@ it("clears retained picks when a retry finds no configured streaming services", 
     .mockResolvedValueOnce(Response.json({
       error: "no_streaming_services", message: "Choose streaming services in Account before filtering.",
     }, { status: 422 })));
-  render(<Discover token="token" streamingOnly />);
+  render(<Picks token="token" streamingOnly />);
 
   await screen.findByText("Verified pick");
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-  await screen.findByRole("button", { name: "Manage streaming services" });
+  await screen.findByText("Choose streaming services in Settings > Taste before filtering.");
   expect(screen.queryByText("Verified pick")).toBeNull();
 });
 
 it("shows popular picks for an account with no favorites", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => picks("Trending title")));
-  const onOpenTitle = vi.fn();
-  render(<Discover token="token" onOpenTitle={onOpenTitle} />);
+  render(<Picks token="token" />);
 
-  expect(await screen.findByRole("heading", { name: "Popular picks" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Trending title/ }));
-  expect(onOpenTitle).toHaveBeenCalledWith("movie", 1);
+  expect(await screen.findByText("Popular right now")).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: /Trending title/ }));
+  expect(window.location.hash).toBe("#/title/movie/1");
 });
 
 it("explains high ratings and viewing activity without implying they are favorites", async () => {
@@ -317,7 +314,7 @@ it("explains high ratings and viewing activity without implying they are favorit
     ],
     basis: "favorites",
   })));
-  render(<Discover token="token" />);
+  render(<Picks token="token" />);
 
   expect(await screen.findByText(/because you rated A rated movie highly/)).toBeTruthy();
   expect(screen.getByText(/based on what you watched/)).toBeTruthy();
@@ -330,9 +327,9 @@ it("ignores an earlier recommendation response after the filter changes", async 
   vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => String(input).includes("streaming_only")
     ? Promise.resolve(picks("Available title"))
     : pending));
-  render(<Discover token="token" />);
+  render(<Picks token="token" />);
 
-  fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: Off" }));
+  fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: false }));
   await screen.findByText("Available title");
   await act(async () => { finishPending(picks("Stale title")); });
   expect(screen.queryByText("Stale title")).toBeNull();
@@ -358,12 +355,12 @@ it("filters search using the signed-in user's saved services and keeps page navi
     throw new Error("Unexpected request");
   });
   vi.stubGlobal("fetch", fetchMock);
-  render(<CatalogSearch token="token" onOpenTitle={vi.fn()} onOpenPerson={vi.fn()} />);
+  render(<CatalogSearch token="token" />);
   fireEvent.change(screen.getByLabelText("Search catalog"), { target: { value: "show" } });
   fireEvent.click(screen.getByRole("button", { name: "Search" }));
   expect(await screen.findByText("Any title")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Filter by my streaming services: Off" }));
-  expect(await screen.findByRole("button", { name: /Available title.*On Netflix/ })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: /Available title.*On Netflix/ })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   await waitFor(() => expect(requests).toContain("/api/me/catalog/search?query=show&page=2"));
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));

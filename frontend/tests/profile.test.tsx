@@ -3,16 +3,31 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import Profile from "../src/components/Profile";
 import ProfileSafetySettings, { ProfileSafetyActions } from "../src/components/ProfileSafety";
+import { useState } from "react";
+import type { ProfileSection, ProfileSettingsSection } from "../src/data/navigation";
 
 const profile = { id: "me", display_name: "Raif", handle: "RaifR", bio: "", post_count: 0, follower_count: 0, following_count: 0, viewer_follows: false, visibility: "private" };
 const changed = vi.fn();
-const props = { token: "token", viewerId: "me", profileId: "me", reloadKey: 0, onOpenProfile: vi.fn(), onOpenTitle: vi.fn(), onEdit: vi.fn(), onChanged: changed, onOpenAccount: vi.fn() };
+const props = { token: "token", viewerId: "me", profileId: "me", reloadKey: 0, onOpenProfile: vi.fn(), onOpenTitle: vi.fn(), onEdit: vi.fn(), onChanged: changed };
 beforeEach(() => {
   vi.clearAllMocks();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+function openMoreActions() {
+  fireEvent.click(screen.getByLabelText("More profile actions"));
+}
+
+function OwnProfile() {
+  const [section, setSection] = useState<ProfileSection>("overview");
+  const [panel, setPanel] = useState<ProfileSettingsSection>();
+  return <Profile {...props} activeSection={section} settingsSection={panel} onSectionChange={(next, activePanel) => {
+    setSection(next);
+    setPanel(activePanel);
+  }} />;
+}
 
 it("keeps focus on block confirmation after a failed request so it can be retried", async () => {
   let finishBlock!: (response: Response) => void;
@@ -24,6 +39,7 @@ it("keeps focus on block confirmation after a failed request so it can be retrie
   const onBlocked = vi.fn();
   render(<ProfileSafetyActions token="token" profileId="other" name="Other Viewer"
     onChanged={vi.fn()} onBlocked={onBlocked} />);
+  openMoreActions();
   fireEvent.click(screen.getByRole("button", { name: "Block", exact: true }));
   const confirm = screen.getByRole("button", { name: "Block profile", exact: true });
   confirm.focus();
@@ -63,6 +79,7 @@ it("aborts an obsolete mute lookup when the account token changes", async () => 
   vi.stubGlobal("fetch", request);
   const actions = { profileId: "other", name: "Other Viewer", onChanged: vi.fn(), onBlocked: vi.fn() };
   const view = render(<ProfileSafetyActions {...actions} token="old-token" />);
+  openMoreActions();
   const oldSignal = request.mock.calls[0][1].signal;
   view.rerender(<ProfileSafetyActions {...actions} token="new-token" />);
   expect(oldSignal?.aborted).toBe(true);
@@ -79,6 +96,7 @@ it("retries mute status and offers Unmute when the profile was already muted", a
   vi.stubGlobal("fetch", request);
   render(<ProfileSafetyActions token="token" profileId="other" name="Other Viewer"
     onChanged={vi.fn()} onBlocked={vi.fn()} />);
+  openMoreActions();
   const retry = await screen.findByRole("button", { name: "Retry mute status" });
   expect((screen.getByRole("button", { name: "Mute" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(retry);
@@ -92,9 +110,11 @@ it("retries mute status and offers Unmute when the profile was already muted", a
 });
 
 function mockApi(failSave = false) {
+  let current = { ...profile };
   const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
     if (options?.method === "PATCH" && failSave) return new Response(JSON.stringify({ message: "That handle is taken." }), { status: 409 });
-    return new Response(JSON.stringify(url.endsWith("/posts") ? { items: [] } : profile), { status: 200 });
+    if (options?.method === "PATCH") current = { ...current, ...JSON.parse(String(options.body)) };
+    return Response.json(url.endsWith("/posts") ? { items: [] } : current);
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -117,6 +137,8 @@ it("confirms blocking a profile and allows unblocking in settings", async () => 
   });
   vi.stubGlobal("fetch", request);
   const view = render(<Profile {...props} profileId="other" onOpenProfile={onOpenProfile} onSafetyChanged={safetyChanged} />);
+  await screen.findByRole("button", { name: "Follow", exact: true });
+  openMoreActions();
   fireEvent.click(await screen.findByRole("button", { name: "Block", exact: true }));
   fireEvent.click(screen.getByRole("button", { name: "Block profile", exact: true }));
   await waitFor(() => expect(onOpenProfile).toHaveBeenCalledWith("me"));
@@ -134,29 +156,38 @@ it("confirms blocking a profile and allows unblocking in settings", async () => 
 });
 
 it("leaves empty bios blank and opens settings only on request", async () => {
-  mockApi(); render(<Profile {...props} />);
+  mockApi(); render(<OwnProfile />);
   await screen.findByRole("button", { name: "Edit profile" });
   expect(screen.queryByText(/Add a short bio|No bio yet/)).toBeNull();
   expect(screen.queryByLabelText("Display name")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
   expect((screen.getByLabelText("Bio") as HTMLTextAreaElement).value).toBe("");
-  fireEvent.click(screen.getByRole("button", { name: "Close Edit profile" }));
+  fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+  expect(screen.queryByLabelText("Display name")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("saves edited profile values and closes the dialog", async () => {
-  const fetchMock = mockApi(); render(<Profile {...props} />);
+it("saves identity and privacy from the same form and updates the header", async () => {
+  const fetchMock = mockApi(); render(<OwnProfile />);
   fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
   fireEvent.change(screen.getByLabelText("Bio"), { target: { value: "Movie nights" } });
+  fireEvent.change(screen.getByLabelText("Profile privacy"), { target: { value: "public" } });
   fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
   await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  await screen.findByText("Movie nights", { selector: ".profile-identity p" });
+  expect(screen.getByText("Public", { selector: ".profile-visibility" })).toBeTruthy();
+  expect(screen.getByText("Profile saved.")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
-  const patch = fetchMock.mock.calls.find(([, options]) => options?.method === "PATCH");
-  expect(JSON.parse(patch![1]!.body as string)).toEqual({ display_name: "Raif", handle: "RaifR", bio: "Movie nights" });
+  const patches = fetchMock.mock.calls.filter(([, options]) => options?.method === "PATCH");
+  expect(patches.map(([url]) => new URL(url, "http://localhost").pathname)).toEqual(["/api/me/profile", "/api/me/profile/visibility"]);
+  expect(patches.map(([, options]) => JSON.parse(String(options?.body)))).toEqual([
+    { display_name: "Raif", handle: "RaifR", bio: "Movie nights" },
+    { visibility: "public" },
+  ]);
 });
 
 it("keeps edits open when saving fails", async () => {
-  mockApi(true); render(<Profile {...props} />);
+  mockApi(true); render(<OwnProfile />);
   fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
   fireEvent.change(screen.getByLabelText("Bio"), { target: { value: "Keep my draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
@@ -165,15 +196,29 @@ it("keeps edits open when saving fails", async () => {
   expect(changed).not.toHaveBeenCalled();
 });
 
-it("saves privacy independently", async () => {
-  const fetchMock = mockApi(); render(<Profile {...props} />);
+it("only retries the unsaved fields after a partial failure", async () => {
+  let current = { ...profile };
+  let privacyAttempts = 0;
+  const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+    if (options?.method === "PATCH") {
+      if (url.endsWith("/visibility") && ++privacyAttempts === 1) {
+        return Response.json({ message: "Privacy could not be updated." }, { status: 503 });
+      }
+      current = { ...current, ...JSON.parse(String(options.body)) };
+    }
+    return Response.json(url.endsWith("/posts") ? { items: [] } : current);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<OwnProfile />);
   fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
+  fireEvent.change(screen.getByLabelText("Bio"), { target: { value: "Movie nights" } });
   fireEvent.change(screen.getByLabelText("Profile privacy"), { target: { value: "public" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save privacy" }));
-  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
-  const patch = fetchMock.mock.calls.find(([, options]) => options?.method === "PATCH");
-  expect(patch![0]).toContain("/api/me/profile/visibility");
-  expect(JSON.parse(patch![1]!.body as string)).toEqual({ visibility: "public" });
+  fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Some changes were saved.");
+  fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  await screen.findByText("Profile saved.");
+  expect(fetchMock.mock.calls.filter(([, options]) => options?.method === "PATCH").map(([url]) => new URL(url, "http://localhost").pathname))
+    .toEqual(["/api/me/profile", "/api/me/profile/visibility", "/api/me/profile/visibility"]);
 });
 
 it("shows a private profile identity without requesting protected posts or displaying hidden details", async () => {
@@ -231,7 +276,7 @@ it("shows private profile posts to approved followers", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith("/posts") ? { items: [] }
     : { ...profile, id: "other", bio: "Movie nights", viewer_follows: true, can_view_posts: true }))));
   render(<Profile {...props} profileId="other" />);
-  expect(await screen.findByText("No posts yet.")).toBeTruthy();
+  expect(await screen.findByText("No reviews yet.")).toBeTruthy();
   expect(screen.getByText("Movie nights")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "This profile is private." })).toBeNull();
 });

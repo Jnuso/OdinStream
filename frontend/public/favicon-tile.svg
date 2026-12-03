@@ -1,0 +1,12 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Favicon/Tile" clip-path="url(#clip0_0_14)">
+<path id="Vector" d="M100 0H28C12.536 0 0 12.536 0 28V100C0 115.464 12.536 128 28 128H100C115.464 128 128 115.464 128 100V28C128 12.536 115.464 0 100 0Z" fill="#1B1F29"/>
+<path id="Vector_2" d="M108 64C108 88.3005 88.3005 108 64 108C39.6995 108 20 88.3005 20 64C20 39.6995 39.6995 20 64 20C88.3005 20 108 39.6995 108 64Z" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" stroke="#F0F3F9"/>
+<path id="Vector_3" d="M34 68C44 52 54 52 64 68C74 84 84 84 94 68" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" stroke="#326AFF"/>
+</g>
+<defs>
+<clipPath id="clip0_0_14">
+<rect width="128" height="128" fill="white"/>
+</clipPath>
+</defs>
+</svg>

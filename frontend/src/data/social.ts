@@ -3,6 +3,8 @@ import { createPageCache } from "./pageCache";
 
 export type MediaType = "movie" | "tv";
 
+export type Review = Post;
+
 export type Post = {
   id: string;
   media_type: MediaType;

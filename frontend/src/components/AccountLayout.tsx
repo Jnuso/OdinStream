@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import { useSlowLoading, wakingUpMessage } from "../data/useSlowLoading";
+import BrandWordmark from "./BrandWordmark";
 import "./AccountLayout.css";
 
 export default function AccountLayout({ children }: { children: ReactNode }) {
   return (
     <main className="onboarding-page">
       <div className="onboarding-content">
-        <div className="onboarding-brand">Odin<span>Stream</span></div>
+        <div className="onboarding-brand"><BrandWordmark large /></div>
         <section className="onboarding-panel">{children}</section>
       </div>
     </main>

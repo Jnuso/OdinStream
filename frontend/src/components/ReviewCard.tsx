@@ -1,31 +1,29 @@
+import RouteLink from "./RouteLink";
 import { useEffect, useState } from "react";
-import { avatarColor, formatYear, initials, type Post } from "../data/social";
+import { avatarColor, formatYear, initials, type Review } from "../data/social";
 import { cachedCatalog } from "../data/catalogCache";
 import { api } from "../data/api";
 import Poster from "./Poster";
 import reviewAvatar from "../assets/review-avatar.svg";
 
-export default function PostCard({
+export default function ReviewCard({
   post,
   isOwn,
-  onOpenProfile,
-  onOpenTitle,
   onEdit,
   onDelete,
   showProfileLink = true,
   compact = false,
   token,
 }: {
-  post: Post;
+  post: Review;
   isOwn: boolean;
-  onOpenProfile: (id: string) => void;
-  onOpenTitle: (mediaType: Post["media_type"], tmdbId: number) => void;
-  onEdit: (post: Post) => void;
-  onDelete: (post: Post) => void;
+  onEdit: (post: Review) => void;
+  onDelete: (post: Review) => void;
   showProfileLink?: boolean;
   compact?: boolean;
   token?: string | null;
 }) {
+  const profileRoute = { name: "profile", id: isOwn ? "me" : post.author.id, section: "overview" } as const;
   const year = formatYear(post.release_date);
   const catalogPath = `/api/catalog/${post.media_type}/${post.tmdb_id}`;
   const [catalogPoster, setCatalogPoster] = useState<{ path: string; posterPath: string } | null>(null);
@@ -77,7 +75,7 @@ export default function PostCard({
     <button type="button" className="text-button" aria-disabled={reportState === "saving" || reportState === "sent"}
       onClick={() => void report()}>
       {reportState === "sent" ? "Report sent" : reportState === "saving" ? "Sending report…"
-        : reportState === "error" ? "Retry report" : "Report post"}
+        : reportState === "error" ? "Retry report" : "Report review"}
     </button>
     <span className="sr-only" role="status">{reportState === "sent" ? "Report sent" : ""}</span>
     {reportState === "error" && <span className="form-error" role="alert">Couldn’t send the report. Please try again.</span>}
@@ -88,7 +86,7 @@ export default function PostCard({
       <img src={reviewAvatar} width="36" height="36" alt="" />
       <div>
         <div className="compact-review-meta">
-          <button onClick={() => onOpenProfile(post.author.id)}>{post.author.display_name}</button>
+          <RouteLink to={profileRoute}>{post.author.display_name}</RouteLink>
           <time dateTime={post.created_at}>{date}</time>
         </div>
         {rating}
@@ -101,33 +99,33 @@ export default function PostCard({
   return (
     <article className="post-card" aria-label={`${post.author.display_name} on ${post.title_name}`}>
       <div className="post-author">
-        <button className="author-link" onClick={() => onOpenProfile(post.author.id)}>
+        <RouteLink className="author-link" to={profileRoute}>
           <span className={`avatar ${avatarColor(post.author.id)}`}>{initials(post.author.display_name)}</span>
           <span>
             <strong>{post.author.display_name}</strong>
             <small>@{post.author.handle}</small>
           </span>
-        </button>
+        </RouteLink>
         <time dateTime={post.created_at}>
           {date}
         </time>
       </div>
       <div className="post-content">
-        <button
+        <RouteLink
           className="poster-button"
           aria-label={`Open ${post.title_name} details`}
-          onClick={() => onOpenTitle(post.media_type, post.tmdb_id)}
+          to={{ name: "title", mediaType: post.media_type, id: post.tmdb_id }}
         >
           <Poster name={post.title_name} posterPath={posterPath} size="w185" />
-        </button>
+        </RouteLink>
         <div className="post-review">
           <span className="eyebrow">
             {post.media_type === "tv" ? "TV show" : "Movie"}
             {year ? ` · ${year}` : ""}
           </span>
-          <button className="title-link" onClick={() => onOpenTitle(post.media_type, post.tmdb_id)}>
+          <RouteLink className="title-link" to={{ name: "title", mediaType: post.media_type, id: post.tmdb_id }}>
             {post.title_name} <span>↗</span>
-          </button>
+          </RouteLink>
           {rating}
           {review}
         </div>
@@ -140,13 +138,13 @@ export default function PostCard({
               const menu = event.currentTarget.closest("details");
               if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
               onEdit(post);
-            }}>Edit post</button>
+            }}>Edit review</button>
             <button onClick={() => onDelete(post)}>Delete</button>
           </details>
         ) : showProfileLink && (
-          <button onClick={() => onOpenProfile(post.author.id)}>
+          <RouteLink to={profileRoute}>
             View profile <span>→</span>
-          </button>
+          </RouteLink>
         )}
         {reportAction}
       </div>}

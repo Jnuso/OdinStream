@@ -24,11 +24,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/me/saved-titles", tags=["library"])
 MediaType = Literal["movie", "tv"]
 Status = Literal["watchlist", "watched", "watching", "completed", "paused", "dropped"]
-LibraryGroup = Literal["in-progress", "watchlist", "history"]
+LibraryGroup = Literal["in-progress", "watchlist", "history", "finished"]
 GROUP_STATUSES: dict[LibraryGroup, list[str]] = {
     "in-progress": ["watching", "paused"],
     "watchlist": ["watchlist"],
     "history": ["watched", "completed", "dropped"],
+    "finished": ["watched", "completed"],
 }
 ALLOWED = {"movie": {"watchlist", "watched"},
            "tv": {"watchlist", "watching", "completed", "paused", "dropped"}}

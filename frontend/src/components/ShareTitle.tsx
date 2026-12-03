@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchShareFriends, sendTitleShare, titleShareUrl, type ShareFriend } from "../data/titleShares";
 import type { TitleSummary } from "../data/social";
-import Modal from "./Modal";
+import { sharedProfileId } from "../data/routes";
 import "./TitleShares.css";
 
-export default function ShareTitle({ title, token }: { title: TitleSummary; token: string | null }) {
+export default function ShareTitle({ title, token, viewerId }: { title: TitleSummary; token: string | null; viewerId?: string }) {
   const [sendOpen, setSendOpen] = useState(false);
   const [manualCopy, setManualCopy] = useState(false);
   const [message, setMessage] = useState("");
-  const url = titleShareUrl(title.media_type, title.id);
+  const [includeProfile, setIncludeProfile] = useState(true);
+  const profile = token ? sharedProfileId(viewerId) : undefined;
+  const url = titleShareUrl(title.media_type, title.id, includeProfile ? profile : undefined);
   const data = { title: title.name, text: `Check out ${title.name} on OdinStream.`, url };
+  const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const sms = `sms:${appleMobile ? "&" : "?"}body=${encodeURIComponent(`${data.text} ${url}`)}`;
   const canShare = typeof navigator.share === "function" && (navigator.canShare?.(data) ?? true);
 
   async function share() {
@@ -35,10 +40,18 @@ export default function ShareTitle({ title, token }: { title: TitleSummary; toke
   }
 
   return <div className="title-share-actions">
+    {profile && <label className="share-profile-option">
+      <input type="checkbox" checked={includeProfile} onChange={event => {
+        setIncludeProfile(event.target.checked);
+        setMessage("");
+      }} />
+      Include my profile in the link
+    </label>}
     <div className="share-buttons">
+      <a className="secondary" href={sms}>Text a friend</a>
       {canShare && <button className="secondary" onClick={() => void share()}>Share</button>}
       <button className="secondary" onClick={() => void copy()}>Copy link</button>
-      {token && <button className="secondary" onClick={() => { setMessage(""); setSendOpen(true); }}>Send to a friend</button>}
+      {token && <button className="secondary" aria-expanded={sendOpen} onClick={() => { setMessage(""); setSendOpen(value => !value); }}>Send to a friend</button>}
     </div>
     {manualCopy && <input type="url" aria-label="Public title link" readOnly value={url} onFocus={event => event.target.select()} />}
     {message && <p role="status">{message}</p>}
@@ -102,7 +115,7 @@ function SendToFriend({ token, title, onClose, onSent }: {
     }
   }
 
-  return <Modal className="send-title-dialog" label="Send to a friend" onClose={onClose} closeDisabled={sending}>
+  return <section className="send-title-panel" aria-label="Send to a friend">
     <h2>Send to a friend</h2>
     <p>{title.name}</p>
     {loaded && !friends.length && <p>You can share titles with people you mutually follow.</p>}
@@ -134,7 +147,8 @@ function SendToFriend({ token, title, onClose, onSent }: {
           onChange={event => setNote(event.target.value)} disabled={sending} /></label>
         <button className="primary" disabled={sending || !selected.length} type="submit">{sending ? "Sending…" : "Send"}</button>
       </>}
+      <button type="button" className="secondary" disabled={sending} onClick={onClose}>Cancel</button>
       {sendError && <p className="form-error" role="alert">{sendError}</p>}
     </form>
-  </Modal>;
+  </section>;
 }

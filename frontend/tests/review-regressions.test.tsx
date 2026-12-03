@@ -4,9 +4,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearCatalogCache } from "../src/data/catalogCache";
 import CatalogSearch from "../src/components/CatalogSearch";
-import Discover from "../src/components/Discover";
-import TitleDetails from "../src/components/TitleDetails";
-import { useState } from "react";
+import Picks from "../src/components/Picks";
+import TitleDetails from "../src/pages/TitlePage";
+import { useRoute } from "../src/data/navigation";
 import Library from "../src/components/Library";
 import FollowRequests from "../src/components/FollowRequests";
 import { useFollowRequests } from "../src/data/useFollowRequests";
@@ -30,19 +30,19 @@ it("ignores completed saves belonging to a previously opened title", async () =>
     return json(title(Number(path.split("/").at(-1))));
   }));
   function Browse() {
-    const [id, setId] = useState<number | null>(null);
+    const { route, navigate } = useRoute();
     return <>
-      <Discover token="token" onOpenTitle={(_, value) => setId(value)} />
-      {id && <TitleDetails key={id} selection={{ media_type: "movie", id }} token="token" onClose={() => setId(null)}
-        onOpenTitle={(_, value) => setId(value)} onOpenProfile={vi.fn()} />}
+      <Picks token="token" />
+      {route.name === "title" && <TitleDetails key={route.id} selection={{ media_type: "movie", id: route.id }} token="token" onClose={() => navigate({ name: "home" })}
+        />}
     </>;
   }
   render(<Browse />);
-  fireEvent.click(await screen.findByRole("button", { name: /^Title 1/ }));
+  fireEvent.click(await screen.findByRole("link", { name: /^Title 1/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
-  fireEvent.click(screen.getByRole("button", { name: "Close Title 1 details" }));
-  fireEvent.click(screen.getByRole("button", { name: /^Title 2/ }));
-  await screen.findByRole("dialog", { name: "Title 2 details" });
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  fireEvent.click(screen.getByRole("link", { name: /^Title 2/ }));
+  await screen.findByRole("region", { name: "Title 2 details" });
   // Allow Title 2's library query to finish before Title 1's POST.
   await act(async () => { await Promise.resolve(); });
   await act(async () => finish(json({ status: "watchlist" }, 201)));
@@ -60,7 +60,7 @@ it("keeps search cleared after an earlier request finishes", async () => {
     if (url.searchParams.get("query") === "second") return pending;
     return json({ items: [title(1)], page: 1, total_pages: 1 });
   }));
-  render(<CatalogSearch token="token" onOpenTitle={vi.fn()} onOpenPerson={vi.fn()} />);
+  render(<CatalogSearch token="token" />);
   fireEvent.change(screen.getByLabelText("Search catalog"), { target: { value: "first" } });
   fireEvent.click(screen.getByRole("button", { name: "Search", exact: true }));
   await screen.findByRole("heading", { name: "Results for “first”" });
@@ -107,11 +107,11 @@ it("reuses catalog data on library revisits without exhausting the rate budget",
     if (path.endsWith("/episodes")) { progressReads++; return json({ items: [{ season_number: 1, episode_number: 1 }], last_watched: { season_number: 1, episode_number: 1 } }); }
     return json({ items: Array.from({ length: 20 }, (_, id) => ({ id: String(id), media_type: "tv", tmdb_id: id + 1, status: "watching" })), next_offset: null });
   }));
-  const first = render(<Library token="token" />);
+  const first = render(<Library token="token" routeFilter="watching" />);
   await waitFor(() => expect(screen.queryAllByText("Next: S1 E2 · Next")).toHaveLength(20), { timeout: 5000 });
   expect(catalogCalls).toBe(40);
   first.unmount();
-  render(<Library token="token" />);
+  render(<Library token="token" routeFilter="watching" />);
   await waitFor(() => expect(screen.queryAllByText("Next: S1 E2 · Next")).toHaveLength(20), { timeout: 5000 });
   expect(catalogCalls).toBe(40);
   expect(progressReads).toBe(40);

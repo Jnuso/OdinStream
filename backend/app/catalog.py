@@ -531,6 +531,7 @@ def title_details(media_type: MediaType, tmdb_id: int,
     next_episode = data.get("next_episode_to_air") if media_type == "tv" else None
     return {
         **summarize(data, media_type),
+        "series_status": data.get("status") if media_type == "tv" else None,
         "next_episode_air_date": next_episode.get("air_date") if isinstance(next_episode, dict) else None,
         "runtime": data.get("runtime") if media_type == "movie" else None,
         "genres": [genre.get("name") for genre in data.get("genres", []) if genre.get("name")],

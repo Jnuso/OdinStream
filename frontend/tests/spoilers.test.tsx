@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import PostCard from "../src/components/PostCard";
-import PostComposer from "../src/components/PostComposer";
-import type { Post } from "../src/data/social";
+import ReviewCard from "../src/components/ReviewCard";
+import ReviewComposer from "../src/components/ReviewComposer";
+import type { Review } from "../src/data/social";
 
 const title = { id: 603, media_type: "movie" as const, name: "The Matrix", poster_path: "/p.jpg", release_date: "1999-03-31", overview: "" };
-const post: Post = {
+const post: Review = {
   id: "post-1", media_type: "movie", tmdb_id: 603, title_name: "The Matrix", poster_path: "/p.jpg",
   release_date: "1999-03-31", rating: 5, review: "Neo is the One.", spoiler: true,
   created_at: "2026-11-30T12:00:00Z", updated_at: "2026-11-30T12:00:00Z",
@@ -18,9 +18,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-function card(props: Partial<Parameters<typeof PostCard>[0]> = {}) {
-  return render(<PostCard post={post} isOwn={false} onOpenProfile={vi.fn()} onOpenTitle={vi.fn()}
-    onEdit={vi.fn()} onDelete={vi.fn()} {...props} />);
+function card(props: Partial<Parameters<typeof ReviewCard>[0]> = {}) {
+  return render(<ReviewCard post={post} isOwn={false} onEdit={vi.fn()} onDelete={vi.fn()} {...props} />);
 }
 
 it.each([false, true])("hides spoiler reviews from other readers until revealed (compact: %s)", compact => {
@@ -49,14 +48,14 @@ it("sends the spoiler mark and only enables it once there is review text", async
   const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "post" }), { status: 201 }));
   vi.stubGlobal("fetch", fetchMock);
   const saved = vi.fn();
-  render(<PostComposer token="token" initialTitle={title} onClose={() => {}} onSaved={saved} />);
+  render(<ReviewComposer token="token" initialTitle={title} onClose={() => {}} onSaved={saved} />);
   const box = screen.getByLabelText(/This review contains spoilers/) as HTMLInputElement;
   expect(box.disabled).toBe(true);
   fireEvent.click(screen.getByRole("radio", { name: "5 stars" }));
   fireEvent.change(screen.getByLabelText(/Your review/), { target: { value: "Neo is the One." } });
   expect(box.disabled).toBe(false);
   fireEvent.click(box);
-  fireEvent.click(screen.getByRole("button", { name: /Publish post/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Publish review/ }));
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ rating: 5, review: "Neo is the One.", spoiler: true });
 });
@@ -64,6 +63,6 @@ it("sends the spoiler mark and only enables it once there is review text", async
 it("keeps the existing spoiler mark when editing", async () => {
   const fetchMock = vi.fn(async () => new Response(JSON.stringify(post)));
   vi.stubGlobal("fetch", fetchMock);
-  render(<PostComposer token="token" post={post} onClose={() => {}} onSaved={vi.fn()} />);
+  render(<ReviewComposer token="token" post={post} onClose={() => {}} onSaved={vi.fn()} />);
   expect((screen.getByLabelText(/This review contains spoilers/) as HTMLInputElement).checked).toBe(true);
 });

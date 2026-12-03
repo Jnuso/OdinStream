@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../data/api";
-import { editPost, formatYear, publishPost, type MediaType, type Post, type TitleSummary } from "../data/social";
+import { editPost, formatYear, publishPost, type MediaType, type Review, type TitleSummary } from "../data/social";
 import Modal from "./Modal";
 import Poster from "./Poster";
 
 type Choice = { media_type: MediaType; id: number; name: string; poster_path: string | null; release_date: string | null };
 
-export default function PostComposer({
+export default function ReviewComposer({
   token,
   post,
   onClose,
@@ -14,7 +14,7 @@ export default function PostComposer({
   initialTitle,
 }: {
   token: string;
-  post?: Post;
+  post?: Review;
   onClose: () => void;
   onSaved: (message: string) => void;
   initialTitle?: TitleSummary | null;
@@ -62,7 +62,7 @@ export default function PostComposer({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!choice || !rating) {
-      setError("Choose a title and a rating to share your post.");
+      setError("Choose a title and a rating to publish your review.");
       return;
     }
     setBusy(true);
@@ -71,21 +71,21 @@ export default function PostComposer({
       const values = { rating, review: review.trim() || null, spoiler: spoiler && !!review.trim() };
       if (post) {
         await editPost(token, post.id, values);
-        onSaved("Your post has been updated.");
+        onSaved("Your review has been updated.");
       } else {
         await publishPost(token, { media_type: choice.media_type, id: choice.id }, values);
-        onSaved("Your post is live in the feed.");
+        onSaved("Your review is live in Activity.");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The post could not be saved.");
+      setError(err instanceof Error ? err.message : "The review could not be saved.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Modal label={post ? "Edit post" : "New post"} onClose={onClose}>
-      <h2>{post ? "Edit post" : "New post"}</h2>
+    <Modal label={post ? "Edit review" : "Write review"} onClose={onClose}>
+      <h2>{post ? "Edit review" : "Write review"}</h2>
       <p className="muted">Choose a title, add a rating, and optionally write a review.</p>
       <form onSubmit={submit} className="composer">
         {!post && choosingTitle && (
@@ -217,9 +217,9 @@ export default function PostComposer({
           </p>
         )}
         <div className="composer-footer">
-          <p>Your profile visibility determines who can see this post. You can edit or delete it later.</p>
+          <p>Your profile visibility determines who can see this review. You can edit or delete it later.</p>
           <button type="submit" className="primary" disabled={busy}>
-            {busy ? "Saving…" : post ? "Save changes" : "Publish post"} <span>↗</span>
+            {busy ? "Saving…" : post ? "Save changes" : "Publish review"} <span>↗</span>
           </button>
         </div>
       </form>

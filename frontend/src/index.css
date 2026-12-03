@@ -83,6 +83,9 @@
   -webkit-font-smoothing: antialiased;
   font-weight: 400;
   color-scheme: dark;
+  /* Keep trackpad overscroll from moving the page past the fixed navigation. */
+  overscroll-behavior: none;
+  overflow-x: clip;
 }
 * {
   box-sizing: border-box;
@@ -112,6 +115,7 @@ button:disabled {
 }
 a {
   color: inherit;
+  text-decoration: none;
 }
 button,
 input,

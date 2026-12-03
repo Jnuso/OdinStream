@@ -17,9 +17,10 @@ function fixture() {
     { id: "third", media_type: "movie", tmdb_id: 3, status: "watched" },
     { id: "fourth", media_type: "tv", tmdb_id: 4, status: "dropped" },
     { id: "fifth", media_type: "tv", tmdb_id: 5, status: "watching" },
+    { id: "extra", media_type: "movie", tmdb_id: 7, status: "watched" },
     { id: "sixth", media_type: "tv", tmdb_id: 6, status: "paused" },
   ];
-  const titles = ["Dune", "Severance", "Alien", "Lost", "Andor", "Fargo"];
+  const titles = ["Dune", "Severance", "Alien", "Lost", "Andor", "Fargo", "Arrival"];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     const path = url.pathname;
@@ -34,8 +35,17 @@ function fixture() {
     }
     if (path.endsWith("/episodes")) return Response.json({ items: [], last_watched: null });
     if (path === "/api/me/saved-titles") {
+      if (init?.method === "POST") {
+        const restored = { id: "restored", ...JSON.parse(String(init.body)) };
+        entries.unshift(restored);
+        return Response.json(restored, { status: 201 });
+      }
       const status = url.searchParams.get("status");
-      const items = status ? entries.filter(item => item.status === status) : entries;
+      const group = url.searchParams.get("group");
+      const media = url.searchParams.get("media_type");
+      const statuses = status ? [status] : group === "in-progress" ? ["watching", "paused"]
+        : ["watched", "completed"];
+      const items = entries.filter(item => statuses.includes(item.status) && (!media || media === item.media_type));
       const offset = Number(url.searchParams.get("offset"));
       return Response.json({ items: items.slice(offset, offset + 2), next_offset: offset + 2 < items.length ? offset + 2 : null });
     }
@@ -49,69 +59,63 @@ function selectView(name: string) {
   fireEvent.click(screen.getByRole("button", { name, exact: true }));
 }
 
-it("opens All titles, paginates, and filters saved titles by status", async () => {
+it("groups completed shows with watched movies and keeps hidden shows separate", async () => {
   const fetchMock = fixture();
   render(<Library token="token" />);
   await screen.findByText("Dune");
+  expect(screen.getByRole("button", { name: "Watchlist", pressed: true })).toBeTruthy();
+  selectView("Watched");
   await screen.findByText("Severance");
-  expect(screen.getByRole("button", { name: "All titles", pressed: true })).toBeTruthy();
-  expect(screen.getByText("2+ titles")).toBeTruthy();
-  const loadMore = screen.getByRole<HTMLButtonElement>("button", { name: "Load more" });
-  await waitFor(() => expect(loadMore.disabled).toBe(false));
-  fireEvent.click(loadMore);
-  await screen.findByText("Alien", undefined, { timeout: 5000 });
+  await screen.findByText("Alien");
+  expect(screen.queryByText("Lost")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes("offset=2&group=finished"))).toBe(true));
+  selectView("Hidden shows");
   await screen.findByText("Lost");
-  expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith("saved-titles?offset=2"))).toBe(true);
-  selectView("Paused");
-  await screen.findByText("Fargo");
-  expect(screen.queryByText("Andor")).toBeNull();
-  expect(screen.getByText("1 title")).toBeTruthy();
+  selectView("Watching");
+  await screen.findByText("Andor");
+  expect(screen.getByText("Paused shows").closest("details")?.open).toBe(false);
 });
 
 it("loads completed show progress only after expanding its checklist", async () => {
   const fetchMock = fixture();
   render(<Library token="token" />);
-  selectView("Completed");
+  selectView("Watched");
   await screen.findByText("Severance");
   const progressRequests = () => fetchMock.mock.calls.filter(([input]) =>
     String(input).endsWith("/api/me/saved-titles/second/episodes"),
   );
   expect(progressRequests()).toHaveLength(0);
-  fireEvent.click(screen.getByRole("button", { name: "Episode progress" }));
+  fireEvent.click(screen.getByRole("button", { name: "Episode progress for Severance" }));
   await screen.findByText(/0 episodes marked watched/);
   expect(progressRequests()).toHaveLength(1);
 });
 
-it("requires confirmation before removing a saved title", async () => {
+it("removes a title immediately and restores its previous status with Undo", async () => {
   const fetchMock = fixture();
   render(<Library token="token" />);
-  selectView("Watchlist");
   await screen.findByText("Dune");
-  const opener = screen.getByRole("button", { name: "Remove", exact: true });
-  opener.focus();
-  fireEvent.click(opener);
-  expect(screen.getByRole("dialog", { name: "Remove saved title" })).toBeTruthy();
-  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
-  const cancel = screen.getByRole("button", { name: "Cancel" });
-  expect(document.activeElement).toBe(cancel);
-  fireEvent.click(cancel);
-  expect(document.activeElement).toBe(opener);
-  expect(screen.getByText("Dune")).toBeTruthy();
+  const menu = screen.getByLabelText("Actions for Dune").closest("details")!;
+  menu.open = true;
   fireEvent.click(screen.getByRole("button", { name: "Remove", exact: true }));
-  fireEvent.click(screen.getByRole("button", { name: "Remove title" }));
-  await waitFor(() => expect(screen.queryByText("Dune")).toBeNull());
-  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "My Library" }));
-  expect(screen.getByRole("status").textContent).toBe("Removed Dune from your library.");
+  await screen.findByText("Removed Dune.");
+  expect(screen.queryByRole("link", { name: "Dune" })).toBeNull();
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+  const undo = screen.getByRole<HTMLButtonElement>("button", { name: "Undo" });
+  await waitFor(() => expect(undo.disabled).toBe(false));
+  fireEvent.click(undo);
+  await screen.findByRole("link", { name: "Dune" });
+  expect(fetchMock.mock.calls.find(([, init]) => init?.method === "POST")?.[1]?.body)
+    .toBe(JSON.stringify({ media_type: "movie", tmdb_id: 1, status: "watchlist" }));
 });
 
 it("opens the selected title using its media type and TMDB id", async () => {
   fixture();
-  const open = vi.fn();
-  render(<Library token="token" onOpenTitle={open} />);
+  render(<Library token="token" />);
   selectView("Watchlist");
-  fireEvent.click(await screen.findByRole("button", { name: "Dune", exact: true }));
-  expect(open).toHaveBeenCalledWith("movie", 1);
+  fireEvent.click(await screen.findByRole("link", { name: "Dune", exact: true }));
+  expect(window.location.hash).toBe("#/title/movie/1");
+  window.history.replaceState(null, "", "/");
 });
 
 it("keeps the original status on failure and moves the title on success", async () => {
@@ -126,12 +130,12 @@ it("keeps the original status on failure and moves the title on success", async 
   }));
   render(<Library token="token" />);
   selectView("Watchlist");
-  const status = await screen.findByRole("combobox", { name: "Status for Dune" }) as HTMLSelectElement;
-  fireEvent.change(status, { target: { value: "watched" } });
+  const status = await screen.findByRole("button", { name: "Mark watched" });
+  fireEvent.click(status);
   expect((await screen.findByRole("alert")).textContent).toContain("Could not save status");
-  expect(status.value).toBe("watchlist");
-  fireEvent.change(status, { target: { value: "watched" } });
-  await screen.findByText("No titles marked watchlist");
+  expect(screen.getByText("Dune")).toBeTruthy();
+  fireEvent.click(status);
+  await screen.findByText("Your watchlist is empty");
   selectView("Watched");
   await screen.findByText("Dune");
 });
