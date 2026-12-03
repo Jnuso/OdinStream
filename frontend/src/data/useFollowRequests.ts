@@ -5,6 +5,12 @@ type FollowRequest = { user_id: string; display_name: string; handle: string; cr
 type RequestPage = { items: FollowRequest[]; next_offset: number | null };
 type Snapshot = RequestPage & { owner: string; error: string };
 
+function validateNextOffset(nextOffset: number | null, offset: number) {
+  if (nextOffset !== null && (!Number.isSafeInteger(nextOffset) || nextOffset <= offset)) {
+    throw new Error("Could not load the next page of follow requests.");
+  }
+}
+
 export function useFollowRequests(token: string | null, owner: string, enabled: boolean, reloadKey: number, onChanged: () => void) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -26,6 +32,7 @@ export function useFollowRequests(token: string | null, owner: string, enabled: 
         const path = offset === 0 ? "/api/me/follow-requests?limit=50" : `/api/me/follow-requests?limit=50&offset=${offset}`;
         const page: RequestPage = await api(path, token);
         if (request !== sequence.current) return;
+        validateNextOffset(page.next_offset, offset);
         items = [...new Map([...items, ...page.items].map(item => [item.user_id, item])).values()];
         offset = page.next_offset;
       } while (offset !== null && items.length < targetCount);
@@ -93,6 +100,7 @@ export function useFollowRequests(token: string | null, owner: string, enabled: 
     try {
       const page = await api<RequestPage>(`/api/me/follow-requests?limit=50&offset=${visible.next_offset}`, token);
       if (current === lifecycle.current) {
+        validateNextOffset(page.next_offset, visible.next_offset);
         const items = [...new Map([...visible.items, ...page.items].map(item => [item.user_id, item])).values()];
         loadedRange.current = { owner, count: items.length };
         setSnapshot({ ...visible, items, next_offset: page.next_offset, error: "" });

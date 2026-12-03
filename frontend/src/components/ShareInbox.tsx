@@ -53,7 +53,17 @@ export default function ShareInbox(actions: ShareActions) {
     try {
       const page = await fetchShares(token, false, cursor, signal);
       if (signal.aborted) return;
-      setItems(previous => cursor && previous ? [...previous, ...page.items] : page.items);
+      if (cursor && page.next_cursor?.before === cursor.before && page.next_cursor.before_id === cursor.before_id) {
+        throw new Error("Couldn’t load older shares.");
+      }
+      setItems(previous => {
+        if (!cursor || !previous) return page.items;
+        const shares = new Map(previous.map(item => [item.id, item]));
+        for (const item of page.items) {
+          if (!shares.has(item.id)) shares.set(item.id, item);
+        }
+        return [...shares.values()];
+      });
       setNext(page.next_cursor);
       setError("");
     } catch (err) {

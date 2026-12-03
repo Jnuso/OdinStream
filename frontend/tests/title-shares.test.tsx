@@ -168,6 +168,65 @@ it("sends a verified title with a note to multiple selected friends", async () =
   expect(submission?.[1]).toMatchObject({ method: "POST", body: JSON.stringify({ recipient_ids: friends.map(friend => friend.user_id), note: "Try this!" }) });
 });
 
+it.each([503, 200])("preserves the inbox and retries after an unusable older page (HTTP %i)", async status => {
+  const older = { ...incoming, id: "55555555-5555-4555-8555-555555555555", title_name: "Older title" };
+  const cursor = { before: incoming.created_at, before_id: incoming.id };
+  const failure = status === 503
+    ? Response.json({ message: "Inbox temporarily unavailable." }, { status })
+    : Response.json({ items: [older], next_cursor: cursor, unseen_count: 2 });
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({ items: [incoming], next_cursor: cursor, unseen_count: 2 }))
+    .mockResolvedValueOnce(failure)
+    .mockResolvedValueOnce(Response.json({
+      items: [{ ...incoming, title_name: "Stale title" }, older, older], next_cursor: null, unseen_count: 2,
+    }));
+  vi.stubGlobal("fetch", request);
+  render(<ShareInbox token="token" onOpenTitle={vi.fn()} onSharesChanged={vi.fn()} onSaved={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Load more shares" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(status === 503
+    ? "Inbox temporarily unavailable." : "Couldn’t load older shares.");
+  expect(screen.getByRole("link", { name: "Open Severance" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Open Older title" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+  await screen.findByRole("link", { name: "Open Older title" });
+  expect(screen.getAllByRole("link", { name: "Open Severance" })).toHaveLength(1);
+  expect(screen.queryByRole("link", { name: "Open Stale title" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+  for (const [url] of request.mock.calls.slice(1)) {
+    const params = new URL(String(url), window.location.origin).searchParams;
+    expect(params.get("before")).toBe(cursor.before);
+    expect(params.get("before_id")).toBe(cursor.before_id);
+  }
+});
+
+it("ignores an older inbox page that finishes after the viewer's session changes", async () => {
+  const older = { ...incoming, id: "55555555-5555-4555-8555-555555555555", title_name: "Obsolete page" };
+  const updated = { ...incoming, title_name: "Updated inbox" };
+  const pending = Promise.withResolvers<Response>();
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({
+      items: [incoming], next_cursor: { before: incoming.created_at, before_id: incoming.id }, unseen_count: 2,
+    }))
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(Response.json({ items: [updated], next_cursor: null, unseen_count: 1 }));
+  vi.stubGlobal("fetch", request);
+  const actions = { onOpenTitle: vi.fn(), onSharesChanged: vi.fn(), onSaved: vi.fn() };
+  const view = render(<ShareInbox token="initial-token" {...actions} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Load more shares" }));
+
+  view.rerender(<ShareInbox token="renewed-token" {...actions} />);
+  await screen.findByRole("link", { name: "Open Updated inbox" });
+  expect(request.mock.calls[1][1].signal.aborted).toBe(true);
+  await act(async () => pending.resolve(Response.json({ items: [older], next_cursor: null, unseen_count: 0 })));
+
+  expect(screen.getByRole("link", { name: "Open Updated inbox" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Open Obsolete page" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it.each(["Open", "Add to watchlist", "Dismiss"])("ignores obsolete %s share completions and duplicate clicks", async action => {
   let finish!: (response: Response) => void;
   const request = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method

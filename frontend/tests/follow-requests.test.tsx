@@ -7,8 +7,8 @@ import { useFollowRequests } from "../src/data/useFollowRequests";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 const changed = vi.fn();
 const open = vi.fn();
-function Harness({ owner = "me" }: { owner?: string }) {
-  const model = useFollowRequests(owner, owner, true, 0, changed);
+function Harness({ owner = "me", reloadKey = 0 }: { owner?: string; reloadKey?: number }) {
+  const model = useFollowRequests(owner, owner, true, reloadKey, changed);
   return <FollowRequests key={owner} model={model} onOpenProfile={open} />;
 }
 const people = [
@@ -80,6 +80,49 @@ it("loads additional requests and opens requester profiles", async () => {
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes("offset=1"))).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: /Maya @maya.watches/ }));
   expect(open).toHaveBeenCalledWith("maya");
+});
+
+it.each([
+  { name: "HTTP 503", body: { message: "Could not load more requests." }, status: 503 },
+  { name: "a repeated offset", body: { items: [people[1]], next_offset: 1 }, status: 200 },
+])("keeps loaded requests and retries after $name", async ({ body, status }) => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(Response.json({ items: [people[0]], next_offset: 1 }))
+    .mockResolvedValueOnce(Response.json(body, { status }))
+    .mockResolvedValueOnce(Response.json({ items: people, next_offset: null }));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<Harness />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "More requests" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not load");
+  expect(screen.getByRole("button", { name: "Approve Maya" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Approve Leo" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "More requests" }));
+
+  await screen.findByRole("button", { name: "Approve Leo" });
+  expect(screen.getAllByRole("button", { name: "Approve Maya" })).toHaveLength(1);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(fetchMock.mock.calls.slice(1).map(([url]) => new URL(String(url), window.location.origin).searchParams.get("offset")))
+    .toEqual(["1", "1"]);
+});
+
+it("stops refreshing when the API repeats an offset before reaching the loaded range", async () => {
+  const first = { items: [people[0]], next_offset: 1 };
+  const fetchMock = vi.fn()
+    .mockRejectedValue(new Error("Unexpected extra page request"))
+    .mockResolvedValueOnce(Response.json(first))
+    .mockResolvedValueOnce(Response.json({ items: [people[1]], next_offset: null }))
+    .mockResolvedValueOnce(Response.json(first))
+    .mockResolvedValueOnce(Response.json({ items: [people[0]], next_offset: 1 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const view = render(<Harness />);
+  fireEvent.click(await screen.findByRole("button", { name: "More requests" }));
+  await screen.findByRole("button", { name: "Approve Leo" });
+
+  view.rerender(<Harness reloadKey={1} />);
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not load the next page");
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  expect(screen.getByRole("button", { name: "Approve Leo" })).toBeTruthy();
 });
 
 it("clears another account's requests immediately on account change", async () => {
