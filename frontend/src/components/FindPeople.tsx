@@ -13,13 +13,18 @@ export default function FindPeople({ token, onOpenProfile, onChange }: {
   const [loadFailed, setLoadFailed] = useState(false);
   const pending = useRef(false);
   const reading = useRef(false);
+  const summary = useRef<HTMLElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
     reading.current = true;
     fetchSuggestedProfiles(token).then(items => {
-      if (active) { setPeople(items); setError(""); setLoadFailed(false); }
+      if (active) {
+        if (retry.current === document.activeElement) summary.current?.focus();
+        setPeople(items); setError(""); setLoadFailed(false);
+      }
     }).catch(() => {
       if (active) { setError("Couldn’t load suggested accounts."); setLoadFailed(true); }
     }).finally(() => {
@@ -48,9 +53,10 @@ export default function FindPeople({ token, onOpenProfile, onChange }: {
     const next = event.currentTarget.open;
     if (next !== open) { setOpen(next); if (next) setRefreshing(true); }
   }}>
-    <summary>Find people to follow</summary>
-    {error && <div role="alert"><p className="form-error">{error}</p><button className="text-button" disabled={refreshing || busy !== undefined} onClick={() => {
-      setError(""); setRefreshing(true); setAttempt(value => value + 1);
+    <summary ref={summary}>Find people to follow</summary>
+    {error && <div role="alert"><p className="form-error">{error}</p><button ref={retry} className="text-button" aria-disabled={refreshing || busy !== undefined} onClick={() => {
+      if (refreshing || busy !== undefined) return;
+      setRefreshing(true); setAttempt(value => value + 1);
     }}>Try again</button></div>}
     {people && refreshing && <p className="muted" role="status">Refreshing people…</p>}
     {!people && !error && <p className="muted" role="status">Loading people…</p>}
@@ -60,7 +66,7 @@ export default function FindPeople({ token, onOpenProfile, onChange }: {
         <span className={`avatar ${avatarColor(profile.id)}`}>{initials(profile.display_name)}</span>
         <span><strong>{profile.display_name}</strong><small>@{profile.handle}</small></span>
       </button>
-      <button className="secondary" disabled={busy !== undefined || refreshing || loadFailed}
+      <button className="secondary" aria-disabled={busy !== undefined || refreshing || loadFailed}
         aria-label={`${profile.viewer_follows ? "Unfollow" : profile.viewer_requested ? "Cancel request for" : "Follow"} ${profile.display_name}`}
         onClick={() => void toggleFollow(profile)}>
         {busy === profile.id ? "Saving…" : profile.viewer_follows ? "Following" : profile.viewer_requested ? "Requested" : "Follow"}

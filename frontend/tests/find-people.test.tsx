@@ -17,11 +17,15 @@ it.each([false, true])("waits for confirmed follow status before offering anothe
   const view = render(<FindPeople token="token" onOpenProfile={vi.fn()} onChange={vi.fn()} />);
   const details = view.container.querySelector("details")!;
   act(() => { details.open = true; fireEvent(details, new Event("toggle")); });
-  fireEvent.click(await screen.findByRole("button", { name: "Follow Other" }));
+  const follow = await screen.findByRole("button", { name: "Follow Other" });
+  follow.focus();
+  fireEvent.click(follow);
   await waitFor(() => expect(reads).toBe(2));
-  expect((screen.getByRole("button", { name: "Follow Other" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(follow.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(follow);
   await act(async () => finishRefresh(Response.json({ items: [{ ...person, viewer_follows: !privateProfile, viewer_requested: privateProfile }] })));
-  expect((await screen.findByRole("button", { name: privateProfile ? "Cancel request for Other" : "Unfollow Other" }) as HTMLButtonElement).disabled).toBe(false);
+  expect((await screen.findByRole("button", { name: privateProfile ? "Cancel request for Other" : "Unfollow Other" })).getAttribute("aria-disabled")).toBe("false");
+  expect(document.activeElement).toBe(follow);
 });
 
 it("keeps stale follow actions disabled after a refresh failure and recovers on retry", async () => {
@@ -40,10 +44,13 @@ it("keeps stale follow actions disabled after a refresh failure and recovers on 
   act(() => { details.open = true; fireEvent(details, new Event("toggle")); });
   fireEvent.click(await screen.findByRole("button", { name: "Follow Other" }));
   await screen.findByRole("alert");
-  expect((screen.getByRole("button", { name: "Follow Other" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Follow Other" }).getAttribute("aria-disabled")).toBe("true");
   expect(changed).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect((await screen.findByRole("button", { name: "Unfollow Other" }) as HTMLButtonElement).disabled).toBe(false);
+  const retry = screen.getByRole("button", { name: "Try again" });
+  retry.focus();
+  fireEvent.click(retry);
+  expect((await screen.findByRole("button", { name: "Unfollow Other" })).getAttribute("aria-disabled")).toBe("false");
+  expect(document.activeElement).toBe(screen.getByText("Find people to follow"));
   expect(screen.queryByRole("alert")).toBeNull();
   expect(request.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
 });
