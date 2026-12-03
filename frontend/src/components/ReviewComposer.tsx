@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api } from "../data/api";
-import { editPost, formatYear, publishPost, type MediaType, type Review, type TitleSummary } from "../data/social";
+import { editPost, episodeLabel, formatYear, publishPost, type MediaType, type Review, type ReviewEpisode, type TitleSummary } from "../data/social";
 import Modal from "./Modal";
 import Poster from "./Poster";
 
@@ -12,13 +12,19 @@ export default function ReviewComposer({
   onClose,
   onSaved,
   initialTitle,
+  initialEpisode,
 }: {
   token: string;
   post?: Review;
   onClose: () => void;
   onSaved: (message: string) => void;
   initialTitle?: TitleSummary | null;
+  initialEpisode?: ReviewEpisode;
 }) {
+  const episode = post?.episode ?? initialEpisode;
+  const label = post
+    ? (episode ? "Edit episode review" : "Edit review")
+    : (episode ? "Write episode review" : "Write review");
   const [query, setQuery] = useState("");
   const [choosingTitle, setChoosingTitle] = useState(!post && !initialTitle);
   const [results, setResults] = useState<TitleSummary[] | null>(null);
@@ -91,7 +97,7 @@ export default function ReviewComposer({
         await editPost(token, post.id, values);
         if (mounted.current) onSaved("Your review has been updated.");
       } else {
-        await publishPost(token, { media_type: choice.media_type, id: choice.id }, values);
+        await publishPost(token, { media_type: choice.media_type, id: choice.id }, values, episode);
         if (mounted.current) onSaved("Your review is live in Activity.");
       }
     } catch (err) {
@@ -103,9 +109,9 @@ export default function ReviewComposer({
   }
 
   return (
-    <Modal label={post ? "Edit review" : "Write review"} onClose={onClose} closeDisabled={busy}>
-      <h2>{post ? "Edit review" : "Write review"}</h2>
-      <p className="muted">Choose a title, add a rating, and optionally write a review.</p>
+    <Modal label={label} onClose={onClose} closeDisabled={busy}>
+      <h2>{label}</h2>
+      {!episode && <p className="muted">Choose a title, add a rating, and optionally write a review.</p>}
       <form onSubmit={submit} className="composer">
         {!post && choosingTitle && (
           <>
@@ -170,11 +176,13 @@ export default function ReviewComposer({
             <div>
               <strong>{choice.name}</strong>
               <p>
-                {choice.media_type === "tv" ? "TV show" : "Movie"}
-                {formatYear(choice.release_date) ? ` · ${formatYear(choice.release_date)}` : ""}
+                {episode ? episodeLabel(episode) : <>
+                  {choice.media_type === "tv" ? "TV show" : "Movie"}
+                  {formatYear(choice.release_date) ? ` · ${formatYear(choice.release_date)}` : ""}
+                </>}
               </p>
             </div>
-            {!post && <button type="button" className="text-button" disabled={busy} onClick={() => setChoosingTitle(!choosingTitle)}>{choosingTitle ? "Keep this title" : "Change"}</button>}
+            {!post && !episode && <button type="button" className="text-button" disabled={busy} onClick={() => setChoosingTitle(!choosingTitle)}>{choosingTitle ? "Keep this title" : "Change"}</button>}
           </div>
         )}
         <fieldset className="rating-input" disabled={busy}>

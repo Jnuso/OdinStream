@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import TitleDetails from "../src/pages/TitlePage";
+import ReviewComposer from "../src/components/ReviewComposer";
+import type { ReviewEpisode, TitleSummary } from "../src/data/social";
 
 const title = { id: 603, media_type: "movie", name: "The Matrix", poster_path: null, release_date: "1999-03-31", overview: "A classic.", genres: [], seasons: [], runtime: 136, availability: { flatrate: [], rent: [], buy: [], link: null } };
 const post = { id: "post", tmdb_id: 603, media_type: "movie", title_name: "The Matrix", poster_path: null, release_date: "1999-03-31", rating: 4.5, review: "Still holds up.", created_at: "2026-11-19T12:00:00Z", updated_at: "2026-11-19T12:00:00Z", author: { id: "me", display_name: "Raif", handle: "Raif" } };
@@ -70,4 +72,66 @@ it("offers to edit an existing review instead of creating a duplicate", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Edit review" }));
   expect(edit).toHaveBeenCalledWith(post);
   expect(review).not.toHaveBeenCalled();
+});
+
+it("publishes a review for the selected episode and offers to edit it only there", async () => {
+  const show = { ...title, id: 1396, media_type: "tv" as const, name: "A show",
+    seasons: [{ season_number: 1, name: "Season 1", episode_count: 2 }] };
+  const episode = { season_number: 1, episode_number: 1, name: "Pilot" };
+  const episodePost = { ...post, id: "episode-post", tmdb_id: show.id, media_type: show.media_type,
+    title_name: show.name, episode, review: "A memorable pilot." };
+  let published = false;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { pathname } = new URL(String(input), "http://localhost");
+    switch (pathname) {
+      case "/api/catalog/tv/1396": return Response.json(show);
+      case "/api/catalog/tv/1396/seasons/1":
+        return Response.json({ episodes: [episode, { episode_number: 2, name: "Second episode" }] });
+      case "/api/titles/tv/1396/seasons/1/episodes/1/posts":
+        if (init?.method === "POST") {
+          published = true;
+          return Response.json(episodePost, { status: 201 });
+        }
+        return Response.json({ items: published ? [episodePost] : [] });
+      case "/api/titles/tv/1396/posts":
+      case "/api/titles/tv/1396/seasons/1/episodes/2/posts":
+      case "/api/me/saved-titles":
+        return Response.json({ items: [] });
+      default: return Response.json({}, { status: 404 });
+    }
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const write = vi.fn<(title: TitleSummary, episode?: ReviewEpisode) => void>();
+  const edit = vi.fn();
+  const page = (version: number) => <TitleDetails token="token" viewerId="me" selection={{ media_type: "tv", id: show.id }}
+    onClose={vi.fn()} onReview={write} onEdit={edit} reloadKey={version} />;
+  const detail = render(page(0));
+  fireEvent.click(await screen.findByRole("button", { name: "Season 1 (2)" }));
+  fireEvent.click(await screen.findByRole("button", { name: /episode reviews for S1 E1/i }));
+  fireEvent.click(await screen.findByRole("button", { name: "Write episode review" }));
+  expect(write).toHaveBeenCalledWith(show, episode);
+
+  const [initialTitle, initialEpisode] = write.mock.calls[0];
+  const saved = vi.fn();
+  const composer = render(<ReviewComposer token="token" initialTitle={initialTitle} initialEpisode={initialEpisode}
+    onClose={vi.fn()} onSaved={saved} />);
+  expect(screen.getByText("S1 E1 · Pilot")).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "4.5 stars" }));
+  fireEvent.change(screen.getByLabelText("Your review (optional)"), { target: { value: episodePost.review } });
+  fireEvent.click(screen.getByRole("button", { name: /Publish review/ }));
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").map(([url, init]) =>
+    [String(url), JSON.parse(String(init?.body))])).toEqual([
+      [expect.stringMatching(/\/api\/titles\/tv\/1396\/seasons\/1\/episodes\/1\/posts$/),
+        { rating: 4.5, review: episodePost.review, spoiler: false }],
+    ]);
+  composer.unmount();
+  detail.rerender(page(1));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit episode review" }));
+  expect(edit).toHaveBeenCalledWith(episodePost);
+  expect(screen.getByRole("button", { name: "Write review" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: /episode reviews for S1 E2/i }));
+  expect(await screen.findByRole("button", { name: "Write episode review" })).toBeTruthy();
+  expect(screen.queryByText(episodePost.review)).toBeNull();
 });

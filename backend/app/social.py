@@ -10,14 +10,14 @@ from typing import Literal
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Response
 from PIL import Image
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.accounts import current_user
 from app.auth import AuthenticatedUser
-from app.catalog import tmdb_get
+from app.catalog import tmdb_get, verified_season_episodes
 from app.db import user_connection
 from app.errors import APIError
 from app.settings import Settings, get_settings
@@ -30,6 +30,7 @@ HANDLE = re.compile(r"^[A-Za-z0-9_.]{3,30}$")
 # Read optional picture metadata while the backend and database deploy separately.
 POST_COLUMNS = """post.id, post.media_type, post.tmdb_id, post.title_name, post.poster_path,
     post.release_date, post.rating, post.review, post.spoiler, post.created_at, post.updated_at,
+    post.season_number, post.episode_number, post.episode_name,
     author.user_id as author_id, author.display_name as author_name, author.handle as author_handle,
     (to_jsonb(author)->>'picture_jpeg') is not null as author_has_picture"""
 PROFILE_COLUMNS = """profile.user_id, profile.display_name, profile.handle,
@@ -74,7 +75,7 @@ class ProfilePictureInput(BaseModel):
 
 
 def shape_post(row: dict) -> dict:
-    return {
+    post = {
         "id": str(row["id"]),
         "media_type": row["media_type"],
         "tmdb_id": row["tmdb_id"],
@@ -93,6 +94,13 @@ def shape_post(row: dict) -> dict:
             "has_picture": row.get("author_has_picture", False),
         },
     }
+    if row.get("episode_number") is not None:
+        post["episode"] = {
+            "season_number": row["season_number"],
+            "episode_number": row["episode_number"],
+            "name": row["episode_name"],
+        }
+    return post
 
 
 def shape_profile(row: dict) -> dict:
@@ -182,7 +190,11 @@ class PostgresSocialStore:
             from public.post_upvotes where post_id = %s
         """, (user_id, post_id), hide_muted_posts=True)
 
-    def posts_for_title(self, user_id: str, media_type: str, tmdb_id: int, limit: int) -> dict:
+    def posts_for_title(self, user_id: str, media_type: str, tmdb_id: int, limit: int,
+                        episode: tuple[int, int] | None = None) -> dict:
+        scope = "post.season_number is null" if episode is None else (
+            "post.season_number = %s and post.episode_number = %s"
+        )
         rows = self._run(user_id, f"""
             with title_posts as (
                 select {POST_COLUMNS},
@@ -191,14 +203,14 @@ class PostgresSocialStore:
                             and f.status = 'following') as viewer_follows
                 from public.posts post
                 join public.profiles author on author.user_id = post.user_id
-                where post.media_type = %s and post.tmdb_id = %s
+                where post.media_type = %s and post.tmdb_id = %s and {scope}
             )
             select title_posts.*,
                 count(*) filter (where viewer_follows) over () as following_count,
                 avg(rating) filter (where viewer_follows) over () as following_average
             from title_posts
             order by (author_id = %s) desc, viewer_follows desc, created_at desc, id desc
-            limit %s""", (user_id, media_type, tmdb_id, user_id, limit), many=True)
+            limit %s""", (user_id, media_type, tmdb_id, *(episode or ()), user_id, limit), many=True)
         average = rows[0]["following_average"] if rows else None
         return {
             "items": [{**shape_post(row), "viewer_follows": row["viewer_follows"]} for row in rows],
@@ -221,7 +233,7 @@ class PostgresSocialStore:
     def own_ratings(self, user_id: str, limit: int) -> list[dict]:
         return self._run(user_id, """
             select media_type, tmdb_id, title_name, rating from public.posts
-            where user_id = %s order by updated_at desc, id desc limit %s
+            where user_id = %s and season_number is null order by updated_at desc, id desc limit %s
         """, (user_id, limit), many=True)
 
     def report(self, user_id: str, post_id: UUID) -> None:
@@ -238,20 +250,23 @@ class PostgresSocialStore:
             raise APIError(404, "post_not_found", "Post not found.")
 
     def create(self, user_id: str, media_type: str, tmdb_id: int, title: dict,
-               rating: float, review: str | None, spoiler: bool = False) -> dict:
+               rating: float, review: str | None, spoiler: bool = False, *, episode: dict | None = None) -> dict:
+        target = "episode" if episode else "title"
+        episode = episode or {}
         row = self._run(user_id, f"""
             with inserted as (
                 insert into public.posts
-                    (user_id, media_type, tmdb_id, title_name, poster_path, release_date, rating, review, spoiler)
-                values (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    (user_id, media_type, tmdb_id, title_name, poster_path, release_date, rating, review, spoiler,
+                     season_number, episode_number, episode_name)
+                values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 returning *
             )
             select {POST_COLUMNS}
             from inserted post
             join public.profiles author on author.user_id = post.user_id""",
             (user_id, media_type, tmdb_id, title["name"], title["poster_path"], title["release_date"],
-             rating, review, spoiler),
-            conflict=(409, "duplicate_post", "You already posted about this title. Edit that post instead."))
+             rating, review, spoiler, episode.get("season_number"), episode.get("episode_number"), episode.get("name")),
+            conflict=(409, "duplicate_post", f"You already posted about this {target}. Edit that post instead."))
         if row is None:
             raise APIError(503, "social_unavailable", "Your post could not be saved. Try again.")
         return shape_post(row)
@@ -612,10 +627,7 @@ def read_title_posts(media_type: MediaType, tmdb_id: int,
     return store.posts_for_title(user.id, media_type, tmdb_id, 30)
 
 
-@router.post("/titles/{media_type}/{tmdb_id}/posts", status_code=201)
-def create_post(media_type: MediaType, tmdb_id: int, body: PostInput,
-                user: AuthenticatedUser = Depends(current_user),
-                store: PostgresSocialStore = Depends(social_store)) -> dict:
+def verified_title_snapshot(media_type: MediaType, tmdb_id: int) -> dict:
     if tmdb_id <= 0:
         raise APIError(422, "invalid_title", "Title IDs must be positive.")
     try:
@@ -633,9 +645,51 @@ def create_post(media_type: MediaType, tmdb_id: int, body: PostInput,
     }
     if not snapshot["name"]:
         raise APIError(502, "catalog_upstream_error", "The title could not be read. Try again.")
+    return snapshot
+
+
+@router.post("/titles/{media_type}/{tmdb_id}/posts", status_code=201)
+def create_post(media_type: MediaType, tmdb_id: int, body: PostInput,
+                user: AuthenticatedUser = Depends(current_user),
+                store: PostgresSocialStore = Depends(social_store)) -> dict:
+    snapshot = verified_title_snapshot(media_type, tmdb_id)
     review = body.review.strip() if body.review else None
     return store.create(user.id, media_type, tmdb_id, snapshot, body.rating, review or None,
                         spoiler=body.spoiler and bool(review))
+
+
+@router.get("/titles/tv/{tmdb_id}/seasons/{season}/episodes/{episode}/posts")
+def read_episode_posts(tmdb_id: int, season: int = Path(ge=0, le=2**31 - 1),
+                       episode: int = Path(gt=0, le=2**31 - 1),
+                       user: AuthenticatedUser = Depends(current_user),
+                       store: PostgresSocialStore = Depends(social_store)) -> dict:
+    if tmdb_id <= 0:
+        raise APIError(422, "invalid_title", "Title IDs must be positive.")
+    return store.posts_for_title(user.id, "tv", tmdb_id, 30, (season, episode))
+
+
+@router.post("/titles/tv/{tmdb_id}/seasons/{season}/episodes/{episode}/posts", status_code=201)
+def create_episode_post(tmdb_id: int, body: PostInput, season: int = Path(ge=0, le=2**31 - 1),
+                        episode: int = Path(gt=0, le=2**31 - 1),
+                        user: AuthenticatedUser = Depends(current_user),
+                        store: PostgresSocialStore = Depends(social_store)) -> dict:
+    snapshot = verified_title_snapshot("tv", tmdb_id)
+    try:
+        data = tmdb_get(f"/tv/{tmdb_id}/season/{season}")
+    except APIError as exc:
+        if exc.status_code == 404:
+            raise APIError(404, "episode_not_found", "This episode could not be found.") from exc
+        raise
+    matched = next((item for item in verified_season_episodes(data, season) if item["episode_number"] == episode), None)
+    if matched is None:
+        raise APIError(404, "episode_not_found", "This episode could not be found.")
+    name = matched.get("name")
+    episode_name = (name.strip() or None) if isinstance(name, str) else None
+    review = (body.review or "").strip() or None
+    return store.create(user.id, "tv", tmdb_id, snapshot, body.rating, review,
+                        spoiler=body.spoiler and bool(review),
+                        episode={"season_number": season, "episode_number": episode,
+                                 "name": episode_name})
 
 
 @router.patch("/posts/{post_id}")

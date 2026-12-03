@@ -1072,6 +1072,7 @@ footer button {
 .catalog-seasons ol { padding-left: 24px; font-size: 13px; }
 .title-reviews { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 24px; }
 .title-reviews > p { font-size: 14px; }
+.episode-reviews { margin-top: 12px; padding-top: 8px; }
 .post-card { border-radius: 10px; }
 .post-content { grid-template-columns: 100px minmax(0, 1fr); gap: 20px; align-items: start; }
 .post-author { margin-bottom: 18px; gap: 12px; }

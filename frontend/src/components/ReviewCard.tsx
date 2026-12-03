@@ -1,6 +1,6 @@
 import RouteLink from "./RouteLink";
 import { useEffect, useRef, useState } from "react";
-import { avatarColor, fetchProfilePicture, formatYear, initials, type Review } from "../data/social";
+import { avatarColor, episodeLabel, fetchProfilePicture, formatYear, initials, type Review } from "../data/social";
 import { cachedCatalog } from "../data/catalogCache";
 import { api } from "../data/api";
 import Poster from "./Poster";
@@ -27,6 +27,8 @@ export default function ReviewCard({
 }) {
   const profileRoute = { name: "profile", id: isOwn ? "me" : post.author.id, section: "overview" } as const;
   const year = formatYear(post.release_date);
+  const episode = post.episode ? episodeLabel(post.episode) : null;
+  const reviewLabel = `${post.author.display_name} on ${post.title_name}${episode ? ` · ${episode}` : ""}`;
   const catalogPath = `/api/catalog/${post.media_type}/${post.tmdb_id}`;
   const [catalogPoster, setCatalogPoster] = useState<{ path: string; posterPath: string } | null>(null);
   const { id: authorId, has_picture: hasPicture } = post.author;
@@ -146,7 +148,7 @@ export default function ReviewCard({
   </div>;
 
   if (compact) return (
-    <article className="compact-review" aria-label={`${post.author.display_name} on ${post.title_name}`}>
+    <article className="compact-review" aria-label={reviewLabel}>
       <img src={reviewAvatar} width="36" height="36" alt="" />
       <div>
         <div className="compact-review-meta">
@@ -161,7 +163,7 @@ export default function ReviewCard({
   );
 
   return (
-    <article className="post-card" aria-label={`${post.author.display_name} on ${post.title_name}`}>
+    <article className="post-card" aria-label={reviewLabel}>
       <div className="post-author">
         <RouteLink className="author-link" to={profileRoute}>
           <span className={`avatar ${avatarColor(authorId)}`} aria-hidden="true">
@@ -193,6 +195,7 @@ export default function ReviewCard({
           <RouteLink className="title-link" to={{ name: "title", mediaType: post.media_type, id: post.tmdb_id }}>
             {post.title_name} <span>↗</span>
           </RouteLink>
+          {episode && <p className="muted">{episode}</p>}
           {rating}
           {review}
           {upvoteAction}

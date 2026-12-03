@@ -380,6 +380,7 @@ def favorite_signals(user: AuthenticatedUser, settings: Settings) -> tuple[list[
             select f.media_type, f.tmdb_id, f.name, f.genre_ids from public.favorite_titles f
             where f.user_id = %s and not exists (
                 select 1 from public.posts p where p.user_id = f.user_id and p.rating <= 2
+                and p.season_number is null
                 and (p.media_type, p.tmdb_id) = (f.media_type, f.tmdb_id)
             )
             order by f.created_at desc, f.media_type, f.tmdb_id limit %s

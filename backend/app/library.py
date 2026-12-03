@@ -94,6 +94,7 @@ class PostgresLibraryStore:
                   and (f.media_type, f.tmdb_id) = (k.media_type, k.tmdb_id)
                 union all
                 select 1 from public.posts p where p.user_id = %s
+                  and p.season_number is null
                   and (p.media_type, p.tmdb_id) = (k.media_type, k.tmdb_id)
                 limit 1
             ) matched
@@ -110,6 +111,7 @@ class PostgresLibraryStore:
                   and not exists (select 1 from public.favorite_titles f where f.user_id = s.user_id
                                   and (f.media_type, f.tmdb_id) = (s.media_type, s.tmdb_id))
                   and not exists (select 1 from public.posts p where p.user_id = s.user_id
+                                  and p.season_number is null
                                   and (p.media_type, p.tmdb_id) = (s.media_type, s.tmdb_id))
             ), recent_by_status as (
                 select recent.*, null::timestamptz as recent_episode_at

@@ -5,7 +5,7 @@ import { supabase } from "./data/auth";
 import { navigateRoute, useRoute } from "./data/navigation";
 import { useAppSession } from "./data/useAppSession";
 import { useAppCaches } from "./data/useAppCaches";
-import type { Review, Profile, TitleSummary } from "./data/social";
+import type { Review, ReviewEpisode, Profile, TitleSummary } from "./data/social";
 import { useFollowRequests } from "./data/useFollowRequests";
 import { useUnseenShares } from "./data/useUnseenShares";
 import AppShell from "./components/AppShell";
@@ -27,7 +27,7 @@ export default function App() {
   const activeViewer = useRef(viewerId);
   useLayoutEffect(() => { activeViewer.current = viewerId; }, [viewerId]);
   const [profileSummary, setProfileSummary] = useState<{ viewerId: string; profile: Profile }>();
-  const [composer, setComposer] = useState<{ post: Review } | { title: TitleSummary } | null>(null);
+  const [composer, setComposer] = useState<{ post: Review } | { title: TitleSummary; episode?: ReviewEpisode } | null>(null);
   const [notice, setNotice] = useState("");
   const [importOwner, setImportOwner] = useState<string | null>(null);
   const [sharesVersion, setSharesVersion] = useState(0);
@@ -98,7 +98,7 @@ export default function App() {
             if (activeViewer.current === viewerId) setSharesVersion(version => version + 1);
           },
           openLibraryImport: () => setImportOwner(viewerId),
-          editReview: post => setComposer({ post }), writeReview: title => setComposer({ title }) }}>
+          editReview: post => setComposer({ post }), writeReview: (title, episode) => setComposer({ title, episode }) }}>
           <AppRoutes route={route} />
         </AppContext>
       </ServicesFilterProvider>
@@ -108,6 +108,7 @@ export default function App() {
       onLibrary={() => { setImportOwner(null); navigateRoute({ name: "library" }); }} />}
     {composer && token && <ReviewComposer token={token}
       post={"post" in composer ? composer.post : undefined} initialTitle={"title" in composer ? composer.title : undefined}
+      initialEpisode={"title" in composer ? composer.episode : undefined}
       onClose={() => setComposer(null)} onSaved={message => {
         setComposer(null);
         setNotice(message);

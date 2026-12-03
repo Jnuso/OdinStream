@@ -85,20 +85,20 @@ export function useWatchRegion(detail: Details | null) {
   };
 }
 
-export function useTitleReviews(detail: Details | null, token: string | null, reloadKey: number) {
+export function useReviews(path: string | null, token: string | null, reloadKey: number) {
   const [reviews, setReviews] = useState<ReviewPage | null>(null);
   const [reviewError, setReviewError] = useState("");
   const [reviewAttempt, setReviewAttempt] = useState(0);
 
   useEffect(() => {
-    if (!detail || !token) return;
+    if (!path || !token) return;
     const controller = new AbortController();
     setReviewError("");
-    api<ReviewPage>(`/api/titles/${detail.media_type}/${detail.id}/posts`, token, { signal: controller.signal })
+    api<ReviewPage>(path, token, { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setReviews(data); })
       .catch(err => { if (!controller.signal.aborted) setReviewError(err instanceof Error ? err.message : "Could not load reviews."); });
     return () => controller.abort();
-  }, [detail, token, reloadKey, reviewAttempt]);
+  }, [path, token, reloadKey, reviewAttempt]);
 
   return { reviews, reviewError, retryReviews: () => setReviewAttempt(value => value + 1) };
 }

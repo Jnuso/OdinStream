@@ -5,6 +5,8 @@ export type MediaType = "movie" | "tv";
 
 export type Review = Post;
 
+export type ReviewEpisode = { season_number: number; episode_number: number; name: string | null };
+
 export type Post = {
   id: string;
   media_type: MediaType;
@@ -14,6 +16,7 @@ export type Post = {
   release_date: string | null;
   rating: number;
   review: string | null;
+  episode?: ReviewEpisode;
   spoiler?: boolean;
   created_at: string;
   updated_at: string;
@@ -115,11 +118,23 @@ export async function publishPost(
   token: string,
   title: { media_type: MediaType; id: number },
   values: { rating: number; review: string | null; spoiler?: boolean },
+  episode?: ReviewEpisode,
 ): Promise<Post> {
-  return api<Post>(`/api/titles/${title.media_type}/${title.id}/posts`, token, {
+  return api<Post>(reviewPath(title, episode), token, {
     method: "POST",
     body: JSON.stringify(values),
   });
+}
+
+export function reviewPath(title: { media_type: MediaType; id: number }, episode?: ReviewEpisode) {
+  const titlePath = `/api/titles/${title.media_type}/${title.id}`;
+  const episodePath = episode ? `/seasons/${episode.season_number}/episodes/${episode.episode_number}` : "";
+  return `${titlePath}${episodePath}/posts`;
+}
+
+export function episodeLabel(episode: ReviewEpisode) {
+  const number = `S${episode.season_number} E${episode.episode_number}`;
+  return episode.name ? `${number} · ${episode.name}` : number;
 }
 
 export async function editPost(

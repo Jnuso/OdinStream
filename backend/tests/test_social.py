@@ -57,24 +57,30 @@ class FakeStore:
         return [shape_post(row) for row in self.posts.values()
                 if row["author_id"] == profile_id][offset:offset + limit]
 
-    def posts_for_title(self, user_id, media_type, tmdb_id, limit):
+    def posts_for_title(self, user_id, media_type, tmdb_id, limit, episode=None):
+        scope = episode or (None, None)
         items = [{**shape_post(row), "viewer_follows": (user_id, row["author_id"]) in self.follows}
-                 for row in self.posts.values() if row["media_type"] == media_type and row["tmdb_id"] == tmdb_id]
+                 for row in self.posts.values() if row["media_type"] == media_type and row["tmdb_id"] == tmdb_id
+                 and (row.get("season_number"), row.get("episode_number")) == scope]
         ratings = [item["rating"] for item in items if item["viewer_follows"]]
         return {"items": items[:limit], "following": {
             "count": len(ratings), "average": sum(ratings) / len(ratings) if ratings else None,
         }}
 
-    def create(self, user_id, media_type, tmdb_id, title, rating, review, spoiler=False):
+    def create(self, user_id, media_type, tmdb_id, title, rating, review, spoiler=False, *, episode=None):
+        scope = (episode["season_number"], episode["episode_number"]) if episode else (None, None)
         if any(row["author_id"] == user_id and row["media_type"] == media_type
-               and row["tmdb_id"] == tmdb_id for row in self.posts.values()):
-            raise APIError(409, "duplicate_post", "You already posted about this title. Edit that post instead.")
+               and row["tmdb_id"] == tmdb_id and (row.get("season_number"), row.get("episode_number")) == scope
+               for row in self.posts.values()):
+            raise APIError(409, "duplicate_post", "You already posted about this review target.")
         post_id = str(uuid4())
         row = {"id": post_id, "media_type": media_type, "tmdb_id": tmdb_id, "title_name": title["name"],
                "poster_path": title["poster_path"], "release_date": title["release_date"],
                "rating": rating, "review": review, "spoiler": spoiler,
                "created_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc),
                "author_id": user_id, "author_name": "Tester", "author_handle": "tester"}
+        if episode:
+            row.update(season_number=scope[0], episode_number=scope[1], episode_name=episode["name"])
         self.posts[post_id] = row
         return shape_post(row)
 
@@ -325,6 +331,44 @@ class SocialTest(unittest.TestCase):
         self.assertEqual(len(title_posts.json()["items"]), 1)
         profile_posts = self.client.get(f"/api/profiles/{self.user_a}/posts", headers=self.headers(self.user_b))
         self.assertEqual(len(profile_posts.json()["items"]), 1)
+
+    def test_each_episode_has_an_independent_review_and_rating(self):
+        title_url = "/api/titles/tv/1396"
+        season_url = f"{title_url}/seasons/0/episodes"
+        headers = self.headers(self.user_a)
+        catalog = {
+            "/tv/1396": {"id": 1396, "name": "Show"},
+            "/tv/1396/season/0": {"season_number": 0, "episodes": [
+                {"episode_number": 1, "name": "First special"}, {"episode_number": 2},
+            ]},
+        }
+        with patch("app.social.tmdb_get", side_effect=catalog.__getitem__):
+            show = self.client.post(f"{title_url}/posts", headers=headers, json={"rating": 5})
+            first = self.client.post(f"{season_url}/1/posts", headers=headers,
+                                     json={"rating": 2.5, "review": " A twist. ", "spoiler": True})
+            second = self.client.post(f"{season_url}/2/posts", headers=headers, json={"rating": 4})
+            self.assertEqual([show.status_code, first.status_code, second.status_code], [201, 201, 201])
+            self.assertEqual(self.client.post(f"{season_url}/1/posts", headers=headers,
+                                              json={"rating": 3}).status_code, 409)
+            self.assertEqual(self.client.post(f"{season_url}/3/posts", headers=headers,
+                                              json={"rating": 3}).status_code, 404)
+
+        self.assertEqual(first.json()["episode"], {"season_number": 0, "episode_number": 1, "name": "First special"})
+        self.assertEqual(first.json()["review"], "A twist.")
+        self.assertTrue(first.json()["spoiler"])
+        other = self.headers(self.user_b)
+        self.store.follow(self.user_b, self.user_a)
+        for url, expected in ((f"{title_url}/posts", show), (f"{season_url}/1/posts", first),
+                              (f"{season_url}/2/posts", second)):
+            page = self.client.get(url, headers=other).json()
+            self.assertEqual([item["id"] for item in page["items"]], [expected.json()["id"]])
+            self.assertEqual(page["following"], {"count": 1, "average": expected.json()["rating"]})
+        post_url = f"/api/posts/{first.json()['id']}"
+        self.assertEqual(self.client.patch(post_url, headers=other, json={"rating": 3}).status_code, 404)
+        edit = self.client.patch(post_url, headers=headers, json={"rating": 3})
+        self.assertEqual(edit.json()["episode"], first.json()["episode"])
+        self.assertEqual(self.client.delete(post_url, headers=headers).status_code, 204)
+        self.assertEqual(self.client.get(f"{season_url}/1/posts", headers=other).json()["items"], [])
 
 
 if __name__ == "__main__":
