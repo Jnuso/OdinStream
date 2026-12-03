@@ -269,13 +269,8 @@ time {
 .upvote-button:hover {
   border-color: var(--accent-text);
 }
-.upvote-button[aria-pressed="true"] {
-  border-color: var(--accent-text);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
 .upvote-button[aria-pressed="true"] svg {
-  fill: currentColor;
+  color: var(--accent-text);
 }
 .upvote-button[aria-disabled="true"] {
   cursor: wait;
