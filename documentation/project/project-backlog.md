@@ -1,6 +1,6 @@
 # Odin Stream — draft project backlog
 
-For the current implementation and next actions, use the [December 1 develop review](develop-backlog-and-recommendation-plan.md#december-1-implementation-and-verification-review). This comprehensive backlog and the `deploy/mvp` snapshot below retain planning history; unchecked implementation items may already exist in `develop` and still need acceptance evidence or team review.
+For the current implementation and next actions, use the [latest develop review](develop-backlog-and-recommendation-plan.md#december-2-review-update) and [handoff](handoff.md). This comprehensive backlog and the `deploy/mvp` snapshot below retain planning history; unchecked implementation items may already exist in `develop` and still need acceptance evidence or team review.
 
 Status: **for review**, not an approved Trello board or a set of assignments. This is a comprehensive starting list for delivering the MVP and course demonstration. The team can split, combine, reorder, or remove items when turning them into cards. An unchecked box means the work still needs to be completed or verified; it does not imply that nobody has started it.
 

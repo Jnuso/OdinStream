@@ -267,7 +267,7 @@ it("loads an actor profile and persists the favorite toggle across panel visits"
   expect(favorited).toBe(false);
 });
 
-it.each([false, true])("scopes a pending people favorite to its panel across token refresh or close (%s)", async closePanel => {
+it.each([false, true])("refreshes persisted people favorites across token renewal or navigation (%s)", async closePanel => {
   let finish!: (response: Response) => void;
   let favorited = false;
   const request = vi.fn((input: RequestInfo | URL, options?: RequestInit) => {
@@ -298,10 +298,9 @@ it.each([false, true])("scopes a pending people favorite to its panel across tok
       !options?.method && new Headers(options?.headers).get("Authorization") === "Bearer new-token")).toBe(true));
   }
   await act(async () => finish(new Response(null, { status: 204 })));
-  if (closePanel) expect(changed).not.toHaveBeenCalled();
-  else {
+  expect(changed).toHaveBeenCalledOnce();
+  if (!closePanel) {
     const favoritedButton = await screen.findByRole("button", { name: "Favorited", pressed: true });
-    expect(changed).toHaveBeenCalledOnce();
     expect((favoritedButton as HTMLButtonElement).disabled).toBe(false);
   }
 });

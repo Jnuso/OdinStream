@@ -1,5 +1,21 @@
 # Odin Stream project handoff
 
+Entries are newest first. Older sections retain the evidence and open issues from that review; use the latest entry for current status.
+
+## December 2 PR 27 review fixes
+
+[PR #27](https://github.com/Jnuso/OdinStream/pull/27) collects the follow-up fixes in separate commits. Native GitHub stack #28 orders ready-for-review [PR #25](https://github.com/Jnuso/OdinStream/pull/25) before #27, with `develop` as the stack base. Manage their dependency through the native stack rather than manually retargeting #27. It fixes loading-layout scroll restoration and stores separate scroll positions for repeated visits to the same route. Native browser traversal preserved two Library positions (approximately 630px and 1,259px) and the intervening title position (2,944px).
+
+Successful cast/crew favorites, episode marking/unmarking, and block/mute changes now notify their account-scoped caches even after leaving the screen. Redirects, focus, and panel state remain mounted-only. Suggested follows reject duplicate clicks before React renders the busy state. Enter in the review title search now searches instead of submitting a review for the previous title; a native browser check confirmed the draft and rating survive without publishing.
+
+Combined validation passes **284 frontend tests** and **260 backend tests**. TypeScript, production build, and lint pass with **13 existing warnings**. GitHub [frontend](https://github.com/Jnuso/OdinStream/actions/runs/46975584773) and [backend](https://github.com/Jnuso/OdinStream/actions/runs/46975584475) checks passed at `085c1d9`, which contains all seven fixes. Subsequent documentation-only changes have their own CI runs. No database or deployment changes were made. Hosted acceptance and the missing disposable-viewer smoke configuration remain open.
+
+## December 2 scroll restoration follow-up
+
+The separate `codex/scroll-restoration` branch follows ready-for-review PR #25. History restoration previously disconnected its layout observer as soon as the outgoing page was tall enough to reach the destination position. A subsequent loading skeleton could then clamp the position to zero. Keep observing through the existing two-second restoration window, and stop immediately on wheel, touch, pointer, or scroll-key input. Ignore queued observer callbacks after cancellation.
+
+All **281 frontend tests**, TypeScript, and lint on the changed files pass. A local browser harness importing the actual router verified Back at approximately 630px and Forward at 2,944px while both routes briefly collapsed to a short loading layout and expanded again. This closes the reproduced asynchronous-layout failure; full hosted signed-in acceptance remains separate. No database or deployment change was made.
+
 ## December 2 sharing and CI review
 
 The review branch now includes develop `d054bb0` (text sharing and optional profile links) and [PR #26](https://github.com/Jnuso/OdinStream/pull/26) (CI coverage and dependency audits). The combined branch passes **280 frontend tests**, **260 backend tests**, TypeScript, the production build, and lint with **13 existing warnings**. Both frontend and backend dependency audits report no known vulnerabilities.

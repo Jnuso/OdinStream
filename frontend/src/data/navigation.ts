@@ -5,12 +5,20 @@ export type ProfileSection = "overview" | "settings";
 export const profileSettingsSections = settingsSections;
 export type ProfileSettingsSection = SettingsSection;
 
-function scrollKey(hash: string) {
-  return `odin:scroll:${routeToHash(hashToRoute(hash))}`;
+function scrollKey(hash: string, entry?: string) {
+  return `odin:scroll:${entry ? `entry:${entry}` : routeToHash(hashToRoute(hash))}`;
 }
 
-function saveScroll(hash: string, position: number) {
-  try { sessionStorage.setItem(scrollKey(hash), String(position)); } catch { /* Storage is optional. */ }
+function scrollEntry() {
+  const existing = window.history.state?.odinScrollId;
+  if (typeof existing === "string") return existing;
+  const id = crypto.randomUUID();
+  window.history.replaceState({ ...window.history.state, odinScrollId: id }, "");
+  return id;
+}
+
+function saveScroll(hash: string, position: number, entry: string) {
+  try { sessionStorage.setItem(scrollKey(hash, entry), String(position)); } catch { /* Storage is optional. */ }
 }
 
 function subscribe(onChange: () => void) {
@@ -25,8 +33,8 @@ export function navigateRoute(next: Route, replace = false) {
 function writeHash(hash: string, replace: boolean) {
   if (window.location.hash === hash) return;
   if (!replace) {
-    saveScroll(window.location.hash || "#/home", document.documentElement.scrollTop);
-    window.history.pushState({ odinPreviousRoute: true }, "", hash);
+    saveScroll(window.location.hash || "#/home", document.documentElement.scrollTop, scrollEntry());
+    window.history.pushState({ odinPreviousRoute: true, odinScrollId: crypto.randomUUID() }, "", hash);
     document.documentElement.scrollTop = 0;
     window.dispatchEvent(new HashChangeEvent("hashchange"));
     return;
@@ -43,36 +51,53 @@ export function useRoute() {
     history.scrollRestoration = "manual";
     let cancelRestore = () => {};
     let displayedHash = location.hash;
+    let displayedEntry = scrollEntry();
     const rememberRoute = () => {
       displayedHash = location.hash;
+      displayedEntry = scrollEntry();
     };
     function restore() {
-      saveScroll(displayedHash, document.documentElement.scrollTop);
+      saveScroll(displayedHash, document.documentElement.scrollTop, displayedEntry);
       cancelRestore();
       const hash = location.hash;
       displayedHash = hash;
+      displayedEntry = scrollEntry();
       let top = 0;
-      try { top = Number(sessionStorage.getItem(scrollKey(hash))) || 0; } catch { /* Storage is optional. */ }
+      try {
+        const saved = sessionStorage.getItem(scrollKey(hash, displayedEntry)) ?? sessionStorage.getItem(scrollKey(hash));
+        top = Number(saved) || 0;
+      } catch { /* Storage is optional. */ }
       const root = document.documentElement;
+      let active = true;
       const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(apply);
       const frame = requestAnimationFrame(apply);
       const timeout = window.setTimeout(cancel, 2000);
       function cancel() {
+        active = false;
         observer?.disconnect();
         cancelAnimationFrame(frame);
         window.clearTimeout(timeout);
         window.removeEventListener("wheel", cancel);
         window.removeEventListener("touchstart", cancel);
+        window.removeEventListener("keydown", cancelOnKey);
+        window.removeEventListener("pointerdown", cancel);
+      }
+      function cancelOnKey(event: KeyboardEvent) {
+        if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) cancel();
       }
       function apply() {
+        if (!active) return;
         if (location.hash !== hash) { cancel(); return; }
         root.scrollTop = top;
-        if (root.scrollTop >= top) cancel();
+        // The outgoing page may still be tall enough before React renders the
+        // destination's loading state. Keep watching subsequent layout changes.
       }
       cancelRestore = cancel;
       observer?.observe(document.body);
       window.addEventListener("wheel", cancel, { passive: true });
       window.addEventListener("touchstart", cancel, { passive: true });
+      window.addEventListener("keydown", cancelOnKey);
+      window.addEventListener("pointerdown", cancel, { passive: true });
     }
     window.addEventListener("popstate", restore);
     window.addEventListener("hashchange", rememberRoute);

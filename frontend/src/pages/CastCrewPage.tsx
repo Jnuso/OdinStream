@@ -102,10 +102,10 @@ export default function CastCrewPage({ id, role, token, onFavoriteChange }: {
     setFavoriteError(null);
     try {
       await api(favoritePath, token, { method: isFavorite ? "DELETE" : "PUT" });
+      onFavoriteChange?.();
       if (!mounted.current || scope.current.favoritePath !== favoritePath) return;
       if (scope.current.token === token) setFavorite({ token, value: !isFavorite });
       else setFavoriteRetry(value => value + 1);
-      onFavoriteChange?.();
     } catch {
       if (mounted.current) setFavoriteError({ token, message: "Couldn’t update favorites. Try again." });
     } finally {

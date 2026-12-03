@@ -46,6 +46,29 @@ it("can change the preselected title without losing the review draft", async () 
   expect((screen.getByLabelText(/Your review/) as HTMLTextAreaElement).value).toBe("My draft");
 });
 
+it("searches on Enter without publishing the previously selected title", async () => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+  vi.stubGlobal("fetch", request);
+  const saved = vi.fn();
+  render(<ReviewComposer token="token" initialTitle={title} onClose={() => {}} onSaved={saved} />);
+  fireEvent.click(screen.getByRole("radio", { name: "4 stars" }));
+  fireEvent.change(screen.getByLabelText(/Your review/), { target: { value: "My draft" } });
+  fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  const search = screen.getByLabelText("Search movies and shows");
+  fireEvent.change(search, { target: { value: "Another" } });
+  act(() => {
+    expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+    fireEvent.keyDown(search, { key: "Enter" });
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][0]).toContain("/api/catalog/search?query=Another");
+  await act(async () => finish(Response.json({ items: [{ ...title, id: 604, name: "Another movie" }] })));
+  expect(screen.getByRole("button", { name: /Another movie/ })).toBeTruthy();
+  expect((screen.getByLabelText(/Your review/) as HTMLTextAreaElement).value).toBe("My draft");
+  expect(saved).not.toHaveBeenCalled();
+});
+
 it("keeps the draft available if publishing fails", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ message: "Please try again." }), { status: 503 })));
   const saved = vi.fn();

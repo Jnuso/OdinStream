@@ -47,6 +47,7 @@ export default function ReviewComposer({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  const searchPending = useRef(false);
   const mounted = useRef(true);
   const searchInput = useRef<HTMLInputElement>(null);
   const firstRating = useRef<HTMLButtonElement>(null);
@@ -59,7 +60,8 @@ export default function ReviewComposer({
 
   async function search(event: FormEvent) {
     event.preventDefault();
-    if (!query.trim()) return;
+    if (!query.trim() || busy || searchPending.current) return;
+    searchPending.current = true;
     setSearching(true);
     setSearchError("");
     setResults(null);
@@ -67,11 +69,12 @@ export default function ReviewComposer({
       const data = await api<{ items: TitleSummary[] }>(
         `/api/catalog/search?query=${encodeURIComponent(query.trim())}`,
       );
-      setResults(data.items.slice(0, 8));
+      if (mounted.current) setResults(data.items.slice(0, 8));
     } catch (err) {
-      setSearchError(err instanceof Error ? err.message : "The search failed.");
+      if (mounted.current) setSearchError(err instanceof Error ? err.message : "The search failed.");
     } finally {
-      setSearching(false);
+      searchPending.current = false;
+      if (mounted.current) setSearching(false);
     }
   }
 
@@ -128,6 +131,12 @@ export default function ReviewComposer({
                 aria-describedby={error && !choice ? errorId : undefined}
                 disabled={busy}
                 onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    void search(event);
+                  }
+                }}
               />
               <button type="button" className="secondary" onClick={search} disabled={busy || searching || !query.trim()}>
                 {searching ? "Searching…" : "Search"}
