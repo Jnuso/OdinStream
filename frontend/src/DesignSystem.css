@@ -1851,3 +1851,9 @@ html {
   .library-row-menu > summary { width: var(--control-height-touch); }
   .library-filters button { min-height: var(--control-height-touch); }
 }
+
+/* Google sign-in */
+.account-oauth { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.account-oauth-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
+.account-oauth-divider::before, .account-oauth-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.account-google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 46px; width: 100%; }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../data/auth";
-import { api } from "../data/api";
+import { googleSignInEnabled, signInWithGoogle, usesOnlyExternalSignIn } from "../data/googleAuth";
+import { ApiError, api } from "../data/api";
 import Skeleton from "./Skeleton";
 import BrandWordmark from "./BrandWordmark";
 import FavoritesPicker from "./FavoritesPicker";
@@ -209,8 +210,11 @@ function ChangeCredential({ field }: { field: "email" | "password" }) {
   </form>;
 }
 
-function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => void }) {
+function DeleteAccount({ token, onDeleted, passwordless = false }: {
+  token: string; onDeleted: () => void; passwordless?: boolean;
+}) {
   const [password, setPassword] = useState("");
+  const [needsReauth, setNeedsReauth] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -224,18 +228,21 @@ function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => v
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (confirmation !== "DELETE" || !password || pending.current) return;
+    if (confirmation !== "DELETE" || (!passwordless && !password) || pending.current) return;
     pending.current = true;
     setBusy(true);
     setError("");
+    setNeedsReauth(false);
     try {
       await api<void>("/api/me", token, {
         method: "DELETE",
-        body: JSON.stringify({ password }),
+        body: JSON.stringify(passwordless ? {} : { password }),
       });
       if (mounted.current) onDeleted();
     } catch (err) {
-      if (mounted.current) setError(err instanceof Error ? err.message : "Could not delete the account.");
+      if (!mounted.current) return;
+      setNeedsReauth(passwordless && err instanceof ApiError && err.code === "reauthentication_required");
+      setError(err instanceof Error ? err.message : "Could not delete the account.");
     } finally {
       pending.current = false;
       if (mounted.current) setBusy(false);
@@ -247,6 +254,7 @@ function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => v
       <h2>Delete account</h2>
       <p>This permanently removes your profile, library, reviews, and taste settings. This cannot be undone.</p>
       <form onSubmit={submit}>
+        {passwordless ? <p className="muted">You sign in with Google, so there’s no password to confirm. If it’s been more than 10 minutes since you signed in, you’ll be asked to sign in with Google again first.</p> : <>
         <label htmlFor="delete-account-password">Current password</label>
         <input
           id="delete-account-password"
@@ -256,7 +264,7 @@ function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => v
           required
           autoComplete="current-password"
           disabled={busy}
-        />
+        /></>}
         <label htmlFor="delete-account-confirmation">Type DELETE to confirm</label>
         <input
           id="delete-account-confirmation"
@@ -267,7 +275,8 @@ function DeleteAccount({ token, onDeleted }: { token: string; onDeleted: () => v
           disabled={busy}
         />
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="danger" type="submit" disabled={confirmation !== "DELETE" || !password} aria-disabled={busy}>
+        {needsReauth && <button type="button" className="secondary" onClick={() => { void signInWithGoogle(); }}>Sign in with Google again</button>}
+        <button className="danger" type="submit" disabled={confirmation !== "DELETE" || (!passwordless && !password)} aria-disabled={busy}>
           {busy ? "Deleting account…" : "Permanently delete account"}
         </button>
       </form>
@@ -344,6 +353,22 @@ export default function Account({ session, recovery, callbackError, onClearCallb
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
 
+  const googleOnly = usesOnlyExternalSignIn(session?.user);
+
+  async function continueWithGoogle() {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true); setError(""); setMessage(""); onClearCallbackError();
+    try {
+      const { error } = await signInWithGoogle();
+      if (error) throw error;
+      // On success the browser leaves for Google, so the button stays busy.
+    } catch (err) {
+      pending.current = false;
+      if (mounted.current) { setBusy(false); setError(err instanceof Error ? err.message : "Could not start Google sign-in."); }
+    }
+  }
+
   if (session && !recovery && mode !== "recovery") return <section className="account-page">
     {!embedded && <div className="page-heading"><h1>Account settings</h1></div>}
     {callbackError && <p className="form-error" role="alert">{callbackError}</p>}
@@ -354,8 +379,8 @@ export default function Account({ session, recovery, callbackError, onClearCallb
       <ChangeCredential key={`${session.user.id}:password`} field="password" />
     </section>
     {embedded ? <details className="profile-danger-zone"><summary>Danger zone</summary>
-      <DeleteAccount key={session.user.id} token={session.access_token} onDeleted={onDeleted} />
-    </details> : <DeleteAccount key={session.user.id} token={session.access_token} onDeleted={onDeleted} />}
+      <DeleteAccount key={session.user.id} token={session.access_token} onDeleted={onDeleted} passwordless={googleOnly} />
+    </details> : <DeleteAccount key={session.user.id} token={session.access_token} onDeleted={onDeleted} passwordless={googleOnly} />}
   </section>;
 
   return <section className="account-page account-auth">
@@ -367,6 +392,13 @@ export default function Account({ session, recovery, callbackError, onClearCallb
       {(error || callbackError) && <p className="form-error" role="alert">{error || callbackError}</p>}{message && <p role="status">{message}</p>}
       <button ref={submitButton} className="primary" aria-disabled={busy} type="submit">{mode === "signup" ? "Create account" : mode === "reset" ? "Send reset link" : mode === "recovery" ? "Update password" : "Sign in"}</button>
     </form>
+    {googleSignInEnabled && (mode === "signin" || mode === "signup") && <div className="account-oauth">
+      <span className="account-oauth-divider" aria-hidden="true">or</span>
+      <button type="button" className="secondary account-google" aria-disabled={busy} onClick={continueWithGoogle}>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+        Continue with Google
+      </button>
+    </div>}
     {mode !== "recovery" && <div className="account-actions">
       <button className="secondary" disabled={busy} onClick={() => { setMode(mode === "signup" ? "signin" : "signup"); setError(""); setMessage(""); }}>{mode === "signup" ? "Sign in" : "Create account"}</button>
       <button className="secondary" disabled={busy} onClick={() => { setMode(mode === "reset" ? "signin" : "reset"); setError(""); setMessage(""); }}>{mode === "reset" ? "Back to sign in" : "Forgot password?"}</button>
