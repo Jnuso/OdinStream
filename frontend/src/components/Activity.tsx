@@ -1,6 +1,6 @@
 import Tabs from "./Tabs";
 import { UnseenShareBadge } from "./ShareInbox";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchFeed, setPostUpvote, type Review } from "../data/social";
 import ReviewList from "./ReviewList";
 import Skeleton from "./Skeleton";
@@ -35,6 +35,13 @@ export default function Activity({
     return page ? { ...page, token, viewerId, scope, requestKey: "" } : null;
   });
   const generation = useRef(0);
+  const activeFeed = useRef({ viewerId, cache });
+  const completedVotes = useRef(new Map<string, { version: number; vote: { upvote_count: number; viewer_upvoted: boolean } }>());
+  const voteVersion = useRef(0);
+  useLayoutEffect(() => {
+    if (activeFeed.current.viewerId !== viewerId) completedVotes.current.clear();
+    activeFeed.current = { viewerId, cache };
+  }, [viewerId, cache]);
   const [loadingMore, setLoadingMore] = useState(false);
   const morePending = useRef(false);
   const [moreError, setMoreError] = useState("");
@@ -58,8 +65,16 @@ export default function Activity({
     setMoreError("");
     setPageMessage("");
     setError("");
+    const startedVotes = voteVersion.current;
     (cache?.load() ?? fetchFeed(token, scope))
-      .then((page) => { if (active) setLoaded({ ...page, token, viewerId, scope, requestKey }); })
+      .then((page) => {
+        if (!active) return;
+        const items = page.items.map(post => {
+          const completed = completedVotes.current.get(post.id);
+          return completed && completed.version > startedVotes ? { ...post, ...completed.vote } : post;
+        });
+        setLoaded({ ...page, items, token, viewerId, scope, requestKey });
+      })
       .catch((err) => active && setError(err instanceof Error ? err.message : "Activity could not be loaded."));
     return () => {
       active = false;
@@ -127,8 +142,11 @@ export default function Activity({
           onUpvote={displayedScope === "public" ? async (postId, upvoted) => {
             const vote = await setPostUpvote(token, postId, upvoted);
             cache?.invalidate();
+            if (activeFeed.current.viewerId !== viewerId) return;
+            activeFeed.current.cache?.invalidate();
+            completedVotes.current.set(postId, { version: ++voteVersion.current, vote });
             setLoaded(previous => {
-              if (!previous || previous.token !== token || previous.viewerId !== viewerId) return previous;
+              if (!previous || previous.viewerId !== viewerId) return previous;
               return { ...previous, items: previous.items.map(post => post.id === postId ? { ...post, ...vote } : post) };
             });
           } : undefined}
