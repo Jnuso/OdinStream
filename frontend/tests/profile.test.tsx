@@ -263,6 +263,55 @@ it("aborts an obsolete mute lookup when the account token changes", async () => 
   expect(screen.getByRole("button", { name: "Unmute" })).toBeTruthy();
 });
 
+it.each([false, true])("keeps a completed mute change when a pre-save token-refresh read arrives late (muted: %s)", async initiallyMuted => {
+  let finishRead!: (response: Response) => void;
+  let finishWrite!: (response: Response) => void;
+  let reads = 0;
+  const initial = { items: initiallyMuted ? [{ target_id: "other", kind: "mute" }] : [] };
+  vi.stubGlobal("fetch", vi.fn((_path: string, options?: RequestInit) => {
+    if (options?.method) return new Promise<Response>(resolve => { finishWrite = resolve; });
+    return ++reads === 1 ? Promise.resolve(Response.json(initial))
+      : new Promise<Response>(resolve => { finishRead = resolve; });
+  }));
+  const actions = { profileId: "other", name: "Other Viewer", onChanged: vi.fn(), onBlocked: vi.fn() };
+  const view = render(<ProfileSafetyActions {...actions} token="old-token" />);
+  openMoreActions();
+  const button = await screen.findByRole("button", { name: initiallyMuted ? "Unmute" : "Mute", exact: true });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  view.rerender(<ProfileSafetyActions {...actions} token="new-token" />);
+  await waitFor(() => expect(reads).toBe(2));
+  await act(async () => finishWrite(new Response(null, { status: 204 })));
+  await screen.findByRole("button", { name: initiallyMuted ? "Mute" : "Unmute", exact: true });
+  await act(async () => finishRead(Response.json(initial)));
+  expect(screen.getByRole("button", { name: initiallyMuted ? "Mute" : "Unmute", exact: true })).toBeTruthy();
+  expect(actions.onChanged).toHaveBeenCalledOnce();
+});
+
+it.each(["block", "mute"] as const)("does not restore a removed %s from an obsolete settings read", async kind => {
+  let finishRead!: (response: Response) => void;
+  let finishWrite!: (response: Response) => void;
+  let reads = 0;
+  const initial = { items: [{ target_id: "other", kind, display_name: "Other", handle: "other" }] };
+  vi.stubGlobal("fetch", vi.fn((_path: string, options?: RequestInit) => {
+    if (options?.method) return new Promise<Response>(resolve => { finishWrite = resolve; });
+    return ++reads === 1 ? Promise.resolve(Response.json(initial))
+      : new Promise<Response>(resolve => { finishRead = resolve; });
+  }));
+  const changed = vi.fn();
+  const view = render(<ProfileSafetySettings token="old-token" onChanged={changed} />);
+  const label = `${kind === "block" ? "Unblock" : "Unmute"} Other`;
+  const remove = await screen.findByRole("button", { name: label });
+  view.rerender(<ProfileSafetySettings token="new-token" onChanged={changed} />);
+  await waitFor(() => expect(reads).toBe(2));
+  fireEvent.click(remove);
+  await act(async () => finishWrite(new Response(null, { status: 204 })));
+  await screen.findByText("You haven’t blocked or muted anyone.");
+  await act(async () => finishRead(Response.json(initial)));
+  expect(screen.queryByRole("button", { name: label })).toBeNull();
+  expect(changed).toHaveBeenCalledOnce();
+});
+
 it("retries mute status and offers Unmute when the profile was already muted", async () => {
   const request = vi.fn()
     .mockResolvedValueOnce(Response.json({}, { status: 503 }))
