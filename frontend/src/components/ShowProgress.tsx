@@ -8,16 +8,17 @@ type Episode = { episode_number: number; name: string; air_date?: string | null 
 type Season = { season_number: number; name: string; episode_count: number };
 type Progress = { items: Watched[]; last_watched: Watched | null };
 type Entry = { id: string; tmdb_id: number; status?: string; title?: { seasons: Season[]; series_status?: string } };
-type Next = { label: string; detail: string; progress?: Progress; target?: Watched; retry?: boolean };
+type Next = { label: string; detail: string; progress?: Progress; target?: Watched; season?: number; retry?: boolean };
 
 export default function ShowProgress({ entry, token, expanded, onActivityChange, renderRow, renderPanel,
-  showNext = true, quickMark = false, quickFallback, version = 0 }: {
+  showNext = true, quickMark = false, quickFallback, libraryRow = false, version = 0 }: {
   entry: Entry; token: string; expanded: boolean; onActivityChange?: () => void;
   renderRow?: (nextEpisode?: ReactNode, quickAction?: ReactNode) => ReactNode;
   renderPanel?: (panel: ReactNode) => ReactNode;
   showNext?: boolean;
   quickMark?: boolean;
   quickFallback?: RefObject<HTMLElement | null>;
+  libraryRow?: boolean;
   version?: number;
 }) {
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -98,7 +99,7 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
             const target = { season_number: item.season_number, episode_number: following.episode_number };
             const today = new Date().toLocaleDateString("sv-SE");
             const canMark = !following.air_date || following.air_date <= today;
-            publishNext({ label, detail: prefix + label, progress, target: canMark ? target : undefined });
+            publishNext({ label, detail: prefix + label, progress, season: item.season_number, target: canMark ? target : undefined });
             return;
           }
         }
@@ -187,8 +188,18 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
 
   if (entry.status === "completed" && !expanded && !renderRow) return null;
 
+  const nextSeason = next?.progress === progress && next?.season !== undefined
+    ? seasons.find(item => item.season_number === next.season) : undefined;
+  const seasonWatched = nextSeason ? watched.filter(item => item.season_number === nextSeason.season_number).length : 0;
   const nextEpisode = showNext && entry.status !== "completed"
-    ? <span className="library-next">{next?.label ?? <span className="next-placeholder" aria-label="Finding next episode" />}</span>
+    ? <>
+        <span className="library-next">{next?.label ?? <span className="next-placeholder" aria-label="Finding next episode" />}</span>
+        {libraryRow && nextSeason && nextSeason.episode_count > 0 && <div className="library-season-progress">
+          <progress aria-label={`Season ${nextSeason.season_number} episodes watched`}
+            value={Math.min(seasonWatched, nextSeason.episode_count)} max={nextSeason.episode_count} />
+          <small>Season {nextSeason.season_number}, {seasonWatched} of {nextSeason.episode_count} watched</small>
+        </div>}
+      </>
     : undefined;
   const target = next?.target;
   const retryNext = !readFailed && next?.retry && <button type="button" className="secondary"
@@ -198,12 +209,12 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
     <button type="button" className="secondary" onClick={() => { setReadFailed(false); setProgress(null); setReadAttempt(value => value + 1); }}>Retry progress</button>
   </div>;
   const quickAction = quickMark && <>
-    {(target || busy) && <button ref={quickButton} type="button" className="secondary continue-quick-mark"
+    {(target || busy) && <button ref={quickButton} type="button" className={`${libraryRow ? "primary" : "secondary"} continue-quick-mark`}
       aria-disabled={busy || readFailed || next?.progress !== progress}
       onClick={() => {
         if (target && next?.progress === progress) void change("PUT", target.episode_number, target.season_number, true);
       }}>
-      Mark next episode watched
+      {libraryRow ? "Mark watched" : "Mark next episode watched"}
     </button>}
     {quickNotice && <p role="status" className="muted">{quickNotice}</p>}
     {!expanded && error && <p role="alert" className="form-error">{error}</p>}

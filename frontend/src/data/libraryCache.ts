@@ -5,8 +5,8 @@ export type SavedEntry = { id: string; media_type: "movie" | "tv"; tmdb_id: numb
 export type LibraryPage = { items: SavedEntry[]; next_offset?: number | null };
 
 export const libraryFilters = [
-  ["watchlist", "Watchlist"],
   ["watching", "Watching"],
+  ["watchlist", "Watchlist"],
   ["watched", "Watched"],
 ] as const;
 export type LibraryFilter = typeof libraryFilters[number][0];

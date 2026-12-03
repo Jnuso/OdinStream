@@ -25,12 +25,12 @@ it.each(["PATCH", "DELETE"])("invalidates the originating cache after a closed l
   vi.stubGlobal("fetch", request);
   const changed = vi.fn();
   const cache = createLibraryCache("token");
-  const view = render(<Library token="token" cache={cache} onActivityChange={changed} />);
+  const view = render(<Library routeFilter="watchlist" token="token" cache={cache} onActivityChange={changed} />);
   const mark = await screen.findByRole("button", { name: "Mark watched" });
   if (method === "PATCH") act(() => { mark.click(); mark.click(); });
   else {
     (await screen.findByLabelText("Actions for The Matrix")).closest("details")!.open = true;
-    const remove = screen.getByRole("button", { name: "Remove", exact: true });
+    const remove = screen.getByRole("button", { name: "Remove from library", exact: true });
     act(() => { remove.click(); remove.click(); });
   }
   expect(request.mock.calls.filter(([, init]) => init?.method === method)).toHaveLength(1);
@@ -116,10 +116,10 @@ it("keeps loaded titles visible and retries a failed first-page refresh", async 
     return Response.json({ name: "Saved movie", poster_path: null });
   }));
   const cache = createLibraryCache("test-token");
-  const view = render(<Library token="test-token" cache={cache} version={0} />);
+  const view = render(<Library routeFilter="watchlist" token="test-token" cache={cache} version={0} />);
   await screen.findByText("Saved movie");
   cache.invalidate();
-  view.rerender(<Library token="test-token" cache={cache} version={1} />);
+  view.rerender(<Library routeFilter="watchlist" token="test-token" cache={cache} version={1} />);
   const retry = await screen.findByRole("button", { name: "Try again" });
   expect(screen.getByText("Saved movie")).toBeTruthy();
   fireEvent.click(retry);
@@ -137,7 +137,7 @@ it("retries only the catalog details for a saved title", async () => {
     return Response.json({ name: "Recovered movie", poster_path: null });
   });
   vi.stubGlobal("fetch", fetchMock);
-  render(<Library token="test-token" />);
+  render(<Library routeFilter="watchlist" token="test-token" />);
   fireEvent.click(await screen.findByRole("button", { name: "Retry title details" }));
   await screen.findByText("Recovered movie");
   expect(catalogReads).toBe(2);

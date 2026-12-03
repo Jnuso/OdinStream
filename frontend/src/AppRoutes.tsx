@@ -46,7 +46,7 @@ export default function AppRoutes({ route }: { route: Route }) {
     case "library":
       return <Library key={viewerId || "guest"} token={token} cache={caches.library} version={caches.libraryVersion}
         progressVersion={caches.progressVersion}
-        routeFilter={route.status ?? "watchlist"} routeMedia={route.media} routeHidden={route.hidden}
+        routeFilter={route.status} routeMedia={route.media} routeHidden={route.hidden}
         onFilter={(status, media, hidden) => navigateRoute({ name: "library", status, media, hidden })}
         onActivityChange={() => { caches.refreshProgress(); caches.refreshLibrary(); }} onReview={async title => {
           if (!token) return;

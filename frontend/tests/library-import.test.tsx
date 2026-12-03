@@ -34,6 +34,13 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+async function openImportFromLibrary() {
+  const trigger = await screen.findByLabelText("Library options", {}, { timeout: 5_000 });
+  trigger.closest("details")!.open = true;
+  expect(screen.getByRole("link", { name: "Viewing stats" }).getAttribute("href")).toBe("#/stats");
+  fireEvent.click(screen.getByRole("button", { name: "Import titles" }));
+}
+
 it("imports a ZIP from the empty Library, confirms a remake, fixes a missing film, and refreshes the Library", async () => {
   window.history.replaceState(null, "", "/#/library");
   const calls: { path: string; rows: unknown; token: string | null }[] = [];
@@ -67,7 +74,7 @@ it("imports a ZIP from the empty Library, confirms a remake, fixes a missing fil
 
   render(<App />);
   act(() => auth.changed!("SIGNED_IN", session));
-  fireEvent.click(await screen.findByRole("button", { name: "Import from Letterboxd or Trakt" }, { timeout: 5_000 }));
+  await openImportFromLibrary();
   const dialog = screen.getByRole("dialog", { name: "Import your library" });
   const zip = new NodeFile([readFileSync(new NodeURL("./fixtures/letterboxd.zip", import.meta.url))], "letterboxd.zip");
   fireEvent.change(within(dialog).getByLabelText("Letterboxd export"), { target: { files: [zip] } });
@@ -151,7 +158,7 @@ it("imports Trakt movie history by ID and matches films without a TMDB ID", asyn
 
   render(<App />);
   act(() => auth.changed!("SIGNED_IN", session));
-  fireEvent.click(await screen.findByRole("button", { name: "Import from Letterboxd or Trakt" }));
+  await openImportFromLibrary();
   const dialog = within(screen.getByRole("dialog", { name: "Import your library" }));
   fireEvent.change(dialog.getByLabelText("Import source"), { target: { value: "trakt" } });
   const history = new NodeFile(["watched_at,type,title,year,tmdb_id,season_number,episode_number,episode_tmdb_id\n",
