@@ -50,6 +50,8 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
   const [episodeError, setEpisodeError] = useState("");
   const [selectedSeason, setSelectedSeason] = useState<number>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const statusControl = useRef<HTMLSelectElement>(null);
+  const saveTrigger = useRef<HTMLButtonElement | null>(null);
   const progress = useRef<HTMLElement>(null);
   const [visibleCastCount, setVisibleCastCount] = useState(CAST_PAGE_SIZE);
   const seasonRequest = useRef(0);
@@ -59,6 +61,13 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
   const { currentLibraryCheck, savedEntry, saving, saveMessage, saveStatus, retryLibrary } =
     useLibraryEntry(detail, token, onSaved);
   const cast = detail?.cast ?? [];
+
+  useEffect(() => {
+    const trigger = saveTrigger.current;
+    if (!trigger || !savedEntry?.id || saving) return;
+    saveTrigger.current = null;
+    if (document.activeElement === trigger || document.activeElement === document.body) statusControl.current?.focus();
+  }, [savedEntry?.id, saving]);
 
   useEffect(() => () => { seasonRequest.current += 1; }, [selection.media_type, selection.id]);
   useEffect(() => {
@@ -115,12 +124,16 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
               {token ? (
                 <>
                 {currentLibraryCheck?.error ? <button className="secondary" onClick={retryLibrary}>Retry library check</button>
-                  : savedEntry?.id ? <select className="library-status" aria-label="Viewing status" value={savedEntry.status}
-                      disabled={saving} onChange={event => void saveStatus(event.target.value)}>
+                  : savedEntry?.id ? <select ref={statusControl} className="library-status" aria-label="Viewing status" value={savedEntry.status}
+                      aria-disabled={saving} onChange={event => void saveStatus(event.target.value)}>
                       {viewingStatuses[detail.media_type].map(status => <option key={status} value={status}>{viewingStatusLabels[status]}</option>)}
                     </select>
-                    : <button className={savedEntry ? "secondary" : "primary"} disabled={saving || !currentLibraryCheck || !!savedEntry}
-                        onClick={() => void saveStatus("watchlist")}>
+                    : <button className={savedEntry ? "secondary" : "primary"} disabled={!currentLibraryCheck || !!savedEntry} aria-disabled={saving}
+                        onClick={event => {
+                          if (saving) return;
+                          saveTrigger.current = document.activeElement === event.currentTarget ? event.currentTarget : null;
+                          void saveStatus("watchlist");
+                        }}>
                         {saving ? "Adding…" : !currentLibraryCheck ? "Checking library…" : savedEntry?.status === "watchlist"
                           ? "✓ In your watchlist" : savedEntry ? viewingStatusLabels[savedEntry.status] : "Add to watchlist"}
                       </button>}

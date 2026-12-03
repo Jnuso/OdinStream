@@ -139,3 +139,13 @@ it("keeps the original status on failure and moves the title on success", async 
   selectView("Watched");
   await screen.findByText("Dune");
 });
+
+it("focuses the library heading after marking a watchlist movie watched", async () => {
+  fixture();
+  render(<Library token="token" />);
+  const mark = await screen.findByRole("button", { name: "Mark watched" });
+  mark.focus();
+  fireEvent.click(mark);
+  await screen.findByText("Your watchlist is empty");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "My Library" }));
+});

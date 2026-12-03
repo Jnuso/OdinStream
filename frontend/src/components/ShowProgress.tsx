@@ -32,6 +32,7 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
   const [nextAttempt, setNextAttempt] = useState(0);
   const [quickNotice, setQuickNotice] = useState("");
   const mounted = useRef(true);
+  const pending = useRef(false);
   const quickButton = useRef<HTMLButtonElement>(null);
   const seasonRequest = useRef(0);
   const getEpisodes = useCallback((number: number) => {
@@ -121,7 +122,8 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
   }
 
   async function change(method: "PUT" | "DELETE", episode?: number, targetSeason = season, fromCard = false) {
-    if (targetSeason === null || !progress || busy || readFailed) return;
+    if (targetSeason === null || !progress || pending.current || readFailed) return;
+    pending.current = true;
     const previous = progress;
     let saved = false;
     setBusy(true); setError(""); setQuickNotice("");
@@ -132,6 +134,7 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
     try {
       const path = `/api/me/saved-titles/${entry.id}/seasons/${targetSeason}/episodes${episode === undefined ? "" : `/${episode}`}`;
       await api(path, token, { method });
+      if (!mounted.current) return;
       saved = true;
       if (fromCard && mounted.current) setQuickNotice(`Marked S${targetSeason} E${episode} watched.`);
       const data = await api<Progress>(`/api/me/saved-titles/${entry.id}/episodes`, token);
@@ -163,6 +166,7 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
         }
       }
     } finally {
+      pending.current = false;
       if (saved) onActivityChange?.();
       if (mounted.current) setBusy(false);
     }

@@ -1,5 +1,5 @@
 import RouteLink from "./RouteLink";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { avatarColor, formatYear, initials, type Review } from "../data/social";
 import { cachedCatalog } from "../data/catalogCache";
 import { api } from "../data/api";
@@ -28,8 +28,19 @@ export default function ReviewCard({
   const catalogPath = `/api/catalog/${post.media_type}/${post.tmdb_id}`;
   const [catalogPoster, setCatalogPoster] = useState<{ path: string; posterPath: string } | null>(null);
   const [revealed, setRevealed] = useState(isOwn);
+  const reviewText = useRef<HTMLParagraphElement>(null);
+  const revealTrigger = useRef<HTMLButtonElement | null>(null);
   const [reportState, setReportState] = useState<"idle" | "saving" | "sent" | "error">("idle");
+  const reportPending = useRef(false);
   const posterPath = post.poster_path || (catalogPoster?.path === catalogPath ? catalogPoster.posterPath : null);
+
+  useEffect(() => {
+    const trigger = revealTrigger.current;
+    if (revealed && trigger) {
+      revealTrigger.current = null;
+      if (document.activeElement === trigger || document.activeElement === document.body) reviewText.current?.focus();
+    }
+  }, [revealed]);
 
   useEffect(() => {
     if (compact || post.poster_path) return;
@@ -51,24 +62,31 @@ export default function ReviewCard({
   const review = hidden ? (
     <div className="spoiler-cover">
       <p className="muted review-text">This review contains spoilers.</p>
-      <button type="button" className="secondary" onClick={() => setRevealed(true)}
+      <button type="button" className="secondary" onClick={event => {
+        revealTrigger.current = document.activeElement === event.currentTarget ? event.currentTarget : null;
+        setRevealed(true);
+      }}
         aria-label={`Reveal spoiler review by ${post.author.display_name}`}>Reveal spoilers</button>
     </div>
   ) : (
     <>
       {post.spoiler && post.review && <span className="spoiler-badge">Spoilers</span>}
-      <p className={post.review ? "review-text" : "muted review-text"}>{post.review || "No written review."}</p>
+      <p ref={reviewText} tabIndex={post.spoiler ? -1 : undefined}
+        className={post.review ? "review-text" : "muted review-text"}>{post.review || "No written review."}</p>
     </>
   );
   const canReport = Boolean(token) && !isOwn;
   async function report() {
-    if (!token || !canReport || reportState === "saving" || reportState === "sent") return;
+    if (!token || !canReport || reportPending.current || reportState === "sent") return;
+    reportPending.current = true;
     setReportState("saving");
     try {
       await api(`/api/posts/${post.id}/report`, token, { method: "PUT" });
       setReportState("sent");
     } catch {
       setReportState("error");
+    } finally {
+      reportPending.current = false;
     }
   }
   const reportAction = canReport && <div className="post-report">

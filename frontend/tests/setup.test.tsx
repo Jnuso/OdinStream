@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import Setup from "../src/components/Setup";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -10,6 +10,21 @@ function next() {
 }
 
 describe("account setup", () => {
+  it.each([200, 503])("ignores a setup response after leaving onboarding (HTTP %s)", async status => {
+    let finish!: (response: Response) => void;
+    const request = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+    vi.stubGlobal("fetch", request);
+    const complete = vi.fn();
+    const view = render(<Setup token="old-token" onComplete={complete} onSignOut={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Username (required)"), { target: { value: "FirstViewer" } });
+    fireEvent.click(screen.getByRole("radio", { name: /^Private/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup now" }));
+    view.unmount();
+    await act(async () => finish(Response.json({ setup_complete: true }, { status })));
+    expect(complete).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledOnce();
+  });
+
   it("can finish after choosing a valid username and privacy", async () => {
     const fetchMock = vi.fn(async (_path: string, _options: RequestInit) => Response.json({ setup_complete: true }));
     vi.stubGlobal("fetch", fetchMock);

@@ -1,5 +1,5 @@
 import Tabs from "./Tabs";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   avatarColor,
   fetchProfile,
@@ -7,6 +7,7 @@ import {
   initials,
   setFollow,
   type Review,
+  type ProfilePostsPage,
   type Profile as ProfileData,
 } from "../data/social";
 import ReviewList from "./ReviewList";
@@ -61,16 +62,24 @@ export default function Profile({
   requestCount?: ReactNode;
   ownProfile?: {
     summary: ReturnType<typeof createPageCache<ProfileData>>;
-    posts: ReturnType<typeof createPageCache<Review[]>>;
+    posts: ReturnType<typeof createPageCache<ProfilePostsPage>>;
   };
 }) {
   const target = profileId === "me" ? viewerId : profileId;
   const isSelf = target === viewerId;
   const showOverview = !isSelf || activeSection === "overview";
   const [profile, setProfile] = useState<ProfileData | null>(() => (isSelf && ownProfile?.summary.peek()) || null);
-  const [posts, setPosts] = useState<Review[] | null>(() => (isSelf && ownProfile?.posts.peek()) || null);
-  const [loadedFor, setLoadedFor] = useState<{ token: string; target: string } | null>(() =>
-    isSelf && ownProfile?.summary.peek() ? { token, target } : null);
+  const [posts, setPosts] = useState<Review[] | null>(() => (isSelf && ownProfile?.posts.peek()?.items) || null);
+  const [nextOffset, setNextOffset] = useState<number | null>(() => isSelf ? ownProfile?.posts.peek()?.next_offset ?? null : null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);
+  const [pageMessage, setPageMessage] = useState("");
+  const [moreError, setMoreError] = useState("");
+  const generation = useRef(0);
+  const morePending = useRef(false);
+  const followPending = useRef(false);
+  const [loadedFor, setLoadedFor] = useState<{ token: string; target: string; viewerId: string } | null>(() =>
+    isSelf && ownProfile?.summary.peek() ? { token, target, viewerId } : null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [followBusy, setFollowBusy] = useState(false);
@@ -82,25 +91,65 @@ export default function Profile({
 
   useEffect(() => {
     let active = true;
+    generation.current += 1;
+    morePending.current = false;
+    followPending.current = false;
+    setLoadingMore(false);
+    setFollowBusy(false);
+    setRefreshing(true);
+    setPageMessage("");
+    setMoreError("");
     setError("");
     const request = isSelf && ownProfile
       ? Promise.all([ownProfile.summary.load(), showOverview ? ownProfile.posts.load() : Promise.resolve(null)])
       : fetchProfile(token, target).then(async data => {
-        const items = showOverview ? (canReadPosts(data, viewerId) ? await fetchProfilePosts(token, target) : []) : null;
+        const items = showOverview ? (canReadPosts(data, viewerId) ? await fetchProfilePosts(token, target) : { items: [], next_offset: null }) : null;
         return [data, items] as const;
       });
     request
       .then(([data, items]) => {
         if (!active) return;
         setProfile(data);
-        setPosts(items);
-        setLoadedFor({ token, target });
+        setPosts(items?.items ?? null);
+        setNextOffset(items?.next_offset ?? null);
+        setLoadedFor({ token, target, viewerId });
+        setRefreshing(false);
       })
-      .catch((err) => active && setError(err instanceof Error ? err.message : "The profile could not be loaded."));
+      .catch((err) => {
+        if (!active) return;
+        setRefreshing(false);
+        setError(err instanceof Error ? err.message : "The profile could not be loaded.");
+      });
     return () => {
       active = false;
+      generation.current += 1;
     };
   }, [token, viewerId, target, isSelf, ownProfile, attempt, reloadKey, showOverview]);
+
+  async function loadMore() {
+    if (nextOffset === null || refreshing || morePending.current) return;
+    const started = generation.current;
+    morePending.current = true;
+    setLoadingMore(true);
+    setMoreError("");
+    try {
+      const page = await fetchProfilePosts(token, target, nextOffset);
+      if (started !== generation.current) return;
+      setPosts(previous => {
+        const known = new Set((previous ?? []).map(post => post.id));
+        return [...(previous ?? []), ...page.items.filter(post => !known.has(post.id))];
+      });
+      setNextOffset(page.next_offset);
+      setPageMessage(page.next_offset === null ? "All reviews loaded." : "More reviews loaded.");
+    } catch (err) {
+      if (started === generation.current) setMoreError(err instanceof Error ? err.message : "Could not load more reviews.");
+    } finally {
+      if (started === generation.current) {
+        morePending.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -113,17 +162,23 @@ export default function Profile({
   }, [hasPicture, target, token, reloadKey, attempt]);
 
   async function toggleFollow() {
-    if (!profile) return;
+    if (!profile || followPending.current) return;
+    const started = generation.current;
+    followPending.current = true;
     setFollowBusy(true);
     setError("");
     try {
       await setFollow(token, profile.id, !profile.viewer_follows && !profile.viewer_requested);
+      if (started !== generation.current) return;
       setAttempt((value) => value + 1);
       onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The follow could not be saved.");
+      if (started === generation.current) setError(err instanceof Error ? err.message : "The follow could not be saved.");
     } finally {
-      setFollowBusy(false);
+      if (started === generation.current) {
+        followPending.current = false;
+        setFollowBusy(false);
+      }
     }
   }
 
@@ -138,7 +193,7 @@ export default function Profile({
       </section>
     );
   }
-  if (!profile || loadedFor?.token !== token || loadedFor.target !== target) return <Skeleton label="Loading profile…" variant="profile" />;
+  if (!profile || loadedFor?.viewerId !== viewerId || loadedFor.target !== target) return <Skeleton label="Loading profile…" variant="profile" />;
   const canViewPosts = canReadPosts(profile, viewerId);
   const canViewConnections = isSelf || profile.visibility === "public";
 
@@ -223,6 +278,8 @@ export default function Profile({
           account: settings?.account,
           profile: <ProfileEditor token={token} profile={profile} onSaved={() => {
             setAttempt(value => value + 1);
+          }} onPersisted={() => {
+            ownProfile?.summary.invalidate();
             onChanged();
           }} />,
         }} />}
@@ -252,6 +309,12 @@ export default function Profile({
               </section>
             }
           /> : <Skeleton label="Loading reviews…" variant="posts" count={2} />}
+          {moreError && <p className="form-error" role="alert">{moreError}</p>}
+          <span className="sr-only" role="status">{pageMessage}</span>
+          {posts && (nextOffset !== null || pageMessage) && <button type="button" className="secondary"
+            aria-disabled={loadingMore || refreshing || nextOffset === null} onClick={() => void loadMore()}>
+            {loadingMore ? "Loading reviews…" : nextOffset === null ? "All reviews loaded" : moreError ? "Retry loading reviews" : "Load more reviews"}
+          </button>}
           </> : <section className="empty private-profile-notice">
             <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="5" y="10" width="14" height="11" rx="3" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /><path d="M12 14v3" /></svg>
             <h2>This profile is private.</h2>

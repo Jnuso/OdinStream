@@ -1,6 +1,6 @@
 import { AppContext } from "./AppContext";
 import AppRoutes from "./AppRoutes";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { supabase } from "./data/auth";
 import { navigateRoute, useRoute } from "./data/navigation";
 import { useAppSession } from "./data/useAppSession";
@@ -24,6 +24,8 @@ export default function App() {
   const auth = useAppSession();
   const { session, token, viewerId, setupStatus, recovery } = auth;
   const caches = useAppCaches(token, viewerId, feed);
+  const activeViewer = useRef(viewerId);
+  useLayoutEffect(() => { activeViewer.current = viewerId; }, [viewerId]);
   const [profileSummary, setProfileSummary] = useState<{ viewerId: string; profile: Profile }>();
   const [composer, setComposer] = useState<{ post: Review } | { title: TitleSummary } | null>(null);
   const [notice, setNotice] = useState("");
@@ -78,7 +80,7 @@ export default function App() {
     }} onSignOut={() => void signOut("local")} />;
   }
 
-  const account = (embedded = false) => <Account session={session} recovery={recovery} callbackError={auth.authError}
+  const account = (embedded = false) => <Account key={`account-${viewerId || "guest"}`} session={session} recovery={recovery} callbackError={auth.authError}
     embedded={embedded} onClearCallbackError={auth.dismissAuthError} onRecoveryComplete={auth.finishRecovery}
     onSignedIn={() => { if (!returnProfile) navigateRoute({ name: "home" }); }} onDeleted={() => {
       void supabase?.auth.signOut({ scope: "local" });
@@ -92,7 +94,9 @@ export default function App() {
       onSearch={query => navigateRoute({ name: "search", query })} onSignOut={() => void signOut()}>
       <ServicesFilterProvider key={viewerId} viewerId={viewerId} preferences={caches.preferences}>
         <AppContext value={{ token, viewerId, signedIn, caches, unseenShares, requests, shareToken, account,
-          refreshShares: () => setSharesVersion(version => version + 1),
+          refreshShares: () => {
+            if (activeViewer.current === viewerId) setSharesVersion(version => version + 1);
+          },
           openLibraryImport: () => setImportOwner(viewerId),
           editReview: post => setComposer({ post }), writeReview: title => setComposer({ title }) }}>
           <AppRoutes route={route} />

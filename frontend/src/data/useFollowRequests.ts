@@ -38,7 +38,14 @@ export function useFollowRequests(token: string | null, owner: string, enabled: 
 
   useEffect(() => {
     lifecycle.current += 1;
-    const kickoff = window.setTimeout(() => void refresh(), 0);
+    mutation.current = false;
+    const kickoff = window.setTimeout(() => {
+      if (!mutation.current) {
+        setBusy(null);
+        setLoadingMore(false);
+      }
+      void refresh();
+    }, 0);
     const check = () => { if (document.visibilityState === "visible" && !mutation.current) void refresh(); };
     const timer = enabled ? window.setInterval(check, 30000) : undefined;
     window.addEventListener("focus", check);
@@ -65,11 +72,15 @@ export function useFollowRequests(token: string | null, owner: string, enabled: 
       if (loadedRange.current.owner === owner) loadedRange.current.count = Math.max(0, loadedRange.current.count - 1);
       setSnapshot(previous => previous?.owner === owner ? { ...previous, items: previous.items.filter(item => item.user_id !== id), next_offset: previous.next_offset === null ? null : Math.max(0, previous.next_offset - 1), error: "" } : previous);
       onChanged();
+      return true;
     } catch (err) {
       if (current === lifecycle.current) setSnapshot(previous => previous?.owner === owner ? { ...previous, error: err instanceof Error ? err.message : "Could not update follow request." } : previous);
+      return false;
     } finally {
-      mutation.current = false;
-      setBusy(null);
+      if (current === lifecycle.current) {
+        mutation.current = false;
+        setBusy(null);
+      }
     }
   }
 
@@ -88,7 +99,12 @@ export function useFollowRequests(token: string | null, owner: string, enabled: 
       }
     } catch (err) {
       if (current === lifecycle.current) setSnapshot(previous => previous?.owner === owner ? { ...previous, error: err instanceof Error ? err.message : "Could not load more requests." } : previous);
-    } finally { mutation.current = false; setLoadingMore(false); }
+    } finally {
+      if (current === lifecycle.current) {
+        mutation.current = false;
+        setLoadingMore(false);
+      }
+    }
   }
 
   return { items: visible?.items ?? [], hasMore: visible?.next_offset != null, loading: enabled && !visible, error: visible?.error ?? "", busy, loadingMore, refresh, resolve, loadMore };

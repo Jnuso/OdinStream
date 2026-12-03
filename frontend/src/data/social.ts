@@ -72,8 +72,12 @@ export async function fetchProfile(token: string, profileId: string): Promise<Pr
   return api<Profile>(`/api/profiles/${profileId}`, token);
 }
 
-export async function fetchProfilePosts(token: string, profileId: string): Promise<Post[]> {
-  return (await api<{ items: Post[] }>(`/api/profiles/${profileId}/posts`, token)).items;
+export type ProfilePostsPage = { items: Post[]; next_offset: number | null };
+
+export async function fetchProfilePosts(token: string, profileId: string, offset = 0): Promise<ProfilePostsPage> {
+  const query = offset ? `?offset=${offset}` : "";
+  const page = await api<ProfilePostsPage>(`/api/profiles/${profileId}/posts${query}`, token);
+  return { ...page, next_offset: page.next_offset ?? null };
 }
 
 export async function fetchSuggestedProfiles(token: string): Promise<Profile[]> {

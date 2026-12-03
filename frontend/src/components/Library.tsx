@@ -76,6 +76,9 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
   const [expanded, setExpanded] = useState<string | null>(null);
   const [removed, setRemoved] = useState<LibraryEntry | null>(null);
   const libraryHeading = useRef<HTMLHeadingElement>(null);
+  const mounted = useRef(true);
+  const writePending = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -125,19 +128,23 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
   }
 
   async function update(entry: Entry, status: string) {
-    if (!token || busy || loading) return;
+    if (!token || writePending.current || loading) return;
+    writePending.current = true;
+    const trigger = document.activeElement;
     setBusy(entry.id); setError("");
     try {
       await api(`/api/me/saved-titles/${entry.id}`, token, { method: "PATCH", body: JSON.stringify({ status }) });
+      libraryCache.invalidate();
+      onActivityChange?.();
+      if (!mounted.current) return;
+      if (!belongsToView(status) && (document.activeElement === trigger || document.activeElement === document.body)) libraryHeading.current?.focus();
       setItems(previous => previous.flatMap(item => item.id !== entry.id ? [item]
         : belongsToView(status) ? [{ ...item, status }] : []));
-      onActivityChange?.();
-      libraryCache.invalidate();
       setRevision(value => value + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update title.");
+      if (mounted.current) setError(err instanceof Error ? err.message : "Could not update title.");
     }
-    finally { setBusy(null); }
+    finally { writePending.current = false; if (mounted.current) setBusy(null); }
   }
   function belongsToView(status: string) {
     if (filter === "watchlist") return status === "watchlist";
@@ -146,43 +153,49 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
   }
 
   async function remove(entry: LibraryEntry) {
-    if (!token || busy || loading) return;
+    if (!token || writePending.current || loading) return;
+    writePending.current = true;
+    const trigger = document.activeElement;
     setBusy(entry.id); setError("");
     try {
       await api(`/api/me/saved-titles/${entry.id}`, token, { method: "DELETE" });
       onActivityChange?.();
       libraryCache.invalidate();
+      if (!mounted.current) return;
       setRevision(value => value + 1);
       setItems(previous => previous.filter(item => item.id !== entry.id));
       setRemoved(entry);
-      libraryHeading.current?.focus({ preventScroll: true });
-    } catch (err) { setError(err instanceof Error ? err.message : "Could not remove title."); }
-    finally { setBusy(null); }
+      if (document.activeElement === trigger || document.activeElement === document.body) libraryHeading.current?.focus({ preventScroll: true });
+    } catch (err) { if (mounted.current) setError(err instanceof Error ? err.message : "Could not remove title."); }
+    finally { writePending.current = false; if (mounted.current) setBusy(null); }
   }
 
   async function review(entry: LibraryEntry) {
-    if (!onReview || !entry.title || busy) return;
+    if (!onReview || !entry.title || writePending.current) return;
+    writePending.current = true;
     setBusy(entry.id); setError("");
     try {
       await onReview({ ...entry.title, id: entry.tmdb_id, media_type: entry.media_type });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not open the review.");
-    } finally { setBusy(null); }
+      if (mounted.current) setError(err instanceof Error ? err.message : "Could not open the review.");
+    } finally { writePending.current = false; if (mounted.current) setBusy(null); }
   }
 
   async function undo() {
-    if (!token || busy || loading || !removed) return;
+    if (!token || writePending.current || loading || !removed) return;
+    writePending.current = true;
     setBusy(removed.id); setError("");
     try {
       const { media_type, tmdb_id, status } = removed;
       await api("/api/me/saved-titles", token, { method: "POST", body: JSON.stringify({ media_type, tmdb_id, status }) });
-      setRemoved(null);
-      libraryCache.invalidate();
-      setRevision(value => value + 1);
       onActivityChange?.();
+      libraryCache.invalidate();
+      if (!mounted.current) return;
+      setRemoved(null);
+      setRevision(value => value + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not restore title.");
-    } finally { setBusy(null); }
+      if (mounted.current) setError(err instanceof Error ? err.message : "Could not restore title.");
+    } finally { writePending.current = false; if (mounted.current) setBusy(null); }
   }
 
   const visible: LibraryEntry[] = loadedFilter !== firstPage ? [] :
@@ -263,7 +276,7 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
         </div>
       </div>
       <div className="library-actions">
-        {item.status === "watchlist" && <button className="primary" disabled={!!busy || loading}
+        {item.status === "watchlist" && <button className="primary" aria-disabled={!!busy || loading}
           onClick={() => void update(item, item.media_type === "tv" ? "watching" : "watched")}>
           {item.media_type === "tv" ? "Start watching" : "Mark watched"}
         </button>}

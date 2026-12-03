@@ -26,6 +26,70 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); clearCatalogCache(); vi.useRealTimers(); vi.unstubAllGlobals(); auth.changed = null; window.history.replaceState(null, "", "/"); });
 
+it.each([false, true])("preserves title-save focus without stealing it after the viewer moves away (%s)", async moveAway => {
+  let finish!: (response: Response) => void;
+  const request = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return new Promise<Response>(resolve => { finish = resolve; });
+    return Promise.resolve(Response.json(String(input).endsWith("/api/catalog/tv/42") ? title : { items: [] }));
+  });
+  vi.stubGlobal("fetch", request);
+  const saved = vi.fn();
+  render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token="token"
+    onClose={vi.fn()} onOpenTitle={vi.fn()} onSaved={saved} />);
+  const add = await screen.findByRole("button", { name: "Add to watchlist" });
+  add.focus();
+  act(() => { add.click(); add.click(); });
+  expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  expect(document.activeElement).toBe(add);
+  expect(add.getAttribute("aria-disabled")).toBe("true");
+  const close = screen.getByRole("button", { name: "Back", exact: true });
+  if (moveAway) close.focus();
+  await act(async () => finish(Response.json({ id: "saved" }, { status: 201 })));
+  const status = await screen.findByRole("combobox", { name: "Viewing status" });
+  expect(document.activeElement).toBe(moveAway ? close : status);
+  expect(saved).toHaveBeenCalledOnce();
+});
+
+it("notifies the originating cache when a title save completes after navigation", async () => {
+  let finish!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? new Promise<Response>(resolve => { finish = resolve; })
+    : Promise.resolve(Response.json(String(input).endsWith("/api/catalog/tv/42") ? title : { items: [] }))));
+  const saved = vi.fn();
+  const view = render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token="old-token"
+    onClose={vi.fn()} onOpenTitle={vi.fn()} onSaved={saved} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
+  view.unmount();
+  await act(async () => finish(Response.json({ id: "saved" }, { status: 201 })));
+  expect(saved).toHaveBeenCalledOnce();
+});
+
+it("rechecks the library when a save completes across token renewal", async () => {
+  let finish!: (response: Response) => void;
+  let persisted = false;
+  const request = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return new Promise<Response>(resolve => { finish = resolve; });
+    const path = String(input);
+    return Promise.resolve(Response.json(path.endsWith("/api/catalog/tv/42") ? title
+      : path.includes("/saved-titles?") ? { items: persisted
+        ? [{ id: "saved", media_type: "tv", tmdb_id: 42, status: "watchlist" }] : [] }
+      : { items: [] }));
+  });
+  vi.stubGlobal("fetch", request);
+  const props = { selection: { media_type: "tv" as const, id: 42 }, viewerId: id,
+    onClose: vi.fn(), onOpenTitle: vi.fn(), onSaved: vi.fn() };
+  const view = render(<TitleDetails {...props} token="old-token" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
+  view.rerender(<TitleDetails {...props} token="renewed-token" />);
+  await waitFor(() => expect(request.mock.calls.some(([input, init]) => String(input).includes("/saved-titles?")
+    && new Headers(init?.headers).get("Authorization") === "Bearer renewed-token")).toBe(true));
+  persisted = true;
+  await act(async () => finish(Response.json({ id: "saved" }, { status: 201 })));
+  expect((await screen.findByRole("combobox", { name: "Viewing status" }) as HTMLSelectElement).value).toBe("watchlist");
+  expect(screen.queryByRole("button", { name: "Checking library…" })).toBeNull();
+  expect(props.onSaved).toHaveBeenCalledOnce();
+});
+
 it("reuses public metadata already loaded by another title surface", async () => {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith("/api/catalog/tv/42")
     ? Response.json(title)
@@ -203,7 +267,46 @@ it("loads an actor profile and persists the favorite toggle across panel visits"
   expect(favorited).toBe(false);
 });
 
-it("loads Up next on Home and waits to fetch Activity until it opens", async () => {
+it.each([false, true])("scopes a pending people favorite to its panel across token refresh or close (%s)", async closePanel => {
+  let finish!: (response: Response) => void;
+  let favorited = false;
+  const request = vi.fn((input: RequestInfo | URL, options?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/me/favorite-people/7") {
+      if (options?.method === "PUT") return new Promise<Response>(resolve => {
+        finish = response => { favorited = true; resolve(response); };
+      });
+      return Promise.resolve(Response.json({ favorited }));
+    }
+    return Promise.resolve(Response.json(path.endsWith("/credits") ? { items: [] } : { id: 7, name: "Adam Scott" }));
+  });
+  vi.stubGlobal("fetch", request);
+  const changed = vi.fn();
+  const panel = (token: string) => <ActorCredits id={7} role="acting" token={token}
+    onClose={vi.fn()} onOpenTitle={vi.fn()} onFavoriteChange={changed} />;
+  const view = render(panel("old-token"));
+  const favorite = await screen.findByRole("button", { name: "Favorite" });
+  await waitFor(() => expect((favorite as HTMLButtonElement).disabled).toBe(false));
+  favorite.focus();
+  act(() => { favorite.click(); favorite.click(); });
+  expect(request.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+  expect(document.activeElement).toBe(favorite);
+  if (closePanel) view.unmount();
+  else {
+    view.rerender(panel("new-token"));
+    await waitFor(() => expect(request.mock.calls.some(([, options]) =>
+      !options?.method && new Headers(options?.headers).get("Authorization") === "Bearer new-token")).toBe(true));
+  }
+  await act(async () => finish(new Response(null, { status: 204 })));
+  if (closePanel) expect(changed).not.toHaveBeenCalled();
+  else {
+    const favoritedButton = await screen.findByRole("button", { name: "Favorited", pressed: true });
+    expect(changed).toHaveBeenCalledOnce();
+    expect((favoritedButton as HTMLButtonElement).disabled).toBe(false);
+  }
+});
+
+it("loads Continue watching on Home and waits to fetch Activity until it opens", async () => {
   let resolveTrending!: (response: Response) => void;
   let resolveLibrary!: (response: Response) => void;
   let resolveFeed!: (response: Response) => void;

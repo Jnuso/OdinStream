@@ -95,10 +95,15 @@ function SendToFriend({ id, token, title, sending, onSending, onClose, onSent }:
   const [selected, setSelected] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const controller = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const pending = useRef(false);
 
-  useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => {
+    mounted.current = true;
+    heading.current?.focus();
+    return () => { mounted.current = false; };
+  }, []);
 
   const load = useCallback(async (next: number, signal: AbortSignal) => {
     try {
@@ -130,14 +135,15 @@ function SendToFriend({ id, token, title, sending, onSending, onClose, onSent }:
     setSendError("");
     try {
       const result = await sendTitleShare(token, title.media_type, title.id, selected, note);
+      if (!mounted.current) return;
       const sent = result.sent ? `Sent to ${result.sent} ${result.sent === 1 ? "friend" : "friends"}.` : "";
       const repeated = result.already_sent ? `Already sent to ${result.already_sent} ${result.already_sent === 1 ? "friend" : "friends"}.` : "";
       onSent([sent, repeated].filter(Boolean).join(" "));
     } catch (error) {
-      setSendError(error instanceof Error ? error.message : "Couldn’t send this title.");
+      if (mounted.current) setSendError(error instanceof Error ? error.message : "Couldn’t send this title.");
     } finally {
       pending.current = false;
-      onSending(false);
+      if (mounted.current) onSending(false);
     }
   }
 

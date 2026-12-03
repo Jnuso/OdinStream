@@ -2,6 +2,8 @@
 
 Status: draft for review. These documents prepare the initial task list; Kanban and the recorded project decisions are selected; dates and initial assignments remain subject to team review.
 
+For current implementation and release work, start with [the develop backlog](develop-backlog-and-recommendation-plan.md), [API contract](api-contract.md), and [handoff](handoff.md). The original scope, stories, and comprehensive backlog below retain planning context and are not a current list of missing code.
+
 - [Users and goals](users/users-and-goals.md): who the application serves and what they want to accomplish.
 - [MVP scope and decisions](scope-and-decisions.md): agreed direction, proposed behavior, exclusions, and open decisions.
 - [User stories and acceptance criteria](user-stories.md): reviewable outcomes to turn into implementation work.

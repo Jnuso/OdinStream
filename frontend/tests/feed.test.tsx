@@ -18,6 +18,46 @@ function deferred() {
   return { promise: new Promise<ReturnType<typeof page>>(done => { resolve = done; }), resolve: (data: ReturnType<typeof page>) => resolve(data) };
 }
 
+it("keeps loaded posts on a page failure and retries the same offset without duplicates", async () => {
+  const first = page("First review").items[0];
+  const older = page("Older review").items[0];
+  fetchMock.mockResolvedValueOnce({ items: [first], next_offset: 30 })
+    .mockRejectedValueOnce(new Error("Could not load older posts."))
+    .mockResolvedValueOnce({ items: [first, older], next_offset: null });
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ poster_path: null })));
+  render(<Activity {...props} />);
+  const button = await screen.findByRole("button", { name: "Load more reviews" });
+  button.focus();
+  fireEvent.click(button);
+  expect((await screen.findByRole("alert")).textContent).toContain("older posts");
+  expect(screen.getByRole("article", { name: "Me on First review" })).toBeTruthy();
+  expect(screen.queryByText("The feed is unavailable.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Retry loading reviews" }));
+  await screen.findByRole("article", { name: "Me on Older review" });
+  expect(screen.getAllByRole("article", { name: "Me on First review" })).toHaveLength(1);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(fetchMock.mock.calls.slice(1)).toEqual([["token", "following", 30], ["token", "following", 30]]);
+  const finished = screen.getByRole("button", { name: "All reviews loaded" });
+  expect(document.activeElement).toBe(finished);
+  expect(finished.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(finished);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+it("ignores a pending older page when the feed scope changes", async () => {
+  const pending = deferred();
+  fetchMock.mockResolvedValueOnce({ ...page("First following"), next_offset: 30 })
+    .mockReturnValueOnce(pending.promise).mockResolvedValueOnce(page("Public review"));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ poster_path: null })));
+  const view = render(<Activity {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Load more reviews" }));
+  view.rerender(<Activity {...props} scope="public" />);
+  await screen.findByRole("article", { name: "Me on Public review" });
+  await act(async () => pending.resolve(page("Obsolete review")));
+  expect(screen.queryByRole("article", { name: "Me on Obsolete review" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "All reviews loaded" })).toBeNull();
+});
+
 it("reports another viewer's post and confirms the submission", async () => {
   const own = { ...page("My review").items[0], poster_path: "/mine.jpg" };
   const other = { ...own, id: "report-target", title_name: "Their review", author: { id: "other", display_name: "Other", handle: "other" } };
@@ -58,6 +98,24 @@ it("can retry a failed report from the same focused button", async () => {
   await screen.findByRole("button", { name: "Report sent" });
   expect(screen.queryByRole("alert")).toBeNull();
   expect(report).toHaveBeenCalledTimes(2);
+});
+
+it("submits only one report while synchronous clicks are pending", async () => {
+  const post = { ...page("Their review").items[0], poster_path: "/poster.jpg",
+    author: { id: "other", display_name: "Other", handle: "other" } };
+  fetchMock.mockResolvedValue({ items: [post], next_offset: null });
+  let finish!: (response: Response) => void;
+  const report = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+  vi.stubGlobal("fetch", report);
+  render(<Activity {...props} />);
+  const button = await screen.findByRole("button", { name: "Report review" });
+  button.focus();
+  act(() => { button.click(); button.click(); });
+  expect(report).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Sending report…" })).toBe(button);
+  expect(document.activeElement).toBe(button);
+  await act(async () => finish(new Response(null, { status: 204 })));
+  expect(screen.getByRole("button", { name: "Report sent" })).toBe(button);
 });
 
 it("fills in missing posters from the catalog without duplicate title requests", async () => {

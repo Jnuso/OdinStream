@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api } from "../data/api";
 import { editPost, formatYear, publishPost, type MediaType, type Review, type TitleSummary } from "../data/social";
 import Modal from "./Modal";
@@ -40,6 +40,16 @@ export default function ReviewComposer({
   const [spoiler, setSpoiler] = useState(post?.spoiler ?? false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
+  const mounted = useRef(true);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const firstRating = useRef<HTMLButtonElement>(null);
+  const errorId = useId();
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   async function search(event: FormEvent) {
     event.preventDefault();
@@ -61,30 +71,39 @@ export default function ReviewComposer({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!choice || !rating) {
-      setError("Choose a title and a rating to publish your review.");
+    if (submitting.current) return;
+    if (!choice) {
+      setError("Choose a title to publish your review.");
+      searchInput.current?.focus();
       return;
     }
+    if (!rating) {
+      setError("Choose a rating to publish your review.");
+      firstRating.current?.focus();
+      return;
+    }
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
       const values = { rating, review: review.trim() || null, spoiler: spoiler && !!review.trim() };
       if (post) {
         await editPost(token, post.id, values);
-        onSaved("Your review has been updated.");
+        if (mounted.current) onSaved("Your review has been updated.");
       } else {
         await publishPost(token, { media_type: choice.media_type, id: choice.id }, values);
-        onSaved("Your review is live in Activity.");
+        if (mounted.current) onSaved("Your review is live in Activity.");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The review could not be saved.");
+      if (mounted.current) setError(err instanceof Error ? err.message : "The review could not be saved.");
     } finally {
-      setBusy(false);
+      submitting.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 
   return (
-    <Modal label={post ? "Edit review" : "Write review"} onClose={onClose}>
+    <Modal label={post ? "Edit review" : "Write review"} onClose={onClose} closeDisabled={busy}>
       <h2>{post ? "Edit review" : "Write review"}</h2>
       <p className="muted">Choose a title, add a rating, and optionally write a review.</p>
       <form onSubmit={submit} className="composer">
@@ -93,14 +112,18 @@ export default function ReviewComposer({
             <label htmlFor="title-search">Search movies and shows</label>
             <div className="composer-search">
               <input
+                ref={searchInput}
                 id="title-search"
                 type="search"
                 placeholder="Movie or show title"
                 value={query}
                 maxLength={200}
+                aria-invalid={!!error && !choice}
+                aria-describedby={error && !choice ? errorId : undefined}
+                disabled={busy}
                 onChange={(event) => setQuery(event.target.value)}
               />
-              <button type="button" className="secondary" onClick={search} disabled={searching || !query.trim()}>
+              <button type="button" className="secondary" onClick={search} disabled={busy || searching || !query.trim()}>
                 {searching ? "Searching…" : "Search"}
               </button>
             </div>
@@ -113,6 +136,7 @@ export default function ReviewComposer({
               {results?.map((item) => (
                 <button
                   type="button"
+                  disabled={busy}
                   key={`${item.media_type}-${item.id}`}
                   aria-pressed={choice?.id === item.id && choice?.media_type === item.media_type}
                   className={choice?.id === item.id && choice?.media_type === item.media_type ? "chosen" : ""}
@@ -150,14 +174,15 @@ export default function ReviewComposer({
                 {formatYear(choice.release_date) ? ` · ${formatYear(choice.release_date)}` : ""}
               </p>
             </div>
-            {!post && <button type="button" className="text-button" onClick={() => setChoosingTitle(!choosingTitle)}>{choosingTitle ? "Keep this title" : "Change"}</button>}
+            {!post && <button type="button" className="text-button" disabled={busy} onClick={() => setChoosingTitle(!choosingTitle)}>{choosingTitle ? "Keep this title" : "Change"}</button>}
           </div>
         )}
-        <fieldset className="rating-input">
+        <fieldset className="rating-input" disabled={busy}>
           <legend>
             Your rating <span>(required)</span>
           </legend>
-          <div role="radiogroup" aria-label="Your rating" aria-required="true" onKeyDown={event => {
+          <div role="radiogroup" aria-label="Your rating" aria-required="true"
+            aria-invalid={!!error && !rating} aria-describedby={error && !rating ? errorId : undefined} onKeyDown={event => {
             const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
             if (!forward && event.key !== "ArrowLeft" && event.key !== "ArrowUp") return;
             event.preventDefault();
@@ -169,6 +194,7 @@ export default function ReviewComposer({
           }}>
             {[0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map((value) => (
               <button
+                ref={value === 0.5 ? firstRating : undefined}
                 type="button"
                 role="radio"
                 key={value}
@@ -194,6 +220,7 @@ export default function ReviewComposer({
           id="review"
           maxLength={2000}
           rows={4}
+          disabled={busy}
           placeholder="Write your review…"
           value={review}
           onChange={(event) => setReview(event.target.value)}
@@ -203,7 +230,7 @@ export default function ReviewComposer({
           <input
             type="checkbox"
             checked={spoiler && !!review.trim()}
-            disabled={!review.trim()}
+            disabled={busy || !review.trim()}
             onChange={(event) => setSpoiler(event.target.checked)}
           />
           <span>
@@ -212,13 +239,13 @@ export default function ReviewComposer({
           </span>
         </label>
         {error && (
-          <p role="alert" className="form-error">
+          <p id={errorId} role="alert" className="form-error">
             {error}
           </p>
         )}
         <div className="composer-footer">
-          <p>Your profile visibility determines who can see this review. You can edit or delete it later.</p>
-          <button type="submit" className="primary" disabled={busy}>
+          <p>Your profile visibility determines who can see this post. You can edit or delete it later.</p>
+          <button type="submit" className="primary" aria-disabled={busy}>
             {busy ? "Saving…" : post ? "Save changes" : "Publish review"} <span>↗</span>
           </button>
         </div>

@@ -45,7 +45,7 @@ The send endpoint allows 20 requests per minute per client IP and 10 new shares 
 | GET / PUT | `/api/me/preferences` | Gets or replaces `favorite_genres` and `streaming_services`, currently arrays of supported display names. |
 | DELETE | `/api/me` | Accepts `{"password":"..."}`, reauthenticates and requests deletion from Supabase Auth. Returns 204 only on success. |
 
-New users must explicitly choose public/private and a unique username before accessing signed-in app features. Usernames preserve case but are unique case-insensitively; they allow 3–30 ASCII letters, digits, dots or underscores. Incomplete profiles are private and hidden. Existing accounts keep their visibility when migrated. Account deletion is locally tested with mocked Supabase calls and still needs an end-to-end hosted test and external-data review.
+New users must explicitly choose public/private and a unique username before accessing signed-in app features. Usernames preserve case but are unique case-insensitively; they allow 3–30 ASCII letters, digits, dots or underscores. Incomplete profiles are private and hidden. Existing accounts keep their visibility when migrated. Account deletion is tested with both mocked calls and real isolated local Auth/PostgreSQL. An already-issued token still passes local JWT checks after deletion, but the setup guard rejects protected app access when its profile is absent. Hosted deletion and external-data review remain required.
 
 ## Library and episodes
 
@@ -87,7 +87,7 @@ On Home, Continue Watching skips episodes that already have watched marks when i
 
 `GET /api/me/profile` and `GET /api/profiles/{id}` return a profile containing `id`, `display_name`, `handle`, `bio`, `visibility`, counts, `viewer_follows`, `viewer_requested`, and `can_view_posts`. `PATCH /api/me/profile` replaces display name, handle, and bio. `PATCH /api/me/profile/visibility` accepts `{"visibility":"public"}` or `"private"`.
 
-`GET /api/profiles` returns suggested profiles with `limit` (default 5, maximum 20). `GET /api/profiles/{id}/posts` returns `items` and uses `limit` (default 30, maximum 50) and `offset`. Unauthorized access to private profile posts returns 403.
+`GET /api/profiles` returns suggested profiles with `limit` (default 5, maximum 20). `GET /api/profiles/{id}/posts` returns `items` and `next_offset` (or null) and uses `limit` (default 30, maximum 50) and `offset`. The profile UI loads older reviews on request, retains the displayed reviews when that request fails, and offers a retry. Unauthorized access to private profile posts returns 403.
 
 `PUT /api/profiles/{id}/follow` follows a public profile or requests to follow a private one; `DELETE` on the same route unfollows or cancels. Both return 204. Inspect the profile's relationship fields to see the resulting state. `GET /api/me/follow-requests` lists incoming requests with `limit` (default 20, maximum 50), `offset`, and `next_offset`; `POST /api/me/follow-requests/{requester_id}/approve` and `/decline` resolve them; `DELETE /api/me/followers/{user_id}` removes a follower. Resolution/removal returns 204. When a private profile becomes public, pending requests are approved; changing to private retains existing followers.
 
@@ -135,8 +135,8 @@ If a known audience mismatch removes a title's only positive match, Discover pre
 
 ## Remaining integration work
 
-- Review these choices with the team and update both frontend and backend together if interfaces change. The frontend still needs follow-request management and account-deletion screens.
-- Cursor pagination from the original proposal is not implemented. Feed, profile posts, saved titles, and incoming follow requests use offset pagination and return `next_offset` (or null). Offsets are simple for this MVP but concurrent inserts or deletions can shift later pages. The frontend currently exposes page navigation for search, library and feed; profile post and follow-request navigation still need UI work.
+- Review these choices with the team and update both frontend and backend together if interfaces change. The frontend includes profile visibility, follow-request approval/decline and pagination, and password-confirmed account deletion.
+- Feed, profile posts, saved titles, and incoming follow requests use offset pagination and return `next_offset` (or null). Offsets are simple for this MVP but concurrent inserts or deletions can shift later pages. Search, library, feed, profile reviews, and follow requests expose page navigation. Profile reviews remove overlapping IDs when appending a page; offset shifts can still skip entries until a refresh. The share inbox uses the cursor contract documented above.
 - The original proposal's standalone genre endpoint, rich `/progress` summary, and direct single-post GET are pending. The current episode endpoint returns raw marks and the frontend computes the next episode.
 - The streaming-service filter and recommendations use saved service mappings and U.S. data only; title details support any country TMDB reports. Review mappings and test against live TMDB/JustWatch before relying on them.
 - Full hosted authentication, migrations, role permissions, deletion, failures, and cross-user behavior remain to be verified with disposable accounts. The development migration workflow applies changes on qualifying merges to main.
