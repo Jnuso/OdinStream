@@ -181,7 +181,8 @@ function summarize(runs) {
 }
 
 const startedAt = new Date().toISOString();
-const output = resolve("test-results", `performance-${startedAt.replaceAll(":", "-")}.json`);
+const outputDir = resolve("output", "playwright");
+const output = resolve(outputDir, `performance-${startedAt.replaceAll(":", "-")}.json`);
 const runnerRevision = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout?.trim() || null;
 const browser = await chromium.launch({ executablePath: process.env.ODIN_CHROMIUM_PATH || undefined });
 const report = { startedAt, site, health: health.origin + health.pathname, waitMs, runnerRevision, chromium: browser.version(), runs: [] };
@@ -194,7 +195,7 @@ try {
     console.log(`Run ${number}/${runCount}`);
     report.runs.push(await run(browser, number));
     report.summary = { all: summarize(report.runs), revisits: summarize(report.runs.slice(1)) };
-    await mkdir(resolve("test-results"), { recursive: true });
+    await mkdir(outputDir, { recursive: true });
     await writeFile(output, JSON.stringify(report, null, 2) + "\n");
   }
 } finally {
