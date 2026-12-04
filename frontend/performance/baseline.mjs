@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
+import { readMilestones } from "./observations.mjs";
 import { exerciseSite } from "./scenarios.mjs";
 
 const { values: options } = parseArgs({
@@ -57,19 +58,16 @@ async function checkHealth(started) {
   return { readyMs: null, revision: null, attempts };
 }
 
-// Serialized into Chromium. The first paint opportunity at which a component
-// has layout is captured for that component. Image milestones also need decoded dimensions.
-function readMilestones({ id, milestones, hash }) {
-  const readings = (window.performanceBaseline ??= {})[id] ??= {};
-  if (hash && location.hash !== hash) return false;
-  for (const [label, selector] of milestones) {
-    if (Object.hasOwn(readings, label)) continue;
-    const visible = [...document.querySelectorAll(selector)].some(element =>
-      element.getClientRects().length && getComputedStyle(element).visibility === "visible" &&
-      (!(element instanceof HTMLImageElement) || (element.complete && element.naturalWidth > 0)));
-    if (visible) readings[label] = performance.timeOrigin + performance.now();
-  }
-  return Object.keys(readings).length === milestones.length;
+function classifyStartup(home, readyMs, started) {
+  const notice = home?.wakeNotice;
+  return {
+    coldStartSignal: notice ? "observed" : home?.status === "passed" && readyMs !== null ? "not-observed" : "inconclusive",
+    wakeNotice: notice ? {
+      shownMs: duration(notice.shownAt, started),
+      clearedMs: notice.clearedAt === null ? null : duration(notice.clearedAt, started),
+      visibleMs: notice.clearedAt === null ? null : duration(notice.clearedAt, notice.shownAt),
+    } : null,
+  };
 }
 
 function observeRequests(page) {
@@ -108,6 +106,7 @@ async function run(browser, number) {
   const network = observeRequests(page);
   const steps = [];
   let startup;
+  let home;
   let failure;
   const started = now();
   const healthCheck = checkHealth(started);
@@ -122,9 +121,10 @@ async function run(browser, number) {
     }
     const id = steps.length;
     network.setStep(name);
-    const start = name === "Open Home" && id === 1 ? started : now();
+    const watchStartup = id === 1 && name === "Open Home";
+    const start = watchStartup ? started : now();
     // Register the wait before dispatching the action so fast SPA changes can be measured.
-    const observation = page.waitForFunction(readMilestones, { id, milestones, hash }, { timeout })
+    const observation = page.waitForFunction(readMilestones, { id, milestones, hash, watchStartup }, { timeout })
       .then(handle => handle.dispose(), error => { step.error ??= error.message.split("\n")[0]; });
     try {
       await action();
@@ -132,7 +132,7 @@ async function run(browser, number) {
       step.error = error.message.split("\n")[0];
     }
     await observation;
-    const readings = await page.evaluate(key => window.performanceBaseline?.[key] ?? {}, id);
+    const { readings = {}, wakeNotice } = await page.evaluate(key => window.performanceBaseline?.[key] ?? {}, id);
     step.componentsMs = Object.fromEntries(milestones.map(([label]) =>
       [label, readings[label] === undefined ? null : duration(readings[label], start)]));
     const samples = Object.values(step.componentsMs).filter(ms => ms !== null);
@@ -140,6 +140,7 @@ async function run(browser, number) {
     step.lastMs = samples.length === milestones.length ? Math.max(...samples) : null;
     step.meanMs = mean(samples);
     if (step.error || step.lastMs === null) step.status = "failed";
+    if (watchStartup) home = { status: step.status, wakeNotice };
     console.log(`  ${step.name}: ${step.status}, first ${step.firstMs ?? "—"} ms, last ${step.lastMs ?? "—"} ms`);
     network.setStep(null);
   }
@@ -152,7 +153,9 @@ async function run(browser, number) {
     startup = await healthCheck;
     await context.close();
   }
+  Object.assign(startup, classifyStartup(home, startup.readyMs, started));
   console.log(`  API readiness: ${startup.readyMs ?? "timed out"} ms`);
+  console.log(`  Cold-start signal: ${startup.coldStartSignal}${startup.wakeNotice ? ` (shown at ${startup.wakeNotice.shownMs} ms, visible for ${startup.wakeNotice.visibleMs ?? "at least until Home timed out"}${startup.wakeNotice.visibleMs === null ? "" : " ms"})` : ""}`);
   return { number, phase: number === 1 ? "initial" : "revisit", startup, steps, requests: network.records(), failure };
 }
 

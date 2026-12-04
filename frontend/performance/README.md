@@ -18,6 +18,8 @@ Set `ODIN_CHROMIUM_PATH` to use an installed Chrome or Chromium executable. The 
 
 The initial run records the server state it encounters. For a cold-start comparison, begin after the hosting environment has had time to idle and avoid health or homepage probes before the run. Fresh contexts isolate browser state. Server and CDN caches can persist between visits.
 
+Each pass watches Home for the **Waking up the server…** notice and records `startup.coldStartSignal`. When the notice appears, the report marks it `observed` and records when it appeared, when it cleared, and how long it was visible. A completed pass without the notice reports `not-observed`. If Home or API readiness fails before there is a signal, it reports `inconclusive`. The app shows the notice after four seconds of loading, so prolonged API delays can also trigger it. Use the notice alongside API readiness and Home timings when comparing passes.
+
 ## Coverage and metrics
 
 The guest journey covers Home, search and its category filters, movie details, changing the provider country, copying a title link, expanding cast, opening a cast member from the movie, using the actor biography and filmography controls, opening a TV season and episode review panel, returning through browser history, and visiting Library, Activity, Profile, Viewing stats and the account forms. It exercises sign-in prompts without requiring credentials. Signed-in interactions, account submissions and external sharing are outside this guest baseline. Conditional controls such as **Show more credits** appear as skipped when the selected data does not expose them.
