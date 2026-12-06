@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const movie = {
   id: 603, media_type: "movie", name: "The Matrix", poster_path: null, genres: [], seasons: [],
@@ -13,6 +13,51 @@ const accessToken = [
   Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url"),
   "fixture-signature",
 ].join(".");
+
+async function signIn(page: Page) {
+  await page.goto("/#/account");
+  await page.getByLabel("Email", { exact: true }).fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+  await page.locator("form.account-form").getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/#\/home$/);
+}
+
+test("enlarges another member's profile photo and returns focus on close", async ({ page }) => {
+  const profileId = "22222222-2222-4222-8222-222222222222";
+  let jpeg = "";
+  await page.route("**/auth/v1/**", route => route.fulfill({ json: {
+    access_token: accessToken, refresh_token: "fixture-refresh", expires_in: 3600, token_type: "bearer", user,
+  } }));
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/me/setup") return route.fulfill({ json: { setup_complete: true } });
+    if (path === "/api/me/profile") return route.fulfill({ json: { id: user.id, display_name: "Fixture Viewer" } });
+    if (path === `/api/profiles/${profileId}`) return route.fulfill({ json: {
+      id: profileId, display_name: "Maya", handle: "maya", bio: "", visibility: "private", has_picture: true, can_view_posts: false,
+    } });
+    if (path === `/api/profiles/${profileId}/picture`) return route.fulfill({ json: { jpeg } });
+    return route.fulfill({ json: { items: [], unseen_count: 0 } });
+  });
+
+  await signIn(page);
+  jpeg = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 192;
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  });
+  await page.goto(`/#/profile/${profileId}`);
+  const trigger = page.getByRole("button", { name: "Enlarge profile photo for Maya" });
+  await expect(trigger).toBeVisible();
+  const thumbnailWidth = (await trigger.boundingBox())!.width;
+  await trigger.click();
+  const preview = page.getByRole("dialog", { name: "profile photo for Maya" });
+  const photo = preview.getByRole("img", { name: "profile photo for Maya" });
+  await expect.poll(() => photo.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(192);
+  expect((await photo.boundingBox())!.width).toBeGreaterThan(thumbnailWidth);
+  await preview.getByRole("button", { name: "Close profile photo for Maya" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
 
 for (const saveFailure of [null, 429, 503]) {
   test(`saves a movie and reloads the watchlist status (${saveFailure ?? "first attempt"})`, async ({ page }) => {
@@ -51,11 +96,7 @@ for (const saveFailure of [null, 429, 503]) {
       return route.fulfill({ json: { items: [], unseen_count: 0 } });
     });
 
-    await page.goto("/#/account");
-    await page.getByLabel("Email", { exact: true }).fill(user.email);
-    await page.getByLabel("Password", { exact: true }).fill("fixture-password");
-    await page.locator("form.account-form").getByRole("button", { name: "Sign in" }).click();
-    await expect(page).toHaveURL(/#\/home$/);
+    await signIn(page);
 
     await page.goto("/#/title/movie/603");
     try {

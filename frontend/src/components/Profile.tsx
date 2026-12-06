@@ -16,6 +16,7 @@ import ProfileConnections, { type ConnectionDirection } from "./ProfileConnectio
 import { ProfileSafetyActions } from "./ProfileSafety";
 import "./Profile.css";
 import Skeleton from "./Skeleton";
+import ImagePreview from "./ImagePreview";
 import type { createPageCache } from "../data/pageCache";
 import type { ProfileSection, ProfileSettingsSection } from "../data/navigation";
 import { ProfileEditor, ProfileSettings, type ProfileSettingsPanels } from "./ProfileSettings";
@@ -196,16 +197,17 @@ export default function Profile({
   if (!profile || loadedFor?.viewerId !== viewerId || loadedFor.target !== target) return <Skeleton label="Loading profile…" variant="profile" />;
   const canViewPosts = canReadPosts(profile, viewerId);
   const canViewConnections = isSelf || profile.visibility === "public";
+  const pictureUrl = hasPicture && picture?.target === target && picture.token === token ? picture.url : undefined;
+  const avatar = <span className={`avatar ${avatarColor(profile.id)} large-avatar`} aria-hidden="true">
+    {pictureUrl ? <img src={pictureUrl} alt="" onError={() => setPicture(null)} /> : initials(profile.display_name)}
+  </span>;
 
   return (
     <div className="profile-page">
       <section className="profile-header" aria-label={`${profile.display_name} profile`}>
         <div className="profile-intro">
-          <span className={`avatar ${avatarColor(profile.id)} large-avatar`} aria-hidden="true">
-            {hasPicture && picture?.target === target && picture.token === token ? (
-              <img src={picture.url} alt="" onError={() => setPicture(null)} />
-            ) : initials(profile.display_name)}
-          </span>
+          {!isSelf && pictureUrl ? <ImagePreview label={`profile photo for ${profile.display_name}`} src={pictureUrl}
+            dialogClassName="profile-photo-dialog">{avatar}</ImagePreview> : avatar}
           <div className="profile-identity">
             <h1>{profile.display_name}</h1>
             <div className="profile-meta">

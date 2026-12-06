@@ -1,4 +1,4 @@
-.catalog-image-trigger {
+.image-preview-trigger {
   position: relative;
   display: block;
   padding: 0;
@@ -8,18 +8,18 @@
   cursor: zoom-in;
 }
 
-.catalog-detail .catalog-image-trigger > .poster-image {
+.catalog-detail .image-preview-trigger > .poster-image {
   display: block;
   width: 100%;
   max-width: none;
   border-radius: inherit;
 }
 
-.catalog-image-trigger > .title-cast-photo {
+.image-preview-trigger > .title-cast-photo {
   border-radius: inherit;
 }
 
-.catalog-image-expand {
+.image-preview-expand {
   position: absolute;
   right: 8px;
   bottom: 8px;
@@ -35,27 +35,27 @@
   pointer-events: none;
 }
 
-.catalog-image-trigger:is(:hover, :focus-visible) .catalog-image-expand {
+.image-preview-trigger:is(:hover, :focus-visible) .image-preview-expand {
   background: var(--surface-raised);
 }
 
-dialog.catalog-image-dialog {
+dialog.image-preview-dialog {
   width: fit-content;
   max-width: calc(100% - 1rem);
   max-height: 94dvh;
   padding: 3.75rem 0.5rem 0.5rem;
 }
 
-.catalog-image-dialog > .close {
+.image-preview-dialog > .close {
   top: 8px;
   right: 8px;
   min-width: 44px;
   min-height: 44px;
 }
 
-dialog.catalog-image-dialog > img {
+dialog.image-preview-dialog > img {
   display: block;
-  width: auto;
+  width: var(--image-preview-width, auto);
   height: auto;
   max-width: min(calc(100vw - 2rem - 2px), 48rem);
   max-height: calc(94dvh - 4.25rem - 2px);
