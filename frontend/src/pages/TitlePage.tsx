@@ -7,7 +7,7 @@ import ShowProgress from "../components/ShowProgress";
 import ShareTitle from "../components/ShareTitle";
 import Skeleton from "../components/Skeleton";
 import { ActorPortrait, type CastCrewMember } from "./CastCrewPage";
-import { cachedCatalog } from "../data/catalogCache";
+import { cachedCatalog, prefetchPerson, scheduleCatalogPrefetch, seasonPath } from "../data/catalogCache";
 import { viewingStatuses, viewingStatusLabels } from "../data/libraryCache";
 import { episodeLabel, formatYear, reviewPath, type MediaType, type Review, type ReviewEpisode, type TitleSummary } from "../data/social";
 import { countryName, regionOptions } from "../data/region";
@@ -99,6 +99,16 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
   const cast = detail?.cast ?? [];
 
   useEffect(() => {
+    if (!detail) return;
+    if (detail.media_type === "tv") {
+      const firstSeason = detail.seasons.find(season => season.season_number === 1);
+      if (firstSeason) return scheduleCatalogPrefetch([seasonPath(detail.id, firstSeason.season_number)]);
+    }
+    const firstActor = detail.cast?.[0];
+    if (firstActor) return prefetchPerson(firstActor.id, "acting");
+  }, [detail]);
+
+  useEffect(() => {
     const trigger = saveTrigger.current;
     if (!trigger || !savedEntry?.id || saving) return;
     saveTrigger.current = null;
@@ -129,7 +139,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
     setEpisodes(null);
     setEpisodeError("");
     try {
-      const data = await cachedCatalog<{ episodes: Episode[] }>(`/api/catalog/tv/${detail.id}/seasons/${season}`);
+      const data = await cachedCatalog<{ episodes: Episode[] }>(seasonPath(detail.id, season));
       if (request === seasonRequest.current) setEpisodes(data.episodes);
     } catch (err) {
       if (request === seasonRequest.current) setEpisodeError(err instanceof Error ? err.message : "Could not load episodes.");

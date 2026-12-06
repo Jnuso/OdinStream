@@ -8,6 +8,8 @@ const show = {
 };
 
 test("searches by keyboard, opens a title, and browses its season", async ({ page }) => {
+  let titleRequests = 0;
+  let episodeRequests = 0;
   await page.route("**/api/catalog/**", async route => {
     const path = new URL(route.request().url()).pathname;
     switch (path) {
@@ -16,8 +18,10 @@ test("searches by keyboard, opens a title, and browses its season", async ({ pag
       case "/api/catalog/people/search":
         return route.fulfill({ json: { items: [], page: 1, total_pages: 1 } });
       case "/api/catalog/tv/42":
+        titleRequests += 1;
         return route.fulfill({ json: show });
       case "/api/catalog/tv/42/seasons/1":
+        episodeRequests += 1;
         return route.fulfill({ json: { episodes: [{ episode_number: 1, name: "Good News About Hell" }] } });
       default:
         return route.fulfill({ json: { items: [] } });
@@ -29,14 +33,18 @@ test("searches by keyboard, opens a title, and browses its season", async ({ pag
   await search.fill(show.name);
   await search.press("Enter");
   await expect(page.getByText("1 result for “Severance”.")).toBeAttached();
+  await expect.poll(() => titleRequests).toBe(1);
   await page.locator(".catalog-results").getByRole("link", { name: /^Severance/ }).press("Enter");
 
   await expect(page).toHaveURL(/#\/title\/tv\/42$/);
   await expect(page.getByRole("heading", { name: show.name, exact: true })).toBeFocused();
   await expect(page.getByText("Example Stream", { exact: true })).toBeVisible();
   await expect(page.getByText("Availability data provided by JustWatch.")).toBeVisible();
+  await expect.poll(() => episodeRequests).toBe(1);
   await page.getByRole("button", { name: "Season 1 (1)" }).click();
   await expect(page.getByText("Good News About Hell")).toBeVisible();
+  expect(titleRequests).toBe(1);
+  expect(episodeRequests).toBe(1);
 });
 
 test("can retry partial search and copy a deep link after clipboard denial", async ({ page }) => {

@@ -1,4 +1,5 @@
 import { initials } from "../data/social";
+import { catalogImageUrl } from "../data/catalogCache";
 
 export default function Poster({
   name,
@@ -13,7 +14,7 @@ export default function Poster({
     return (
       <img
         className={`poster-image poster-${size}`}
-        src={`https://image.tmdb.org/t/p/${size}${posterPath}`}
+        src={catalogImageUrl(posterPath, size)}
         alt=""
         loading="lazy"
       />
