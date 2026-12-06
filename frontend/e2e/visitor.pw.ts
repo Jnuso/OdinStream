@@ -39,6 +39,12 @@ test("enlarges movie and show posters and cast portraits, then restores focus on
     await expect(image).toHaveAttribute("src", `https://image.tmdb.org/t/p${imagePath}`);
     await expect.poll(async () => (await image.boundingBox())?.width ?? 0).toBeGreaterThan(thumbnailWidth);
     const close = preview.getByRole("button", { name: `Close ${label}` });
+    await expect(close.locator("img")).toHaveCSS("width", "16px");
+    await expect(close.locator("img")).toHaveCSS("height", "16px");
+    await expect.poll(() => preview.evaluate(dialog => ({
+      horizontal: dialog.scrollWidth - dialog.clientWidth,
+      vertical: dialog.scrollHeight - dialog.clientHeight,
+    }))).toEqual({ horizontal: 0, vertical: 0 });
     await expect(close).toBeFocused();
     await close.click();
     await expect(preview).toHaveCount(0);

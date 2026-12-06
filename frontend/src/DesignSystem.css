@@ -19,13 +19,11 @@
 .catalog-result small { color: var(--muted); margin-top: 8px; }
 .catalog-attribution { color: var(--muted); font-size: 13px; line-height: 1.7; margin-top: 24px; }
 .catalog-detail { display: flex; gap: 20px; }
-.catalog-detail img { width: 120px; height: fit-content; border-radius: 5px; }
 .catalog-detail p, .catalog-watch p, .catalog-seasons p { line-height: 1.7; margin: 10px 0; }
 .catalog-watch, .catalog-seasons { margin-top: 24px; }
 .catalog-watch a { color: var(--accent-text); }
 .catalog-seasons button { margin: 10px 8px 0 0; }
 .catalog-seasons li { margin: 12px 0; }
-@media (max-width: 640px) { .catalog-detail img { width: 80px; } }
 
 /* Shared shell */
 nav {
