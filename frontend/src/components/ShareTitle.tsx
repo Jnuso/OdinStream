@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { fetchShareFriends, sendTitleShare, titleShareUrl, type ShareFriend } from "../data/titleShares";
 import type { TitleSummary } from "../data/social";
-import { sharedProfileId } from "../data/routes";
+import { routeToHash, sharedProfileId } from "../data/routes";
 import "./TitleShares.css";
 
 export default function ShareTitle({ title, token, viewerId }: { title: TitleSummary; token: string | null; viewerId?: string }) {
@@ -24,11 +24,14 @@ export default function ShareTitle({ title, token, viewerId }: { title: TitleSum
   }
 
   const profile = token ? sharedProfileId(viewerId) : undefined;
-  const url = titleShareUrl(title.media_type, title.id, includeProfile ? profile : undefined);
-  const data = { title: title.name, text: `Check out ${title.name} on OdinStream.`, url };
+  const sharedProfile = includeProfile ? profile : undefined;
+  const previewUrl = titleShareUrl(title.media_type, title.id, sharedProfile);
+  const titleHash = routeToHash({ name: "title", mediaType: title.media_type, id: title.id, sharedProfile });
+  const copyUrl = new URL(titleHash, window.location.origin).href;
+  const data = { title: title.name, text: `Check out ${title.name} on OdinStream.`, url: previewUrl };
   const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const sms = `sms:${appleMobile ? "&" : "?"}body=${encodeURIComponent(`${data.text} ${url}`)}`;
+  const sms = `sms:${appleMobile ? "&" : "?"}body=${encodeURIComponent(`${data.text} ${previewUrl}`)}`;
   const canShare = typeof navigator.share === "function" && (navigator.canShare?.(data) ?? true);
 
   async function share() {
@@ -44,7 +47,7 @@ export default function ShareTitle({ title, token, viewerId }: { title: TitleSum
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(copyUrl);
       setManualCopy(false);
       setMessage("Link copied.");
     } catch {
@@ -74,7 +77,7 @@ export default function ShareTitle({ title, token, viewerId }: { title: TitleSum
           setSendOpen(value => !value);
         }}>Send to a friend</button>}
     </div>
-    {manualCopy && <input ref={focusCopyField} type="url" aria-label="Public title link" readOnly value={url} onFocus={event => event.target.select()} />}
+    {manualCopy && <input ref={focusCopyField} type="url" aria-label="Public title link" readOnly value={copyUrl} onFocus={event => event.target.select()} />}
     {message && <p role="status">{message}</p>}
     {token && sendOpen && <SendToFriend id={sendPanelId} token={token} title={title} sending={sending} onSending={setSending} onClose={closeSendPanel}
       onSent={result => { closeSendPanel(); setMessage(result); }} />}

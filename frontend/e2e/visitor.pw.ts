@@ -76,7 +76,7 @@ test("can retry partial search and copy a deep link after clipboard denial", asy
   await page.getByRole("button", { name: "Copy link" }).click();
   const field = page.getByRole("textbox", { name: "Public title link" });
   await expect(field).toBeFocused();
-  await expect(field).toHaveValue(/\/s\/tv\/42$/);
+  await expect(field).toHaveValue(`${new URL(page.url()).origin}/#/title/tv/42`);
   await expect.poll(() => field.evaluate((element: HTMLInputElement) =>
     element.selectionStart === 0 && element.selectionEnd === element.value.length)).toBe(true);
 });
