@@ -2480,7 +2480,7 @@ class RecommendationTest(unittest.TestCase):
                      "rent": [{"provider_id": 337, "provider_name": "Disney+"}]},
                 12: {"flatrate": [{"provider_id": 337, "provider_name": "Disney+"}]},
             }
-            if path == "/movie/11" and append == "watch/providers,credits":
+            if path == "/movie/11" and append == "watch/providers,credits,release_dates":
                 data = {"id": 11, "title": "Eleven", "watch/providers": {"results": {"US": providers[11]}}}
             elif path == "/movie/1" and append == "recommendations,release_dates":
                 data = {"recommendations": discover_result([11, 12], "movie"), "release_dates": {"results": []}}

@@ -16,6 +16,7 @@ type Title = {
 };
 export type Availability = {
   region?: string; link: string | null; flatrate: string[]; rent: string[]; buy: string[]; available_regions?: string[];
+  theatrical?: { status: "upcoming"; release_date: string } | { status: "in_theaters" };
 };
 export type Details = Title & {
   runtime: number | null;

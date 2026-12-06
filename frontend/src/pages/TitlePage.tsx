@@ -14,6 +14,7 @@ import { episodeLabel, formatYear, reviewPath, type MediaType, type Review, type
 import { countryName, regionOptions } from "../data/region";
 
 const CAST_PAGE_SIZE = 7;
+const releaseDateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
 
 type Episode = { episode_number: number; name: string | null; overview: string; air_date: string | null; directors?: CastCrewMember[] };
 type WriteReview = (title: TitleSummary, episode?: ReviewEpisode) => void;
@@ -225,6 +226,10 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                 </div>
                 : !availability ? <Skeleton label="Loading watch options…" variant="rows" count={2} />
                 : <>
+                  {availability.theatrical?.status === "upcoming" && (
+                    <p><strong>In theaters {releaseDateFormat.format(new Date(availability.theatrical.release_date))}</strong></p>
+                  )}
+                  {availability.theatrical?.status === "in_theaters" && <p><strong>Currently in theaters</strong></p>}
                   {([
                     ["flatrate", "Stream"],
                     ["rent", "Rent"],
@@ -237,7 +242,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                         </p>
                       ),
                   )}
-                  {!availability.flatrate.length && !availability.rent.length && !availability.buy.length && (
+                  {!availability.theatrical && !availability.flatrate.length && !availability.rent.length && !availability.buy.length && (
                     <p>Availability information is not available for this country.</p>
                   )}
                   {availability.link && (
@@ -246,7 +251,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                     </a>
                   )}
                 </>}
-              <p className="muted">Availability data provided by JustWatch.</p>
+              <p className="muted">{availability?.theatrical && "Theater data provided by TMDB. "}Availability data provided by JustWatch.</p>
             </section>
             <section className="title-reviews">
               <h3>Reviews</h3>
