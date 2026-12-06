@@ -7,6 +7,51 @@ const show = {
   availability: { flatrate: ["Example Stream"], rent: [], buy: [], link: null },
 };
 
+test("enlarges movie and show posters and cast portraits, then restores focus on close", async ({ page }) => {
+  const person = { id: 7, name: "Adam Scott", profile_path: "/portrait.jpg" };
+  await page.route("**/api/catalog/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/catalog/tv/42") return route.fulfill({ json: { ...show, poster_path: "/poster.jpg" } });
+    if (path === "/api/catalog/movie/43") {
+      return route.fulfill({ json: { ...show, id: 43, media_type: "movie", name: "Example Movie", poster_path: "/poster.jpg" } });
+    }
+    if (path === "/api/catalog/people/7") return route.fulfill({ json: person });
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.route("https://image.tmdb.org/**", route => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="780" height="1170"><rect width="100%" height="100%"/></svg>',
+  }));
+
+  for (const { path, label, imagePath } of [
+    { path: "/#/title/movie/43", label: "Example Movie poster", imagePath: "/w780/poster.jpg" },
+    { path: "/#/title/tv/42", label: "Severance poster", imagePath: "/w780/poster.jpg" },
+    { path: "/#/cast-crew/7/acting", label: "Adam Scott portrait", imagePath: "/h632/portrait.jpg" },
+  ]) {
+    await page.goto(path);
+    const trigger = page.getByRole("button", { name: `Enlarge ${label}` });
+    await expect(trigger).toBeVisible();
+    const thumbnailWidth = (await trigger.boundingBox())!.width;
+    await trigger.click();
+
+    const preview = page.getByRole("dialog", { name: label });
+    const image = preview.getByRole("img", { name: label });
+    await expect(image).toHaveAttribute("src", `https://image.tmdb.org/t/p${imagePath}`);
+    await expect.poll(async () => (await image.boundingBox())?.width ?? 0).toBeGreaterThan(thumbnailWidth);
+    const close = preview.getByRole("button", { name: `Close ${label}` });
+    await expect(close).toBeFocused();
+    await close.click();
+    await expect(preview).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+
+    await trigger.press("Enter");
+    await expect(preview).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(preview).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
+});
+
 test("searches by keyboard, opens a title, and browses its season", async ({ page }) => {
   let titleRequests = 0;
   let episodeRequests = 0;

@@ -2,6 +2,7 @@ import { useLibraryEntry, useReviews, useTitleDetails, useWatchRegion } from "./
 import { useEffect, useId, useRef, useState } from "react";
 import RouteLink from "../components/RouteLink";
 import Poster from "../components/Poster";
+import CatalogImagePreview from "../components/CatalogImagePreview";
 import ReviewCard from "../components/ReviewCard";
 import ShowProgress from "../components/ShowProgress";
 import ShareTitle from "../components/ShareTitle";
@@ -155,7 +156,9 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
       : !detail ? <Skeleton label="Loading title details…" variant="rows" count={1} waking />
       : <>
           <div className="catalog-detail">
-            <Poster name={detail.name} posterPath={detail.poster_path} size="w342" />
+            <CatalogImagePreview name={detail.name} path={detail.poster_path} kind="poster">
+              <Poster name={detail.name} posterPath={detail.poster_path} size="w342" />
+            </CatalogImagePreview>
             <div>
               <h1 ref={heading} tabIndex={-1}>{detail.name}</h1>
               <p className="title-detail-meta muted">

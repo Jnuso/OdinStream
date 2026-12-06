@@ -1,0 +1,64 @@
+.catalog-image-trigger {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.catalog-detail .catalog-image-trigger > .poster-image {
+  display: block;
+  width: 100%;
+  max-width: none;
+  border-radius: inherit;
+}
+
+.catalog-image-trigger > .title-cast-photo {
+  border-radius: inherit;
+}
+
+.catalog-image-expand {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid #fff5;
+  border-radius: var(--radius-control);
+  background: #101117d9;
+  color: #fff;
+  font: 20px/1 system-ui, sans-serif;
+  pointer-events: none;
+}
+
+.catalog-image-trigger:is(:hover, :focus-visible) .catalog-image-expand {
+  background: var(--surface-raised);
+}
+
+dialog.catalog-image-dialog {
+  width: fit-content;
+  max-width: calc(100% - 1rem);
+  max-height: 94dvh;
+  padding: 3.75rem 0.5rem 0.5rem;
+}
+
+.catalog-image-dialog > .close {
+  top: 8px;
+  right: 8px;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+dialog.catalog-image-dialog > img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(calc(100vw - 2rem - 2px), 48rem);
+  max-height: calc(94dvh - 4.25rem - 2px);
+  border-radius: var(--radius-control);
+  object-fit: contain;
+}

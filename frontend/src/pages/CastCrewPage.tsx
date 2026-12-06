@@ -5,6 +5,7 @@ import { formatYear, initials, type MediaType, type TitleSummary } from "../data
 import RouteLink from "../components/RouteLink";
 import { goBack } from "../data/navigation";
 import Poster from "../components/Poster";
+import CatalogImagePreview from "../components/CatalogImagePreview";
 import Skeleton from "../components/Skeleton";
 
 type Credit = TitleSummary & { characters: string[]; popularity?: number };
@@ -136,7 +137,9 @@ export default function CastCrewPage({ id, role, token, onFavoriteChange }: {
     <section aria-label={`${name} ${labels.credits}`} className="title-page actor-credits">
       <button className="actor-back secondary" onClick={goBack}>Back</button>
       <div className="actor-profile">
-        {profile && <ActorPortrait actor={profile} />}
+        {profile && <CatalogImagePreview name={profile.name} path={profile.profile_path} kind="portrait">
+          <ActorPortrait actor={profile} />
+        </CatalogImagePreview>}
         <div className="actor-overview">
           <div className="actor-heading">
             <h1 ref={heading} tabIndex={-1}>{name}</h1>

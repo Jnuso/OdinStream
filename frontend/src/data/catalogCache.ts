@@ -24,7 +24,7 @@ export function seasonPath(id: number, season: number) {
   return `/api/catalog/tv/${id}/seasons/${season}`;
 }
 
-export function catalogImageUrl(path: string, size: "w185" | "w342") {
+export function catalogImageUrl(path: string, size: "w185" | "w342" | "w780" | "h632") {
   return `https://image.tmdb.org/t/p/${size}${path}`;
 }
 
