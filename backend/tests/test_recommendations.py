@@ -17,6 +17,7 @@ from app.catalog import clear_tmdb_cache, tmdb_get
 from app.errors import APIError
 from app.library import library_store
 from app.main import app
+from app.movielens import MovieLensMatch
 from app.recommendation_cache import RecommendationCache
 from app.recommendation_signals import MAX_RECENT_RATINGS
 from app.recommendations import MAX_DISCOVER_PAGES, MAX_TMDB_CALLS, rating_signals
@@ -144,6 +145,41 @@ class RecommendationTest(unittest.TestCase):
             self.assertEqual(cache.read(self.user, key)[1], {"items": [1]})
             clock.return_value = 280
             self.assertIsNone(cache.read(self.user, key)[1])
+
+    def test_movielens_flag_admits_verified_candidates_and_falls_back(self):
+        ratings = [{"media_type": "movie", "tmdb_id": id_, "title_name": "Arrival", "rating": 5}
+                   for id_ in (91, 92, 93)]
+        catalog = discover_result([27, 28], "movie")
+        def results(path):
+            if path == "/movie/56":
+                return {"id": 56, "title": "Collaborative Pick", "genres": [], "adult": False}
+            if path == "/movie/57":
+                self.fail("Saved title should be excluded before fetching its details")
+            if path == "/discover/movie":
+                return catalog
+            return {"results": []}
+
+        with (patch("app.recommendations.rating_signals", return_value=ratings),
+              patch("app.recommendations.movie_matches", return_value=[
+                  MovieLensMatch(56, "Arrival", 91, 0.8),
+                  MovieLensMatch(57, "Arrival", 91, 0.7),
+              ]) as movie_matches):
+            library = [{"media_type": "movie", "tmdb_id": 57, "status": "watched"}]
+            baseline = self.run_with(["Drama"], library, results, limit=2)
+            self.assertEqual(baseline.status_code, 200)
+            movie_matches.assert_not_called()
+            self.settings = replace(self.settings, movielens_model_version="test-model")
+            comparison = self.run_with(["Drama"], library, results, limit=2)
+            self.assertEqual(comparison.status_code, 200)
+            ids = [item["id"] for item in comparison.json()["items"]]
+            self.assertIn(56, ids)
+            self.assertNotIn(57, ids)
+            pick = next(item for item in comparison.json()["items"] if item["id"] == 56)
+            self.assertEqual((pick["reason"], pick["reason_type"]), ("Arrival", "high_rating"))
+
+            movie_matches.return_value = None
+            fallback = self.run_with(["Drama"], library, results, limit=2)
+            self.assertEqual(fallback.json(), baseline.json())
 
     def test_genre_matches_are_ranked_and_labelled(self):
         results = lambda path: discover_result([1, 2] if path.endswith("movie") else [3], path.split("/")[-1])
