@@ -1,7 +1,7 @@
 """Benchmark MovieLens 32M movie ranking and export TMDB item similarities.
 
 Run from the checkout with Python, NumPy, and SciPy installed:
-    python backend/scripts/benchmark_movielens.py --dataset .secrets/movielens/ml-32m.zip
+    python tools/movielens/benchmark_movielens.py --dataset .secrets/movielens/ml-32m.zip
 
 The official GroupLens research license applies to the input and derived data.
 """

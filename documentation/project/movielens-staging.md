@@ -5,7 +5,7 @@ backend environment sets `MOVIELENS_MODEL_VERSION` to an imported version.
 Leave it empty to serve the existing ranker. The raw data and derived export
 belong outside Git.
 
-1. In the MovieLens checkout, run the benchmark against the official MovieLens
+1. In the MovieLens checkout, run `python tools/movielens/benchmark_movielens.py --dataset <archive>` against the official MovieLens
    32M archive and retain the matching `benchmark.json` and `movie_neighbors.csv`.
 2. Apply the migration through the normal OdinStreamTest deployment workflow.
    Use a migration administrator connection in the process environment as
