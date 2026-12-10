@@ -13,18 +13,12 @@ type ShareActions = {
   onSaved: () => void;
 };
 
-export function UnseenShareBadge({ count }: { count: number }) {
-  return count > 0 ? <span className="unseen-share-badge" role="img" aria-label={`${count} unseen title ${count === 1 ? "share" : "shares"}`}>
-    {count > 99 ? "99+" : count}
-  </span> : null;
-}
-
 export function InboxTeaser({ items, token, onSharesChanged }: Pick<ShareActions, "token" | "onSharesChanged"> & { items: TitleShare[] }) {
   if (!items.length) return null;
   return <section className="sent-to-you" aria-labelledby="sent-to-you-heading">
     <div className="home-section-heading">
-      <h2 id="sent-to-you-heading">Inbox</h2>
-      <RouteLink className="text-button" to={{ name: "activity", tab: "inbox" }}>Open inbox</RouteLink>
+      <h2 id="sent-to-you-heading">Shared titles</h2>
+      <RouteLink className="text-button" to={{ name: "community", tab: "shared-titles" }}>View shared titles</RouteLink>
     </div>
     <ul className="title-share-list title-share-row">{items.map(item => <li key={item.id}>
       <RouteLink className="title-share-card" to={{ name: "title", mediaType: item.media_type, id: item.tmdb_id }}
@@ -67,7 +61,7 @@ export default function ShareInbox(actions: ShareActions) {
       setNext(page.next_cursor);
       setError("");
     } catch (err) {
-      if (!signal.aborted) setError(err instanceof Error ? err.message : "Couldn’t load your inbox.");
+      if (!signal.aborted) setError(err instanceof Error ? err.message : "Couldn’t load shared titles.");
     } finally {
       if (!signal.aborted) setLoading(false);
     }
@@ -88,10 +82,10 @@ export default function ShareInbox(actions: ShareActions) {
 
   return <section ref={inbox} tabIndex={-1} className="share-inbox" aria-label="Shared titles" aria-busy={loading}>
     {error && <p className="form-error" role="alert">{error}</p>}
-    {!items && !error && <Skeleton label="Loading your inbox…" variant="rows" />}
+    {!items && !error && <Skeleton label="Loading shared titles…" variant="rows" />}
     {items && (items.length > 0 ? <ul className="title-share-list">
       {items.map(item => <ShareCard key={item.id} item={item} {...actions} dismissFocus={inbox} onItemChanged={dismissed => updateItem(item.id, dismissed)} />)}
-    </ul> : <p className="empty" role="status">{next ? "More shares are available." : "Your Inbox is empty."}</p>)}
+    </ul> : <p className="empty" role="status">{next ? "More shares are available." : "No titles have been shared with you yet."}</p>)}
     {(next || error) && <button className="secondary" disabled={loading} onClick={() => {
       if (!controller.current) return;
       setLoading(true);

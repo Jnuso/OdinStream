@@ -77,7 +77,7 @@ export default function ShareTitle({ title, token, viewerId }: { title: TitleSum
           setMessage("");
           setSendOpen(value => !value);
         }}>Send to a friend</button>}
-      {token && <RouteLink className="secondary" to={{ name: "messages", attach: { mediaType: title.media_type, id: title.id } }}>
+      {token && <RouteLink className="secondary" to={{ name: "community", tab: "messages", attach: { mediaType: title.media_type, id: title.id } }}>
         Message a friend</RouteLink>}
     </div>
     {manualCopy && <input ref={focusCopyField} type="url" aria-label="Public title link" readOnly value={copyUrl} onFocus={event => event.target.select()} />}

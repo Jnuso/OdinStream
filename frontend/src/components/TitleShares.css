@@ -93,28 +93,6 @@
   white-space: pre-wrap;
 }
 
-.unseen-share-badge {
-  display: inline-grid;
-  min-width: 1.25rem;
-  min-height: 1.25rem;
-  place-items: center;
-  padding-inline: .25rem;
-  border: 1px solid currentColor;
-  border-radius: 1rem;
-  font-size: .75rem;
-  line-height: 1;
-}
-
 .share-unseen {
   font-weight: 700;
-}
-
-@media (max-width: 760px) {
-  .app-navigation button:has(.unseen-share-badge) { position: relative; }
-  .app-navigation .unseen-share-badge {
-    position: absolute;
-    inset-block-start: .1rem;
-    inset-inline-start: calc(50% + .55rem);
-    background: var(--canvas);
-  }
 }

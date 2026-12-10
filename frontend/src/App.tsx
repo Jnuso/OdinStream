@@ -21,7 +21,7 @@ import "./DesignSystem.css";
 export default function App() {
   const { route } = useRoute();
   const returnProfile = route.name === "account" ? route.profile : undefined;
-  const feed = route.name === "activity" && route.tab === "everyone" ? "public" : "following";
+  const feed = route.name === "community" && route.tab === "everyone" ? "public" : "following";
   const auth = useAppSession();
   const { session, token, viewerId, setupStatus, recovery } = auth;
   const caches = useAppCaches(token, viewerId, feed);
@@ -96,7 +96,7 @@ export default function App() {
       requestCount={requests.items.length} hasMore={requests.hasMore} unseenShares={unseenShares.count} unreadMessages={unreadMessages}
       onSearch={query => navigateRoute({ name: "search", query })} onSignOut={() => void signOut()}>
       <ServicesFilterProvider key={viewerId} viewerId={viewerId} preferences={caches.preferences}>
-        <AppContext value={{ token, viewerId, signedIn, caches, unseenShares, requests, shareToken, account,
+        <AppContext value={{ token, viewerId, signedIn, caches, unseenShares, unreadMessages, requests, shareToken, account,
           refreshShares: () => {
             if (activeViewer.current === viewerId) setSharesVersion(version => version + 1);
           },

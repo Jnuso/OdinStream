@@ -4,17 +4,16 @@ import type { Route } from "../data/routes";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { avatarColor, initials, type Profile } from "../data/social";
 import { RequestBadge } from "./FollowRequests";
-import { UnseenShareBadge } from "./ShareInbox";
+import NotificationBadge from "./NotificationBadge";
 import NavIcon from "./NavIcon";
 import BrandWordmark from "./BrandWordmark";
 
 const tabs = [
   { page: "home", label: "Home", icon: "home", to: { name: "home" } },
   { page: "library", label: "Library", icon: "library", to: { name: "library" } },
-  { page: "activity", label: "Activity", icon: "feed", to: { name: "activity", tab: "following" } },
-  { page: "messages", label: "Messages", icon: "messages", to: { name: "messages" } },
+  { page: "community", label: "Community", icon: "community", to: { name: "community", tab: "following" } },
   { page: "profile", label: "Profile", icon: "profile", to: { name: "profile", id: "me", section: "overview" } },
-] as const satisfies readonly { page: Route["name"]; label: string; icon: "home" | "library" | "feed" | "messages" | "profile"; to: Route }[];
+] as const satisfies readonly { page: Route["name"]; label: string; icon: "home" | "library" | "community" | "profile"; to: Route }[];
 
 export default function AppShell({ page, query, signedIn, me, requestCount, hasMore, unseenShares, unreadMessages = 0,
   onSearch, onSignOut, children }: {
@@ -80,9 +79,8 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
     <nav className="app-navigation" aria-label="Main navigation">
       {tabs.map(tab => <RouteLink key={tab.page} to={tab.to} aria-current={page === tab.page || page === "stats" && tab.page === "library" ? "page" : undefined}>
         <NavIcon name={tab.icon} /><span>{tab.label}</span>
-        {tab.page === "activity" && <UnseenShareBadge count={unseenShares} />}
-        {tab.page === "messages" && unreadMessages > 0 && <span className="unseen-share-badge" role="img"
-          aria-label={`${unreadMessages} unread ${unreadMessages === 1 ? "message" : "messages"}`}>{unreadMessages > 99 ? "99+" : unreadMessages}</span>}
+        {tab.page === "community" && <NotificationBadge count={unseenShares + unreadMessages}
+          label={`${unreadMessages} unread ${unreadMessages === 1 ? "message" : "messages"} and ${unseenShares} unseen title ${unseenShares === 1 ? "share" : "shares"}`} />}
       </RouteLink>)}
     </nav>
     <main id="main" className="app-main" tabIndex={-1}>

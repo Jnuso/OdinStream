@@ -344,8 +344,8 @@ it("loads Continue watching on Home and waits to fetch Activity until it opens",
   await act(async () => resolveTrending(Response.json({ items: [{ ...title, backdrop_path: "/hero.jpg" }] })));
   await act(async () => resolveLibrary(Response.json({ items: [] })));
   expect(order).toEqual(["library"]);
-  fireEvent.click(screen.getByRole("link", { name: "Activity", exact: true }));
-  await screen.findByRole("heading", { name: "Activity" });
+  fireEvent.click(screen.getByRole("link", { name: "Community", exact: true }));
+  await screen.findByRole("heading", { name: "Community" });
   await act(async () => resolveFeed(Response.json({ items: [post], next_offset: null })));
   await screen.findByRole("link", { name: "Open Severance details" });
   expect(order).toEqual(["library", "feed"]);
@@ -637,7 +637,8 @@ it.each(["library", "activity", "profile/me"])("opens a title page and returns t
   await screen.findByRole("region", { name: "Severance details" });
   expect(window.location.hash).toBe("#/title/tv/42");
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  await waitFor(() => expect(window.location.hash).toBe(route === "library" ? "#/library/watchlist" : `#/${route}`));
+  const returnHash = route === "library" ? "#/library/watchlist" : route === "activity" ? "#/community" : `#/${route}`;
+  await waitFor(() => expect(window.location.hash).toBe(returnHash));
   if (route === "library") {
     expect(screen.getByRole("button", { name: "Watchlist", exact: true, pressed: true })).toBeTruthy();
     expect(fetchMock.mock.calls.filter(([input]) => {

@@ -293,9 +293,9 @@ it.each([false, true])("keeps a dismissal pending and restores inbox focus unles
   const other = screen.getByRole("button", { name: "Other action" });
   if (moveAway) other.focus();
   await act(async () => finish(new Response(null, { status: 204 })));
-  await screen.findByText("Your Inbox is empty.");
+  await screen.findByText("No titles have been shared with you yet.");
   expect(document.activeElement).toBe(moveAway ? other : screen.getByRole("region", { name: "Shared titles" }));
-  expect(screen.getByRole("status").textContent).toBe("Your Inbox is empty.");
+  expect(screen.getByRole("status").textContent).toBe("No titles have been shared with you yet.");
   expect(changed).toHaveBeenCalledOnce();
 });
 
@@ -365,6 +365,7 @@ it("shows unseen shares on Home, opens the full inbox, and handles all three sha
     const path = url.pathname;
     if (path === "/api/me/setup") return Response.json({ setup_complete: true });
     if (path === "/api/me/profile") return Response.json({ id: viewer, display_name: "Viewer" });
+    if (path === "/api/me/messages/unread") return Response.json({ count: 2 });
     if (path === `/api/me/shares/${incoming.id}/seen`) {
       item = { ...incoming, seen_at: "2026-12-01T16:00:00Z" };
       return new Response(null, { status: 204 });
@@ -385,10 +386,19 @@ it("shows unseen shares on Home, opens the full inbox, and handles all three sha
   vi.stubGlobal("fetch", fetchMock);
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id: viewer } } as Session));
-  await screen.findByRole("heading", { name: "Inbox" });
-  expect(screen.getByRole("img", { name: "1 unseen title share" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("link", { name: "Open inbox" }));
-  await screen.findByRole("button", { name: /^Inbox/, pressed: true });
+  await screen.findByRole("heading", { name: "Shared titles" });
+  const mainNav = within(screen.getByRole("navigation", { name: "Main navigation" }));
+  const community = await mainNav.findByRole("link", { name: /Community.*2 unread messages.*1 unseen title share/ });
+  expect(within(community).getByRole("img").textContent?.trim()).toBe("3");
+  expect(mainNav.queryByRole("link", { name: "Messages" })).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: "View shared titles" }));
+  expect(community.getAttribute("aria-current")).toBe("page");
+  const views = within(screen.getByRole("group", { name: "Community views" }));
+  fireEvent.click(views.getByRole("button", { name: /Messages.*2 unread messages/ }));
+  await screen.findByRole("region", { name: "Messages" });
+  expect(window.location.hash).toBe("#/community/messages");
+  fireEvent.click(views.getByRole("button", { name: /^Shared titles/ }));
+  await screen.findByRole("button", { name: /^Shared titles/, pressed: true });
   await screen.findByText("Try this on Friday.");
 
   fireEvent.click(screen.getByRole("button", { name: "Add Severance to watchlist" }));
@@ -398,6 +408,6 @@ it("shows unseen shares on Home, opens the full inbox, and handles all three sha
   await waitFor(() => expect(screen.queryByRole("img", { name: "1 unseen title share" })).toBeNull());
   fireEvent.click(dialog.getByRole("button", { name: "Back" }));
   fireEvent.click(await screen.findByRole("button", { name: "Dismiss Severance" }));
-  await screen.findByText("Your Inbox is empty.");
-  expect(window.location.hash).toBe("#/activity/inbox");
+  await screen.findByText("No titles have been shared with you yet.");
+  expect(window.location.hash).toBe("#/community/shared-titles");
 });

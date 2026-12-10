@@ -4,7 +4,7 @@ Friends, meaning two people who follow each other, can chat privately and send e
 
 ## What users can do
 
-- Open **Messages** in the main navigation. The tab shows a badge with the number of unread messages; it refreshes every 30 seconds and when the window regains focus.
+- Open **Community**, then **Messages**. Messages shows the unread message count, and Community shows the total of unread messages and unseen title shares. The message count refreshes every 30 seconds and when the window regains focus.
 - Start a chat with **New message** (lists friends) or **Message** on a friend's profile.
 - Send text (Enter sends, Shift+Enter adds a line), attach a movie or show with **Attach title**, or pick a single episode of a show. A message can carry text, a title, or both.
 - Send something they are looking at with **Message a friend** on any title page, which opens Messages with that title attached and asks which friend should get it.
