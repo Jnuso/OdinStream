@@ -111,3 +111,20 @@ it("skips users on later title pages", async () => {
   await screen.findByText("Maya Movie");
   expect(profileCalls(request)).toHaveLength(0);
 });
+
+it("clears the title loading state when switching to Users mid-search", async () => {
+  const request = vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+    const path = String(input);
+    if (path.includes("/api/profiles?")) return Response.json({ items: [profile(1)] });
+    return new Promise<Response>((_, reject) => {
+      options?.signal?.addEventListener("abort", () => reject(options.signal?.reason), { once: true });
+    });
+  });
+  vi.stubGlobal("fetch", request);
+  const view = render(<CatalogSearch token="session-token" externalQuery="maya" />);
+  expect(await screen.findByLabelText("Loading search results…")).toBeTruthy();
+  view.rerender(<CatalogSearch token="session-token" externalQuery="maya" externalFilter="user" />);
+  expect(await screen.findByText("1 user for “maya”.")).toBeTruthy();
+  expect(screen.queryByLabelText("Loading search results…")).toBeNull();
+  expect(screen.getByRole("button", { name: "All" }).hasAttribute("disabled")).toBe(false);
+});
