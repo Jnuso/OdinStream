@@ -24,7 +24,13 @@ async function signIn(page: Page) {
 
 test("imports Letterboxd CSVs and shows saved films in the library after reload", async ({ page }) => {
   const amelie = { tmdb_id: 194, name: "Amélie", year: 2001 };
-  const hobbit = { tmdb_id: 49051, name: "The Hobbit: An Unexpected Journey", year: 2012 };
+  const hobbit = {
+    tmdb_id: 49051, name: "The Hobbit: An Unexpected Journey", year: 2012,
+    poster_path: "/hobbit.jpg", overview: "Bilbo joins a company of dwarves on a quest.",
+  };
+  const otherHobbit = {
+    ...hobbit, tmdb_id: 999, poster_path: "/other-hobbit.jpg", overview: "A documentary about the making of the film.",
+  };
   const header = "Date,Name,Year,Letterboxd URI\n";
   const watchedRow = "2026-01-02,Amélie,2001,https://letterboxd.com/film/amelie/\n";
   const expectedEntries = [
@@ -32,11 +38,13 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
     { tmdb_id: hobbit.tmdb_id, media_type: "movie", status: "watchlist" },
   ];
   let savedEntries: typeof expectedEntries = [];
+  let finishMatching!: () => void;
+  const matchingGate = new Promise<void>(resolve => { finishMatching = resolve; });
 
   await page.route("**/auth/v1/**", route => route.fulfill({ json: {
     access_token: accessToken, refresh_token: "fixture-refresh", expires_in: 3600, token_type: "bearer", user,
   } }));
-  await page.route("**/api/**", route => {
+  await page.route("**/api/**", async route => {
     const request = route.request();
     const { pathname, searchParams } = new URL(request.url());
     if (pathname === "/api/me/setup") return route.fulfill({ json: { setup_complete: true } });
@@ -49,9 +57,10 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
         { name: "The Hobbit: An Unexpected Journey", year: 2012, status: "watchlist" },
         { name: "Unmatched fixture, with a comma", year: 1999, status: "watchlist" },
       ] });
+      await matchingGate;
       return route.fulfill({ json: { results: [
         { state: "matched", candidates: [amelie] },
-        { state: "review", candidates: [hobbit] },
+        { state: "review", candidates: [otherHobbit, hobbit] },
         { state: "not_found", candidates: [] },
       ] } });
     }
@@ -87,13 +96,42 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
   ]);
   await dialog.getByRole("button", { name: "Find matches" }).click();
   const results = dialog.getByRole("list", { name: "Match results" });
-  await expect(results.getByText("1 matched", { exact: true })).toBeVisible();
-  await expect(results.getByText("1 need review", { exact: true })).toBeVisible();
-  await expect(results.getByText("1 not found", { exact: true })).toBeVisible();
+  const all = results.getByRole("button", { name: "3 matched" });
+  const preview = dialog.getByRole("list", { name: "Import preview" });
+  const filmStatus = preview.getByRole("combobox", { name: "Status for Amélie" });
+  try {
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+    await expect(preview.getByText("Looking for matches…")).toHaveCount(3);
+    await expect(dialog.getByRole("button", { name: /^Import \d/ })).toHaveCount(0);
+    await filmStatus.selectOption("watchlist");
+    await results.getByRole("button", { name: "0 need review" }).click();
+    await expect(preview).toHaveCount(0);
+  } finally {
+    finishMatching();
+  }
+
+  const needsReview = results.getByRole("button", { name: "1 need review" });
+  await expect(needsReview).toHaveAttribute("aria-pressed", "true");
+  await results.getByRole("button", { name: "1 not found" }).click();
+  await expect(preview.getByRole("listitem")).toHaveCount(1);
+  await expect(preview.getByText("Unmatched fixture, with a comma", { exact: true })).toBeVisible();
+  await needsReview.click();
+  await expect(preview.locator(":scope > li")).toHaveCount(1);
   expect(savedEntries).toHaveLength(0);
 
-  await dialog.getByRole("combobox", { name: `Match for ${hobbit.name}` }).selectOption(String(hobbit.tmdb_id));
-  await expect(results.getByText("2 matched", { exact: true })).toBeVisible();
+  const choices = dialog.getByRole("group", { name: `Match for ${hobbit.name}` });
+  for (const candidate of [otherHobbit, hobbit]) {
+    await expect(choices.getByText(candidate.overview)).toBeVisible();
+    await expect(choices.locator(`img[src$="${candidate.poster_path}"]`)).toBeVisible();
+  }
+  const correctMatch = choices.getByRole("radio", { name: new RegExp(`TMDB ${hobbit.tmdb_id}$`) });
+  await correctMatch.click();
+  await expect(results.getByRole("button", { name: "0 need review" })).toHaveAttribute("aria-pressed", "true");
+  await all.click();
+  await expect(preview.locator(":scope > li")).toHaveCount(3);
+  await expect(correctMatch).toBeChecked();
+  await expect(filmStatus).toHaveValue("watchlist");
+  await filmStatus.selectOption("watched");
   await dialog.getByRole("button", { name: "Import 2 films" }).click();
   await expect(dialog.getByRole("status")).toHaveText("Films added: 2. Already in your library: 0. Films skipped: 1.");
   await dialog.getByRole("button", { name: "View library" }).click();
@@ -106,6 +144,38 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
   await page.getByRole("button", { name: "Watchlist", exact: true }).click();
   await expect(page.getByRole("link", { name: hobbit.name, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: amelie.name, exact: true })).toHaveCount(0);
+});
+
+test("keeps the page position when opening and closing a settings section", async ({ page }) => {
+  await page.route("**/auth/v1/**", route => route.fulfill({ json: {
+    access_token: accessToken, refresh_token: "fixture-refresh", expires_in: 3600, token_type: "bearer", user,
+  } }));
+  await page.route("**/api/**", route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/api/me/setup") return route.fulfill({ json: { setup_complete: true } });
+    if (pathname === "/api/me/profile") return route.fulfill({ json: {
+      id: user.id, display_name: "Fixture Viewer", handle: "viewer", bio: "", visibility: "public",
+      post_count: 0, follower_count: 0, following_count: 0,
+    } });
+    return route.fulfill({ json: { items: [], unseen_count: 0 } });
+  });
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 320 });
+  await signIn(page);
+  await page.goto("/#/profile/me/settings");
+
+  const data = page.getByText("Data", { exact: true });
+  await data.scrollIntoViewIfNeeded();
+  const position = await page.evaluate(() => window.scrollY);
+  expect(position).toBeGreaterThan(0);
+  await data.click();
+  await expect(page).toHaveURL(/#\/profile\/me\/settings\/data$/);
+  await expect(page.getByRole("button", { name: "Import library" })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(position);
+
+  await data.press("Enter");
+  await expect(page).toHaveURL(/#\/profile\/me\/settings$/);
+  await expect(page.getByRole("button", { name: "Import library" })).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(position);
 });
 
 test("enlarges another member's profile photo and returns focus on close", async ({ page }) => {

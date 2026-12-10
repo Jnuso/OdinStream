@@ -13,6 +13,7 @@ type AppModel = {
   requests: ReturnType<typeof useFollowRequests>;
   shareToken: string | null;
   refreshShares: () => void;
+  refreshMessages: () => void;
   openLibraryImport: () => void;
   editReview: (post: Review) => void;
   writeReview: (title: TitleSummary, episode?: ReviewEpisode) => void;

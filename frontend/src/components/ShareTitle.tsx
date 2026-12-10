@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { fetchShareFriends, sendTitleShare, titleShareUrl, type ShareFriend } from "../data/titleShares";
 import type { TitleSummary } from "../data/social";
 import { routeToHash, sharedProfileId } from "../data/routes";
+import RouteLink from "./RouteLink";
 import "./TitleShares.css";
 
 export default function ShareTitle({ title, token, viewerId }: { title: TitleSummary; token: string | null; viewerId?: string }) {
@@ -76,6 +77,8 @@ export default function ShareTitle({ title, token, viewerId }: { title: TitleSum
           setMessage("");
           setSendOpen(value => !value);
         }}>Send to a friend</button>}
+      {token && <RouteLink className="secondary" to={{ name: "messages", attach: { mediaType: title.media_type, id: title.id } }}>
+        Message a friend</RouteLink>}
     </div>
     {manualCopy && <input ref={focusCopyField} type="url" aria-label="Public title link" readOnly value={copyUrl} onFocus={event => event.target.select()} />}
     {message && <p role="status">{message}</p>}

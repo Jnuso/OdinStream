@@ -2,6 +2,7 @@ import Papa from "papaparse";
 import { MAX_IMPORT_CSV_BYTES, MAX_IMPORT_ROWS, type MovieStatus, type SourceMovie } from "./letterboxd";
 
 export type TraktTvRow = { tmdb_id: number; season_number?: number; episode_number?: number; episode_tmdb_id?: number; watched_at?: string };
+export type TraktTvPreview = { title: string; row: TraktTvRow };
 
 function integer(value: string | undefined, min = 1, max = Number.MAX_SAFE_INTEGER) {
   const text = value?.trim() ?? "";
@@ -9,10 +10,10 @@ function integer(value: string | undefined, min = 1, max = Number.MAX_SAFE_INTEG
   return Number.isSafeInteger(number) && number >= min && number <= max ? number : undefined;
 }
 
-export async function readTrakt(history?: File, watchlist?: File): Promise<{ movies: SourceMovie[]; tv: TraktTvRow[]; otherRows: number }> {
+export async function readTrakt(history?: File, watchlist?: File): Promise<{ movies: SourceMovie[]; tv: TraktTvPreview[]; otherRows: number }> {
   const movies: SourceMovie[] = [];
-  const episodes = new Map<string, TraktTvRow>();
-  const shows = new Map<number, TraktTvRow>();
+  const episodes = new Map<string, TraktTvPreview>();
+  const shows = new Map<number, TraktTvPreview>();
   const knownIds = new Set<number>();
   const knownTitles = new Set<string>();
   let rowsRead = 0;
@@ -47,9 +48,10 @@ export async function readTrakt(history?: File, watchlist?: File): Promise<{ mov
     for (const row of rows) {
       const type = row[typeIndex].trim().toLowerCase();
       const tmdbId = integer(row[tmdbIndex]);
+      const name = row[titleIndex].trim();
       if (type !== "movie") {
         if ((type === "show" || type === "tv") && status === "watchlist" && tmdbId) {
-          shows.set(tmdbId, { tmdb_id: tmdbId });
+          shows.set(tmdbId, { title: name, row: { tmdb_id: tmdbId } });
           continue;
         }
         const season = integer(row[seasonIndex], 0, 2147483647);
@@ -60,16 +62,18 @@ export async function readTrakt(history?: File, watchlist?: File): Promise<{ mov
           const watchedAt = Number.isFinite(date) ? new Date(date).toISOString() : undefined;
           const key = `${tmdbId}:${season}:${episode}`;
           const previous = episodes.get(key);
-          if (!previous || (watchedAt ?? "") > (previous.watched_at ?? "")) episodes.set(key, {
-            tmdb_id: tmdbId, season_number: season, episode_number: episode,
-            episode_tmdb_id: integer(row[episodeIdIndex]), watched_at: watchedAt,
+          if (!previous || (watchedAt ?? "") > (previous.row.watched_at ?? "")) episodes.set(key, {
+            title: name,
+            row: {
+              tmdb_id: tmdbId, season_number: season, episode_number: episode,
+              episode_tmdb_id: integer(row[episodeIdIndex]), watched_at: watchedAt,
+            },
           });
           continue;
         }
         otherRows++;
         continue;
       }
-      const name = row[titleIndex].trim();
       const year = row[yearIndex]?.trim() ?? "";
       const key = JSON.stringify([name.normalize("NFC").toLowerCase(), year]);
       // History is read first. Keep separate TMDB IDs for films sharing a name and year.

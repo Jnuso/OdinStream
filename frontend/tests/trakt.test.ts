@@ -14,7 +14,7 @@ it("accepts movie history and watchlist rows while respecting TMDB identity", as
     "show,Some TV,2024,13\n",
   ], "trakt-watchlist.csv");
   const result = await readTrakt(history, watchlist);
-  expect(result).toEqual({ otherRows: 1, tv: [{ tmdb_id: 13 }], movies: [
+  expect(result).toEqual({ otherRows: 1, tv: [{ title: "Some TV", row: { tmdb_id: 13 } }], movies: [
     { name: "A Name, With a Comma", year: "2000", tmdbId: 11, status: "watched" },
     { name: "Needs matching", year: "2002", tmdbId: undefined, status: "watched" },
     { name: "A Name, With a Comma", year: "2000", tmdbId: 12, status: "watchlist" },

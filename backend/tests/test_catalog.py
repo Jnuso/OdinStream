@@ -221,6 +221,16 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(response.json()["availability"], {"region": "US", "link": None, "flatrate": [], "rent": [],
                                                            "buy": [], "available_regions": []})
 
+    def test_title_details_include_a_tmdb_average_only_for_rated_titles(self):
+        for vote_average, vote_count, expected in ((8.31, 12, 8.31), (0, 0, None), ("8.31", 12, None)):
+            with self.subTest(vote_average=vote_average, vote_count=vote_count):
+                data = {"id": 1, "title": "A", "watch/providers": {"results": {}},
+                        "vote_average": vote_average, "vote_count": vote_count}
+                with patch("app.catalog.tmdb_get", return_value=data):
+                    response = self.client.get("/api/catalog/movie/1")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["tmdb_vote_average"], expected)
+
     def test_movie_theatrical_status_follows_the_selected_country(self):
         today = date.today()
         opening = (today + timedelta(days=7)).isoformat()

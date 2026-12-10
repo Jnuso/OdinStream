@@ -59,6 +59,18 @@ class MovieMatchingTest(unittest.TestCase):
         result, _ = self.match("Any Title", 2002, empty, empty)
         self.assertEqual(result.model_dump(), {"state": "not_found", "candidates": []})
 
+    def test_same_title_and_year_matches_keep_distinct_preview_metadata(self):
+        result, _ = self.match("Beast", 2022, {"results": [
+            movie(5, "Beast", 2022, poster_path="/one.jpg", overview="A family on safari."),
+            movie(7, "Beast", 2022, poster_path="/two.jpg", overview="A rescue inside a shopping mall."),
+        ], "total_pages": 1})
+        self.assertEqual(result.state, "review")
+        self.assertEqual(
+            [(item.tmdb_id, item.poster_path, item.overview, item.release_date) for item in result.candidates],
+            [(5, "/one.jpg", "A family on safari.", "2022-01-01"),
+             (7, "/two.jpg", "A rescue inside a shopping mall.", "2022-01-01")],
+        )
+
 
 class ImportLookupTest(unittest.TestCase):
     def test_lookup_results_follow_input_order_when_second_lookup_finishes_first(self):

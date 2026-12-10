@@ -1,24 +1,28 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../data/api";
+import { cachedCatalog } from "../data/catalogCache";
 import { createImportRequester, IMPORT_BATCH_SIZE, matchQuery } from "../data/libraryImport";
 import type { Candidate, ImportReceipt, MatchMovie, MovieMatch, SaveMovie } from "../data/libraryImport";
-import type { SkippedMovie, SourceMovie } from "../data/letterboxd";
-import type { TraktTvRow } from "../data/trakt";
+import type { MovieStatus, SkippedMovie, SourceMovie } from "../data/letterboxd";
+import type { TraktTvPreview, TraktTvRow } from "../data/trakt";
 import { viewingStatusLabels } from "../data/libraryCache";
 import Modal from "./Modal";
+import Poster from "./Poster";
 import "./LibraryImport.css";
 
 type ImportItem = { source: SourceMovie; query: MatchMovie | null; match?: MovieMatch; chosen?: Candidate };
+type ReviewFilter = "all" | "review" | "not_found";
 type SaveProgress = { rows: SaveMovie[]; done: number; inserted: number; existing: number; unavailable: number[];
   tvRows: TraktTvRow[]; tvDone: number; showsAdded: number; episodesAdded: number; tvUnavailable: number };
 const REVIEW_PAGE_SIZE = 20;
+type CatalogPreview = Pick<Candidate, "name" | "poster_path" | "overview" | "release_date">;
 
 function candidateLabel(candidate: Candidate) {
   return `${candidate.name} (${candidate.year ?? "year unknown"})`;
 }
 
 function selectedMovie(item: ImportItem) {
-  return item.match?.state === "matched" ? item.match.candidates[0] : item.chosen;
+  return item.chosen ?? (item.match?.state === "matched" ? item.match.candidates[0] : undefined);
 }
 
 function filmsToSave(items: ImportItem[]): SaveMovie[] {
@@ -44,7 +48,35 @@ function skippedFilms(items: ImportItem[], unavailable: number[]): SkippedMovie[
   });
 }
 
-function MovieSearch({ name, onSelect }: { name: string; onSelect: (candidate: Candidate) => void }) {
+function TitleCard({ name, poster_path, overview, release_date }: CatalogPreview) {
+  const release = release_date && /^\d{4}-\d{2}-\d{2}$/.test(release_date) ? new Date(`${release_date}T00:00:00Z`) : null;
+  return <span className="import-title-card">
+    <Poster name={name} posterPath={poster_path ?? null} size="w185" />
+    <span>
+      <strong>{name}</strong>
+      {release && Number.isFinite(release.getTime()) &&
+        <small>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(release)}</small>}
+      {overview && <span className="import-synopsis">{overview}</span>}
+    </span>
+  </span>;
+}
+
+function CatalogTitleCard({ fallback, id, mediaType }: { fallback: CatalogPreview; id: number; mediaType: "movie" | "tv" }) {
+  const path = `/api/catalog/${mediaType}/${id}`;
+  const [loaded, setLoaded] = useState<{ path: string; details: CatalogPreview }>();
+  useEffect(() => {
+    let active = true;
+    void cachedCatalog<CatalogPreview>(path).then(details => {
+      if (active && details?.name) setLoaded({ path, details });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [path]);
+  return <TitleCard {...(loaded?.path === path ? loaded.details : fallback)} />;
+}
+
+function TitleSearch({ name, mediaType, onSelect }: {
+  name: string; mediaType: "movie" | "tv"; onSelect: (candidate: Candidate) => void;
+}) {
   const [query, setQuery] = useState(name.slice(0, 200));
   const [results, setResults] = useState<Candidate[] | null>(null);
   const [error, setError] = useState("");
@@ -61,12 +93,12 @@ function MovieSearch({ name, onSelect }: { name: string; onSelect: (candidate: C
     setError("");
     setResults(null);
     try {
-      const params = new URLSearchParams({ query: query.trim(), media_type: "movie" });
-      const data = await api<{ items: { id: number; name: string; release_date: string | null }[] }>(
+      const params = new URLSearchParams({ query: query.trim(), media_type: mediaType });
+      const data = await api<{ items: (CatalogPreview & { id: number })[] }>(
         `/api/catalog/search?${params}`, undefined, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setResults(data.items.filter(item => Number.isSafeInteger(item.id) && item.id > 0 && item.name).map(item => ({
-        tmdb_id: item.id, name: item.name, year: Number(item.release_date?.slice(0, 4)) || null,
+        ...item, tmdb_id: item.id, year: Number(item.release_date?.slice(0, 4)) || null,
       })));
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Search failed. Try again.");
@@ -76,16 +108,39 @@ function MovieSearch({ name, onSelect }: { name: string; onSelect: (candidate: C
     }
   }
 
-  return <div className="import-movie-search">
+  const titleType = mediaType === "movie" ? "Movie" : "TV show";
+  return <div className="import-title-editor">
     <form onSubmit={event => void search(event)}>
-      <label>Movie title<input type="search" maxLength={200} value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <label>{titleType} title<input type="search" maxLength={200} value={query} onChange={event => setQuery(event.target.value)} /></label>
       <button className="secondary" disabled={busy || !query.trim()}>{busy ? "Searching…" : "Search"}</button>
     </form>
     {error && <p className="form-error" role="alert">{error}</p>}
-    {results?.length === 0 && <p className="muted" role="status">No movies found.</p>}
+    {results?.length === 0 && <p className="muted" role="status">{mediaType === "movie" ? "No movies found." : "No TV shows found."}</p>}
     {!!results?.length && <ul>{results.map(candidate => <li key={candidate.tmdb_id}>
-      <button className="secondary" onClick={() => onSelect(candidate)}>{candidateLabel(candidate)}</button>
+      <button className="secondary import-search-choice" aria-label={candidateLabel(candidate)} onClick={() => onSelect(candidate)}>
+        <TitleCard {...candidate} name={candidateLabel(candidate)} />
+      </button>
     </li>)}</ul>}
+  </div>;
+}
+
+function EpisodeEditor({ row, onChange }: { row: TraktTvRow; onChange: (row: TraktTvRow) => void }) {
+  const max = 2147483647;
+  function update(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const season = Number(fields.get("season"));
+    const episode = Number(fields.get("episode"));
+    if (row.season_number !== season || row.episode_number !== episode) {
+      onChange({ ...row, season_number: season, episode_number: episode, episode_tmdb_id: undefined });
+    }
+  }
+  return <div className="import-title-editor">
+    <form onSubmit={update}>
+      <label>Season<input name="season" type="number" min={0} max={max} required defaultValue={row.season_number} /></label>
+      <label>Episode<input name="episode" type="number" min={1} max={max} required defaultValue={row.episode_number} /></label>
+      <button className="secondary">Update episode</button>
+    </form>
   </div>;
 }
 
@@ -97,14 +152,17 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
   const [files, setFiles] = useState<File[]>([]);
   const [traktFiles, setTraktFiles] = useState<{ history?: File; watchlist?: File }>({});
   const [otherRows, setOtherRows] = useState(0);
-  const [tvRows, setTvRows] = useState<TraktTvRow[]>([]);
+  const [tvEntries, setTvEntries] = useState<TraktTvPreview[]>([]);
   const [items, setItems] = useState<ImportItem[]>([]);
+  const [excluded, setExcluded] = useState<Set<number>>(() => new Set());
   const [progress, setProgress] = useState<SaveProgress>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [waitSeconds, setWaitSeconds] = useState(0);
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("all");
   const [reviewPage, setReviewPage] = useState(0);
   const [searchIndex, setSearchIndex] = useState<number | null>(null);
+  const activeFilter = useRef<HTMLButtonElement | null>(null);
   const searchTrigger = useRef<HTMLButtonElement | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const [request] = useState(createImportRequester);
@@ -129,15 +187,18 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
   }
 
   async function lookup(initial: ImportItem[], signal: AbortSignal) {
-    const next = [...initial];
-    const remaining = next.flatMap(({ query, match }, index) => query && !match ? [{ query, index }] : []);
+    const remaining = initial.flatMap(({ query, match }, index) => query && !match ? [{ query, index }] : []);
     for (let offset = 0; offset < remaining.length; offset += IMPORT_BATCH_SIZE) {
       const batch = remaining.slice(offset, offset + IMPORT_BATCH_SIZE);
       const { results } = await request<{ results: MovieMatch[] }>("match", batch.map(row => row.query),
         () => session.current.token, signal, setWaitSeconds);
       signal.throwIfAborted();
-      batch.forEach(({ index }, position) => { next[index] = { ...next[index], match: results[position] }; });
-      setItems([...next]);
+      if (results.length !== batch.length) throw new Error("Some match results could not be read. Try matching again.");
+      const matches = new Map(batch.map(({ index }, position) => [index, results[position]]));
+      setItems(current => current.map((item, index) => {
+        const match = matches.get(index);
+        return match ? { ...item, match } : item;
+      }));
     }
     setPhase("review");
   }
@@ -150,7 +211,7 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
         : { movies: await (await import("../data/letterboxd")).readLetterboxd(files), tv: [], otherRows: 0 };
       signal.throwIfAborted();
       setOtherRows(imported.otherRows);
-      setTvRows(imported.tv);
+      setTvEntries(imported.tv);
       const initial: ImportItem[] = imported.movies.map(source => ({
         source, query: source.tmdbId ? null : matchQuery(source),
         match: source.tmdbId ? { state: "matched", candidates: [{
@@ -198,7 +259,30 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
   }
 
   function choose(index: number, chosen: Candidate | undefined) {
+    if (chosen && reviewFilter !== "all") activeFilter.current?.focus();
     setItems(current => current.map((item, position) => position === index ? { ...item, chosen } : item));
+  }
+
+  function setIncluded(index: number, include: boolean) {
+    setExcluded(current => {
+      const next = new Set(current);
+      if (include) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+    if (!include) {
+      if (reviewFilter !== "all") activeFilter.current?.focus();
+      if (searchIndex === index) setSearchIndex(null);
+    }
+  }
+
+  function updateTv(index: number, entry: TraktTvPreview) {
+    setTvEntries(current => current.map((item, position) => position === index ? entry : item));
+  }
+
+  function editTitle(index: number, trigger: HTMLButtonElement) {
+    searchTrigger.current = trigger;
+    setSearchIndex(searchIndex === index ? null : index);
   }
 
   async function download(movies: SkippedMovie[]) {
@@ -211,13 +295,28 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  const review = items.flatMap((item, index) => item.match?.state === "matched" ? [] : [{ item, index }]);
-  const unresolved = review.filter(({ item }) => !selectedMovie(item)).map(({ item }) => item);
-  const rows = phase === "review" ? filmsToSave(items) : [];
+  const includedFilms = items.filter((_, index) => !excluded.has(index));
+  const rows = phase === "review" ? filmsToSave(includedFilms) : [];
+  const tvRows = tvEntries.flatMap(({ row }, index) => excluded.has(items.length + index) ? [] : [row]);
   const filmCount = `${rows.length} ${rows.length === 1 ? "film" : "films"}`;
   const tvCount = `${tvRows.length} TV ${tvRows.length === 1 ? "row" : "rows"}`;
-  const skipped = phase === "review" || phase === "done" ? skippedFilms(items, progress?.unavailable ?? []) : [];
-  const reviewStart = reviewPage * REVIEW_PAGE_SIZE;
+  const skipped = phase === "done" ? skippedFilms(includedFilms, progress?.unavailable ?? []) : [];
+  const review = [...items, ...tvEntries].map((item, index) => ({ item, index }));
+  const unresolved = review.filter(({ item, index }) =>
+    "source" in item && !excluded.has(index) && !selectedMovie(item));
+  const needsReview = unresolved.filter(({ item }) => "source" in item && item.match?.state === "review");
+  const notFound = unresolved.filter(({ item }) => "source" in item && item.match?.state === "not_found");
+  const invalidCount = unresolved.filter(({ item }) => "source" in item && !item.query && !item.match).length;
+  const lookupCount = items.filter(item => item.query).length;
+  const pendingCount = items.filter(item => item.query && !item.match).length;
+  const filteredReview = { all: review, review: needsReview, not_found: notFound }[reviewFilter];
+  const currentPage = Math.min(reviewPage, Math.max(0, Math.ceil(filteredReview.length / REVIEW_PAGE_SIZE) - 1));
+  const reviewStart = currentPage * REVIEW_PAGE_SIZE;
+  const filters: { value: ReviewFilter; label: string }[] = [
+    { value: "all", label: `${review.length} matched` },
+    { value: "review", label: `${needsReview.length} need review` },
+    { value: "not_found", label: `${notFound.length} not found` },
+  ];
   const closeDisabled = phase === "saving" && busy;
   const waitMessage = waitSeconds > 0 && <p role="status">Import paused for {waitSeconds} seconds. It will resume automatically.</p>;
 
@@ -244,63 +343,122 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
         {busy ? "Reading files…" : "Find matches"}
       </button>
     </form>}
-    {phase === "matching" && <>
-      <p role="status">Checked {items.filter(item => item.query && item.match).length} of {items.filter(item => item.query).length} film titles against TMDB.</p>
-      {waitMessage}
-      {!busy && <button className="primary" onClick={() => void run(signal => lookup(items, signal))}>Retry matching</button>}
-    </>}
-    {phase === "review" && <>
+    {(phase === "matching" || phase === "review") && <>
+      <h3>Import preview</h3>
+      <p className="muted">Matched shows all titles. Filter the list to review a match or search for a missing title.</p>
       <ul className="import-counts" aria-label="Match results" aria-live="polite" aria-atomic="true">
-        <li>{items.length - unresolved.length} matched</li>
-        <li>{unresolved.filter(item => item.match?.state === "review").length} need review</li>
-        <li>{unresolved.filter(item => item.match?.state === "not_found").length} not found</li>
-        {unresolved.some(item => !item.query && !item.match) && <li>{unresolved.filter(item => !item.query && !item.match).length} with an invalid title or year</li>}
+        {filters.map(({ value, label }) => <li key={value} className="import-filter">
+          <button type="button" className="secondary" aria-pressed={reviewFilter === value}
+            ref={reviewFilter === value ? activeFilter : undefined}
+            onClick={() => { setReviewFilter(value); setReviewPage(0); setSearchIndex(null); }}>{label}</button>
+        </li>)}
+        {invalidCount > 0 && <li>{invalidCount} with an invalid title or year</li>}
         {tvRows.length > 0 && <li>{tvCount} ready to verify</li>}
+        {excluded.size > 0 && <li>{excluded.size} excluded</li>}
         {otherRows > 0 && <li>{otherRows} unsupported {otherRows === 1 ? "row" : "rows"} skipped</li>}
       </ul>
-      {!!review.length && <>
-        <p className="muted">Choose a match or leave the film skipped.</p>
-        <ul className="import-review">
-          {review.slice(reviewStart, reviewStart + REVIEW_PAGE_SIZE).map(({ item, index }) => {
+      {phase === "matching" && <>
+        <p role="status">Checked {lookupCount - pendingCount} of {lookupCount} film titles against TMDB.</p>
+        {waitMessage}
+        {!busy && <button className="secondary" onClick={() => void run(signal => lookup(items, signal))}>Retry matching</button>}
+      </>}
+      {!filteredReview.length && <p className="muted">
+        {reviewFilter === "review" ? "No titles need review." : "No titles without a match."}
+      </p>}
+      {!!filteredReview.length && <>
+        <ul className="import-review" aria-label="Import preview">
+          {filteredReview.slice(reviewStart, reviewStart + REVIEW_PAGE_SIZE).map(({ item, index }) => {
+            const include = !excluded.has(index);
+            if ("row" in item) {
+              const { row } = item;
+              const name = item.title.slice(0, 200) || `TV show ${row.tmdb_id}`;
+              const episode = row.episode_number !== undefined;
+              const description = episode ? `Season ${row.season_number}, episode ${row.episode_number} · Watched` : "TV show · Watchlist";
+              return <li key={index} className={include ? undefined : "import-excluded"}>
+                {include ? <CatalogTitleCard fallback={{ name }} id={row.tmdb_id} mediaType="tv" /> : <strong>{name}</strong>}
+                <small>{description}</small>
+                <div className="import-row-actions">
+                  <label><input type="checkbox" checked={include} aria-label={`Include ${name}, ${description}`}
+                    onChange={event => setIncluded(index, event.target.checked)} /> Include</label>
+                  <button className="secondary" disabled={!include} aria-expanded={searchIndex === index}
+                    onClick={event => editTitle(index, event.currentTarget)}>{episode ? "Edit episode" : "Change TV show"}</button>
+                </div>
+                {searchIndex === index && <>
+                  <TitleSearch key={row.tmdb_id} name={item.title} mediaType="tv" onSelect={candidate => {
+                    updateTv(index - items.length, { title: candidate.name, row: candidate.tmdb_id === row.tmdb_id
+                      ? row : { ...row, tmdb_id: candidate.tmdb_id, episode_tmdb_id: undefined } });
+                    setSearchIndex(null);
+                    searchTrigger.current?.focus();
+                  }} />
+                  {episode && <EpisodeEditor row={row} onChange={next => updateTv(index - items.length, { ...item, row: next })} />}
+                </>}
+              </li>;
+            }
             const name = item.source.name.slice(0, 200) || "Untitled film";
+            const selected = selectedMovie(item);
+            const pending = !!item.query && !item.match;
             const options = item.match?.candidates ?? [];
             const candidates = item.chosen && !options.some(option => option.tmdb_id === item.chosen?.tmdb_id) ? [...options, item.chosen] : options;
-            return <li key={index}>
-              <label><strong>{name}</strong>{item.source.year && <> ({item.source.year.slice(0, 4)})</>}
-                <small>{viewingStatusLabels[item.source.status]}</small>
-                <select aria-label={`Match for ${name}`} value={item.chosen?.tmdb_id ?? ""}
-                  onChange={event => choose(index, candidates.find(candidate => String(candidate.tmdb_id) === event.target.value))}>
-                  <option value="">Skip this film</option>
-                  {candidates.map(candidate => <option key={candidate.tmdb_id} value={candidate.tmdb_id}>{candidateLabel(candidate)}</option>)}
-                </select>
-              </label>
-              <button className="secondary" aria-expanded={searchIndex === index}
-                onClick={event => {
-                  searchTrigger.current = event.currentTarget;
-                  setSearchIndex(searchIndex === index ? null : index);
-                }}>Search for a movie</button>
-              {searchIndex === index && <MovieSearch name={name} onSelect={candidate => {
+            return <li key={index} className={include ? undefined : "import-excluded"}>
+              {include && item.match?.state === "matched" && selected
+                ? item.source.tmdbId && !item.chosen
+                  ? <CatalogTitleCard fallback={{ ...selected, name: candidateLabel(selected) }} id={selected.tmdb_id} mediaType="movie" />
+                  : <TitleCard {...selected} name={candidateLabel(selected)} />
+                : <><strong>{name}</strong>{item.source.year && <> ({item.source.year.slice(0, 4)})</>}</>}
+              {include && item.match?.state !== "matched" && (candidates.length > 0
+                ? <fieldset className="import-match-options">
+                  <legend>Match for {name}</legend>
+                  {candidates.map(candidate => <label className="import-match-option" key={candidate.tmdb_id}>
+                    <input type="radio" name={`import-match-${index}`}
+                      aria-label={`${candidateLabel(candidate)} · TMDB ${candidate.tmdb_id}`}
+                      checked={item.chosen?.tmdb_id === candidate.tmdb_id} onChange={() => choose(index, candidate)} />
+                    <span>
+                      <TitleCard {...candidate} name={candidateLabel(candidate)} />
+                      <small className="import-candidate-id">TMDB {candidate.tmdb_id}</small>
+                    </span>
+                  </label>)}
+                  <label className="import-skip-choice"><input type="radio" name={`import-match-${index}`}
+                    checked={!item.chosen} onChange={() => choose(index, undefined)} /> Skip this film</label>
+                </fieldset>
+                : <small>{pending ? (busy ? "Looking for matches…" : "Still needs matching")
+                  : item.query ? "No match found" : "Invalid title or year"}</small>)}
+              <div className="import-row-actions">
+                <label><input type="checkbox" checked={include} aria-label={`Include ${name}`}
+                  onChange={event => setIncluded(index, event.target.checked)} /> Include</label>
+                <label>Status<select aria-label={`Status for ${name}`} disabled={!include} value={item.source.status}
+                  onChange={event => {
+                    const status = event.target.value as MovieStatus;
+                    setItems(current => current.map((film, position) => position === index
+                      ? { ...film, source: { ...film.source, status } } : film));
+                  }}>
+                  <option value="watched">{viewingStatusLabels.watched}</option>
+                  <option value="watchlist">{viewingStatusLabels.watchlist}</option>
+                </select></label>
+                <button className="secondary" disabled={!include || pending} aria-expanded={searchIndex === index}
+                  onClick={event => editTitle(index, event.currentTarget)}>{selected ? "Change match" : "Search for a movie"}</button>
+              </div>
+              {searchIndex === index && <TitleSearch name={name} mediaType="movie" onSelect={candidate => {
                 choose(index, candidate);
                 setSearchIndex(null);
-                searchTrigger.current?.focus();
+                if (reviewFilter === "all") searchTrigger.current?.focus();
               }} />}
             </li>;
           })}
         </ul>
-        {review.length > REVIEW_PAGE_SIZE && <div className="import-pagination">
-          <button className="secondary" disabled={reviewPage === 0} onClick={() => { setReviewPage(reviewPage - 1); setSearchIndex(null); }}>Previous</button>
-          <span>{reviewStart + 1}–{Math.min(reviewStart + REVIEW_PAGE_SIZE, review.length)} of {review.length}</span>
-          <button className="secondary" disabled={reviewStart + REVIEW_PAGE_SIZE >= review.length}
-            onClick={() => { setReviewPage(reviewPage + 1); setSearchIndex(null); }}>Next</button>
+        {filteredReview.length > REVIEW_PAGE_SIZE && <div className="import-pagination">
+          <button className="secondary" disabled={currentPage === 0} onClick={() => { setReviewPage(currentPage - 1); setSearchIndex(null); }}>Previous</button>
+          <span>{reviewStart + 1}–{Math.min(reviewStart + REVIEW_PAGE_SIZE, filteredReview.length)} of {filteredReview.length}</span>
+          <button className="secondary" disabled={reviewStart + REVIEW_PAGE_SIZE >= filteredReview.length}
+            onClick={() => { setReviewPage(currentPage + 1); setSearchIndex(null); }}>Next</button>
         </div>}
       </>}
-      <div className="confirmation-actions">
+      {phase === "review" && <div className="confirmation-actions">
         {!rows.length && !tvRows.length && <button className="secondary" onClick={() => setPhase("done")}>Finish</button>}
         {!!(rows.length || tvRows.length) && <button className="primary" onClick={() => save({ rows, done: 0, inserted: 0, existing: 0, unavailable: [],
           tvRows, tvDone: 0, showsAdded: 0, episodesAdded: 0, tvUnavailable: 0 })}>
           Import {rows.length ? filmCount : tvCount}{rows.length > 0 && tvRows.length > 0 && ` and ${tvCount}`}
         </button>}
-      </div>
+      </div>}
     </>}
     {phase === "saving" && progress && <>
       <p role="status">Processed {progress.done + progress.tvDone} of {progress.rows.length + progress.tvRows.length} rows.</p>
@@ -309,10 +467,10 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
     </>}
     {phase === "done" && <>
       <div role="status">
-        {!!items.length && <p>Films added: {progress?.inserted ?? 0}. Already in your library: {progress?.existing ?? 0}. Films skipped: {skipped.length}.</p>}
+        {!!includedFilms.length && <p>Films added: {progress?.inserted ?? 0}. Already in your library: {progress?.existing ?? 0}. Films skipped: {skipped.length}.</p>}
         {!!progress?.tvRows.length && <p>TV shows added: {progress.showsAdded}. Episodes marked watched: {progress.episodesAdded}. TV rows unavailable: {progress.tvUnavailable}.</p>}
         {otherRows > 0 && <p>Unsupported rows skipped: {otherRows}.</p>}
-        {!items.length && !progress?.tvRows.length && !otherRows && <p>No titles were imported.</p>}
+        {!includedFilms.length && !progress?.tvRows.length && !otherRows && <p>No titles were imported.</p>}
       </div>
       <div className="confirmation-actions">
         {!!skipped.length && <button className="secondary" onClick={() => void download(skipped)}>Download skipped films</button>}

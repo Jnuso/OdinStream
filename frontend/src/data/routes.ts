@@ -5,6 +5,8 @@ export const settingsSections = ["profile", "taste", "people", "data", "account"
 export type SettingsSection = typeof settingsSections[number];
 export type SearchFilter = MediaType | "person";
 export type CreditRole = "acting" | "director" | "creator";
+/** A title to attach in Messages: a movie or show, optionally one episode. */
+export type MessageAttachRef = { mediaType: MediaType; id: number; season?: number; episode?: number };
 
 export type Route =
   | { name: "home" | "stats" | "title-not-found" }
@@ -12,6 +14,7 @@ export type Route =
   | { name: "library"; status?: LibraryFilter; media?: LibraryMedia; hidden?: boolean }
   | { name: "search"; query: string; filter?: SearchFilter; page?: number }
   | { name: "activity"; tab: "following" | "everyone" | "inbox" }
+  | { name: "messages"; friend?: string; attach?: MessageAttachRef }
   | { name: "title"; mediaType: MediaType; id: number; section?: "progress"; sharedProfile?: string }
   | { name: "cast-crew"; id: number; role: CreditRole }
   | { name: "profile"; id: string; section: "overview" | "settings"; settingsSection?: SettingsSection };
@@ -33,6 +36,11 @@ export function routeToHash(route: Route): string {
       return `#/search?${params}`;
     }
     case "activity": return route.tab === "following" ? "#/activity" : `#/activity/${route.tab}`;
+    case "messages": {
+      const attach = route.attach ? [route.attach.mediaType, route.attach.id,
+        ...(route.attach.season !== undefined && route.attach.episode !== undefined ? [route.attach.season, route.attach.episode] : [])].join(":") : "";
+      return `#/messages${route.friend ? `/${route.friend}` : ""}${attach ? `?attach=${attach}` : ""}`;
+    }
     case "account": return `#/account${route.profile ? `?profile=${route.profile}` : ""}`;
     case "title": return `#/title/${route.mediaType}/${route.id}${route.section ? "/progress" : ""}${route.sharedProfile ? `?profile=${route.sharedProfile}` : ""}`;
     case "cast-crew": return `#/cast-crew/${route.id}/${route.role}`;
@@ -52,6 +60,17 @@ function catalogId(value: string | undefined) {
   return id <= 2147483647 ? id : null;
 }
 
+function messageAttach(value: string | null): MessageAttachRef | undefined {
+  const [mediaType, id, season, episode, ...extra] = value?.split(":") ?? [];
+  const titleId = catalogId(id);
+  if (!titleId || extra.length || (mediaType !== "movie" && mediaType !== "tv")) return undefined;
+  if (season === undefined && episode === undefined) return { mediaType, id: titleId };
+  const seasonNumber = /^\d{1,4}$/.test(season ?? "") ? Number(season) : NaN;
+  const episodeNumber = /^[1-9]\d{0,4}$/.test(episode ?? "") ? Number(episode) : NaN;
+  if (mediaType !== "tv" || Number.isNaN(seasonNumber) || Number.isNaN(episodeNumber)) return { mediaType, id: titleId };
+  return { mediaType, id: titleId, season: seasonNumber, episode: episodeNumber };
+}
+
 export function hashToRoute(hash: string): Route {
   const [path, query] = hash.replace(/^#/, "").split("?", 2);
   const [, name, first, second, third, ...rest] = path.replace(/\/$/, "").split("/");
@@ -65,6 +84,7 @@ export function hashToRoute(hash: string): Route {
         hidden: status === "watched" && (first === "dropped" || params.get("hidden") === "1") || undefined };
     }
     case "stats": return { name };
+    case "messages": return { name, friend: sharedProfileId(first), attach: messageAttach(params.get("attach")) };
     case "account": return { name, profile: sharedProfileId(params.get("profile")) };
     case "search": {
       const query = params.get("q")?.trim().slice(0, 200) ?? "";

@@ -5,7 +5,7 @@ export default function SettingsSection({ id, label, open, onToggle, badge, chil
 }) {
   const trigger = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (open) trigger.current?.focus();
+    if (open) trigger.current?.focus({ preventScroll: true });
   }, [open]);
   return <details className="profile-setting" open={open} id={id}>
     <summary ref={trigger} aria-controls={`${id}-body`} onClick={event => {
