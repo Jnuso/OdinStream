@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { fetchShareFriends, sendTitleShare, titleShareUrl, type ShareFriend } from "../data/titleShares";
+import { fetchShareFriends, titleShareUrl, type ShareFriend } from "../data/titleShares";
 import type { TitleSummary } from "../data/social";
 import { routeToHash, sharedProfileId } from "../data/routes";
-import RouteLink from "./RouteLink";
+import { sendMessage } from "../data/messages";
 import "./TitleShares.css";
 
 export default function ShareTitle({ title, token, viewerId }: { title: TitleSummary; token: string | null; viewerId?: string }) {
@@ -76,9 +76,7 @@ export default function ShareTitle({ title, token, viewerId }: { title: TitleSum
           if (sending) return;
           setMessage("");
           setSendOpen(value => !value);
-        }}>Send to a friend</button>}
-      {token && <RouteLink className="secondary" to={{ name: "community", tab: "messages", attach: { mediaType: title.media_type, id: title.id } }}>
-        Message a friend</RouteLink>}
+        }}>Send in Messages</button>}
     </div>
     {manualCopy && <input ref={focusCopyField} type="url" aria-label="Public title link" readOnly value={copyUrl} onFocus={event => event.target.select()} />}
     {message && <p role="status">{message}</p>}
@@ -99,6 +97,7 @@ function SendToFriend({ id, token, title, sending, onSending, onClose, onSent }:
   const [sendError, setSendError] = useState("");
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string[]>([]);
+  const [sentTo, setSentTo] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const controller = useRef<AbortController | null>(null);
   const mounted = useRef(true);
@@ -140,13 +139,20 @@ function SendToFriend({ id, token, title, sending, onSending, onClose, onSent }:
     onSending(true);
     setSendError("");
     try {
-      const result = await sendTitleShare(token, title.media_type, title.id, selected, note);
+      const attachment = { media_type: title.media_type, tmdb_id: title.id, name: title.name, poster_path: title.poster_path };
+      const results = await Promise.allSettled(selected.map(friend => sendMessage(token, friend, note, attachment)));
       if (!mounted.current) return;
-      const sent = result.sent ? `Sent to ${result.sent} ${result.sent === 1 ? "friend" : "friends"}.` : "";
-      const repeated = result.already_sent ? `Already sent to ${result.already_sent} ${result.already_sent === 1 ? "friend" : "friends"}.` : "";
-      onSent([sent, repeated].filter(Boolean).join(" "));
-    } catch (error) {
-      if (mounted.current) setSendError(error instanceof Error ? error.message : "Couldn’t send this title.");
+      const delivered = [...sentTo, ...selected.filter((_, index) => results[index].status === "fulfilled")];
+      const failed = selected.filter((_, index) => results[index].status === "rejected");
+      if (!failed.length) {
+        onSent(`Sent to ${delivered.length} ${delivered.length === 1 ? "friend" : "friends"} in Messages.`);
+        return;
+      }
+      setSentTo(delivered);
+      setSelected(failed);
+      const firstError = results.find(result => result.status === "rejected")?.reason;
+      const detail = firstError instanceof Error ? firstError.message : "Couldn’t send this title.";
+      setSendError(delivered.length ? `Sent to ${delivered.length}. ${detail}` : detail);
     } finally {
       pending.current = false;
       if (mounted.current) onSending(false);
@@ -159,20 +165,22 @@ function SendToFriend({ id, token, title, sending, onSending, onClose, onSent }:
       onClose();
     }
   }}>
-    <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>Send to a friend</h2>
+    <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>Send in Messages</h2>
     <p>{title.name}</p>
-    {loaded && !friends.length && <p>You can share titles with people you mutually follow.</p>}
+    {loaded && !friends.length && <p>You can message people who follow you back.</p>}
     {loading && <p role="status">Loading friends…</p>}
     {loadError && <p className="form-error" role="alert">{loadError}</p>}
     <form className="share-friends-form" onSubmit={event => { event.preventDefault(); void send(); }}>
       {friends.length > 0 && <fieldset disabled={sending}>
         <legend>Choose up to {MAX_RECIPIENTS} friends</legend>
         <div className="share-friend-options">{friends.map(friend => {
+          const alreadySent = sentTo.includes(friend.user_id);
           const checked = selected.includes(friend.user_id);
           return <label key={friend.user_id}>
-            <input type="checkbox" checked={checked} disabled={!checked && selected.length >= MAX_RECIPIENTS}
+            <input type="checkbox" checked={checked || alreadySent}
+              disabled={alreadySent || (!checked && selected.length >= MAX_RECIPIENTS)}
               onChange={() => setSelected(previous => checked ? previous.filter(id => id !== friend.user_id) : [...previous, friend.user_id])} />
-            <span>{friend.display_name} <small className="muted">@{friend.handle}</small></span>
+            <span>{friend.display_name} <small className="muted">@{friend.handle}{alreadySent && " · Sent"}</small></span>
           </label>;
         })}</div>
       </fieldset>}

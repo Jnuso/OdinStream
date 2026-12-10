@@ -50,7 +50,7 @@ it("opens a public title hash for a guest, shares the preview URL, and copies th
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", null));
   const dialog = within(await screen.findByRole("region", { name: "Severance details" }));
-  expect(dialog.queryByRole("button", { name: "Send to a friend" })).toBeNull();
+  expect(dialog.queryByRole("button", { name: "Send in Messages" })).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "Share", exact: true }));
   expect(share).toHaveBeenCalledWith({ title: "Severance", text: "Check out Severance on OdinStream.", url: expect.stringMatching(/\/s\/tv\/42$/) });
   fireEvent.click(dialog.getByRole("button", { name: "Copy link" }));
@@ -139,13 +139,13 @@ it("moves focus to the manual copy field when the clipboard is unavailable", asy
 it("moves focus into the friend picker and returns it on Escape", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: friends, next_offset: null })));
   render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" />);
-  const opener = screen.getByRole("button", { name: "Send to a friend" });
+  const opener = screen.getByRole("button", { name: "Send in Messages" });
   fireEvent.click(opener);
-  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Send to a friend" }));
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Send in Messages" }));
   const friend = await screen.findByRole("checkbox", { name: /Maya/ });
   friend.focus();
   fireEvent.keyDown(friend, { key: "Escape" });
-  expect(screen.queryByRole("region", { name: "Send to a friend" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Send in Messages" })).toBeNull();
   expect(opener.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(opener);
 });
@@ -154,22 +154,27 @@ it("sends a verified title with a note to multiple selected friends", async () =
   const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
     if (path === "/api/me/share-friends") return Response.json({ items: friends, next_offset: null });
-    if (path === "/api/titles/tv/42/shares") return Response.json({ sent: 2, already_sent: 0 }, { status: 201 });
+    if (path.endsWith("/messages")) return Response.json({}, { status: 201 });
     if (path === "/api/catalog/tv/42") return Response.json(title);
     return Response.json({ items: [] });
   });
   vi.stubGlobal("fetch", fetchMock);
   render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token="token" onClose={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Send to a friend" }));
-  const picker = within(await screen.findByRole("region", { name: "Send to a friend" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Send in Messages" }));
+  const picker = within(await screen.findByRole("region", { name: "Send in Messages" }));
   fireEvent.click(await picker.findByRole("checkbox", { name: /Maya/ }));
   fireEvent.click(picker.getByRole("checkbox", { name: /Jules/ }));
   fireEvent.change(picker.getByRole("textbox", { name: "Note (optional)" }), { target: { value: "Try this!" } });
   fireEvent.click(picker.getByRole("button", { name: "Send", exact: true }));
-  await screen.findByText("Sent to 2 friends.");
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Send to a friend" }));
-  const submission = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/titles/tv/42/shares"));
-  expect(submission?.[1]).toMatchObject({ method: "POST", body: JSON.stringify({ recipient_ids: friends.map(friend => friend.user_id), note: "Try this!" }) });
+  await screen.findByText("Sent to 2 friends in Messages.");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Send in Messages" }));
+  const submissions = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+  expect(submissions.map(([url]) => new URL(String(url)).pathname))
+    .toEqual(friends.map(friend => `/api/me/conversations/${friend.user_id}/messages`));
+  for (const [, request] of submissions) {
+    expect(JSON.parse(String(request?.body))).toEqual({ body: "Try this!", title: { media_type: "tv", tmdb_id: 42 } });
+  }
+  expect(screen.queryByRole("link", { name: "Message a friend" })).toBeNull();
 });
 
 it.each([503, 200])("preserves the inbox and retries after an unusable older page (HTTP %i)", async status => {
@@ -306,8 +311,8 @@ it("keeps focus and the friend dialog open while one send is pending", async () 
     : Promise.resolve(Response.json({ items: friends, next_offset: null })));
   vi.stubGlobal("fetch", request);
   render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" />);
-  fireEvent.click(screen.getByRole("button", { name: "Send to a friend" }));
-  const dialog = await screen.findByRole("region", { name: "Send to a friend" });
+  fireEvent.click(screen.getByRole("button", { name: "Send in Messages" }));
+  const dialog = await screen.findByRole("region", { name: "Send in Messages" });
   fireEvent.click(await within(dialog).findByRole("checkbox", { name: /Maya/ }));
   const button = within(dialog).getByRole("button", { name: "Send", exact: true });
   button.focus();
@@ -316,26 +321,28 @@ it("keeps focus and the friend dialog open while one send is pending", async () 
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
   fireEvent.keyDown(dialog, { key: "Escape" });
-  expect(screen.getByRole("region", { name: "Send to a friend" })).toBe(dialog);
-  await act(async () => finish(Response.json({ sent: 1, already_sent: 0 }, { status: 201 })));
-  await screen.findByText("Sent to 1 friend.");
-  expect(screen.queryByRole("region", { name: "Send to a friend" })).toBeNull();
+  expect(screen.getByRole("region", { name: "Send in Messages" })).toBe(dialog);
+  await act(async () => finish(Response.json({}, { status: 201 })));
+  await screen.findByText("Sent to 1 friend in Messages.");
+  expect(screen.queryByRole("region", { name: "Send in Messages" })).toBeNull();
 });
 
-it("keeps a pending friend share open and lets the sender retry after a failure", async () => {
+it("keeps a pending send open and retries only the friend whose message failed", async () => {
   let finish!: (response: Response) => void;
   const pending = new Promise<Response>(resolve => { finish = resolve; });
   const submit = vi.fn()
     .mockReturnValueOnce(pending)
-    .mockResolvedValueOnce(Response.json({ sent: 1, already_sent: 0 }, { status: 201 }));
+    .mockImplementation(async () => Response.json({}, { status: 201 }));
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) =>
     options?.method === "POST" ? submit(input, options) : Response.json({ items: friends, next_offset: null })));
   render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" />);
-  const opener = screen.getByRole("button", { name: "Send to a friend" });
+  const opener = screen.getByRole("button", { name: "Send in Messages" });
   fireEvent.click(opener);
-  const picker = within(screen.getByRole("region", { name: "Send to a friend" }));
+  const picker = within(screen.getByRole("region", { name: "Send in Messages" }));
   const friend = await picker.findByRole<HTMLInputElement>("checkbox", { name: /Maya/ });
+  const otherFriend = picker.getByRole<HTMLInputElement>("checkbox", { name: /Jules/ });
   fireEvent.click(friend);
+  fireEvent.click(otherFriend);
   fireEvent.change(picker.getByRole("textbox", { name: "Note (optional)" }), { target: { value: "Try this!" } });
   const send = picker.getByRole("button", { name: "Send", exact: true });
   send.focus();
@@ -347,18 +354,20 @@ it("keeps a pending friend share open and lets the sender retry after a failure"
   fireEvent.click(opener);
   fireEvent.keyDown(picker.getByRole("heading"), { key: "Escape" });
   expect(opener.getAttribute("aria-expanded")).toBe("true");
-  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit).toHaveBeenCalledTimes(2);
 
   await act(async () => finish(Response.json({ message: "Sharing is busy. Try again." }, { status: 429 })));
   expect(picker.getByRole("alert").textContent).toContain("Sharing is busy.");
   expect(friend.checked).toBe(true);
+  expect(otherFriend.disabled).toBe(true);
   fireEvent.click(picker.getByRole("button", { name: "Send", exact: true }));
-  await screen.findByText("Sent to 1 friend.");
-  expect(submit).toHaveBeenCalledTimes(2);
-  expect(submit.mock.calls[1][1].body).toBe(submit.mock.calls[0][1].body);
+  await screen.findByText("Sent to 2 friends in Messages.");
+  expect(submit).toHaveBeenCalledTimes(3);
+  expect(submit.mock.calls[2][0]).toBe(submit.mock.calls[0][0]);
+  expect(submit.mock.calls[2][1].body).toBe(submit.mock.calls[0][1].body);
 });
 
-it("shows unseen shares on Home, opens the full inbox, and handles all three share actions", async () => {
+it("keeps earlier recommendations accessible in Messages and preserves their actions", async () => {
   let item: TitleShare | null = incoming;
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -386,28 +395,29 @@ it("shows unseen shares on Home, opens the full inbox, and handles all three sha
   vi.stubGlobal("fetch", fetchMock);
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id: viewer } } as Session));
-  await screen.findByRole("heading", { name: "Shared titles" });
+  await screen.findByRole("heading", { name: "From friends" });
   const mainNav = within(screen.getByRole("navigation", { name: "Main navigation" }));
-  const community = await mainNav.findByRole("link", { name: /Community.*2 unread messages.*1 unseen title share/ });
+  const community = await mainNav.findByRole("link", { name: /Community.*2 unread messages.*1 unseen recommendation/ });
   expect(within(community).getByRole("img").textContent?.trim()).toBe("3");
   expect(mainNav.queryByRole("link", { name: "Messages" })).toBeNull();
-  fireEvent.click(screen.getByRole("link", { name: "View shared titles" }));
+  fireEvent.click(screen.getByRole("link", { name: "Open Messages" }));
   expect(community.getAttribute("aria-current")).toBe("page");
   const views = within(screen.getByRole("group", { name: "Community views" }));
-  fireEvent.click(views.getByRole("button", { name: /Messages.*2 unread messages/ }));
-  await screen.findByRole("region", { name: "Messages" });
+  expect(views.getByRole("button", { name: "Feed" })).toBeTruthy();
+  expect(views.getByRole("button", { name: /Messages.*2 unread messages.*1 unseen recommendation/, pressed: true })).toBeTruthy();
+  expect(views.queryByRole("button", { name: /^Shared titles/ })).toBeNull();
+  await screen.findByRole("region", { name: "Earlier recommendations" });
   expect(window.location.hash).toBe("#/community/messages");
-  fireEvent.click(views.getByRole("button", { name: /^Shared titles/ }));
-  await screen.findByRole("button", { name: /^Shared titles/, pressed: true });
   await screen.findByText("Try this on Friday.");
 
   fireEvent.click(screen.getByRole("button", { name: "Add Severance to watchlist" }));
   await screen.findByText("Added to your watchlist.");
   fireEvent.click(screen.getByRole("link", { name: "Open Severance" }));
   const dialog = within(await screen.findByRole("region", { name: "Severance details" }));
-  await waitFor(() => expect(screen.queryByRole("img", { name: "1 unseen title share" })).toBeNull());
+  await waitFor(() => expect(mainNav.getByRole("link", { name: /Community.*0 unseen recommendations/ })).toBeTruthy());
   fireEvent.click(dialog.getByRole("button", { name: "Back" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Dismiss Severance" }));
+  const earlier = within(await screen.findByRole("region", { name: "Earlier recommendations" }));
+  fireEvent.click(earlier.getByRole("button", { name: "Dismiss Severance" }));
   await screen.findByText("No titles have been shared with you yet.");
-  expect(window.location.hash).toBe("#/community/shared-titles");
+  expect(window.location.hash).toBe("#/community/messages");
 });

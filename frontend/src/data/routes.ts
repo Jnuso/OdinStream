@@ -13,7 +13,7 @@ export type Route =
   | { name: "account"; profile?: string }
   | { name: "library"; status?: LibraryFilter; media?: LibraryMedia; hidden?: boolean }
   | { name: "search"; query: string; filter?: SearchFilter; page?: number }
-  | { name: "community"; tab: "following" | "everyone" | "shared-titles" }
+  | { name: "community"; tab: "following" | "everyone" }
   | { name: "community"; tab: "messages"; friend?: string; attach?: MessageAttachRef }
   | { name: "title"; mediaType: MediaType; id: number; section?: "progress"; sharedProfile?: string }
   | { name: "cast-crew"; id: number; role: CreditRole }
@@ -98,12 +98,14 @@ export function hashToRoute(hash: string): Route {
       if (first === "messages") {
         return { name, tab: "messages", friend: sharedProfileId(second), attach: messageAttach(params.get("attach")) };
       }
-      return { name, tab: first === "everyone" || first === "shared-titles" ? first : "following" };
+      if (first === "shared-titles") return { name, tab: "messages" };
+      return { name, tab: first === "everyone" ? "everyone" : "following" };
     }
     case "feed":
     case "activity": {
       const view = first ?? params.get("feed");
-      const tab = view === "public" || view === "everyone" ? "everyone" : view === "inbox" ? "shared-titles" : "following";
+      if (view === "inbox") return { name: "community", tab: "messages" };
+      const tab = view === "public" || view === "everyone" ? "everyone" : "following";
       return { name: "community", tab };
     }
     case "title": {

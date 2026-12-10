@@ -101,7 +101,7 @@ export default function ReviewComposer({
         if (mounted.current) onSaved("Your review has been updated.");
       } else {
         await publishPost(token, { media_type: choice.media_type, id: choice.id }, values, episode);
-        if (mounted.current) onSaved("Your review is live in Activity.");
+        if (mounted.current) onSaved("Your review is live in the Feed.");
       }
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : "The review could not be saved.");

@@ -17,8 +17,8 @@ export function InboxTeaser({ items, token, onSharesChanged }: Pick<ShareActions
   if (!items.length) return null;
   return <section className="sent-to-you" aria-labelledby="sent-to-you-heading">
     <div className="home-section-heading">
-      <h2 id="sent-to-you-heading">Shared titles</h2>
-      <RouteLink className="text-button" to={{ name: "community", tab: "shared-titles" }}>View shared titles</RouteLink>
+      <h2 id="sent-to-you-heading">From friends</h2>
+      <RouteLink className="text-button" to={{ name: "community", tab: "messages" }}>Open Messages</RouteLink>
     </div>
     <ul className="title-share-list title-share-row">{items.map(item => <li key={item.id}>
       <RouteLink className="title-share-card" to={{ name: "title", mediaType: item.media_type, id: item.tmdb_id }}
@@ -34,8 +34,9 @@ export function InboxTeaser({ items, token, onSharesChanged }: Pick<ShareActions
   </section>;
 }
 
-export default function ShareInbox(actions: ShareActions) {
+export default function ShareInbox({ embedded = false, ...actions }: ShareActions & { embedded?: boolean }) {
   const inbox = useRef<HTMLElement>(null);
+  const [hadItems, setHadItems] = useState(false);
   const { token, onSharesChanged } = actions;
   const [items, setItems] = useState<TitleShare[] | null>(null);
   const [next, setNext] = useState<InboxCursor | null>(null);
@@ -50,6 +51,7 @@ export default function ShareInbox(actions: ShareActions) {
       if (cursor && page.next_cursor?.before === cursor.before && page.next_cursor.before_id === cursor.before_id) {
         throw new Error("Couldn’t load older shares.");
       }
+      if (page.items.length) setHadItems(true);
       setItems(previous => {
         if (!cursor || !previous) return page.items;
         const shares = new Map(previous.map(item => [item.id, item]));
@@ -80,7 +82,10 @@ export default function ShareInbox(actions: ShareActions) {
     onSharesChanged();
   }
 
-  return <section ref={inbox} tabIndex={-1} className="share-inbox" aria-label="Shared titles" aria-busy={loading}>
+  if (embedded && !hadItems && !items?.length && !next && !error) return null;
+  return <section ref={inbox} tabIndex={-1} className="share-inbox"
+    aria-label={embedded ? "Earlier recommendations" : "Shared titles"} aria-busy={loading}>
+    {embedded && <h3>Earlier recommendations</h3>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {!items && !error && <Skeleton label="Loading shared titles…" variant="rows" />}
     {items && (items.length > 0 ? <ul className="title-share-list">
