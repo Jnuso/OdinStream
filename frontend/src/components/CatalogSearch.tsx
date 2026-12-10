@@ -169,7 +169,7 @@ export default function CatalogSearch({ token, active = true, externalQuery, ext
     setMediaFilter(externalFilter);
     setError("");
     setPartial(null);
-    if (externalQuery && externalFilter === "user") setSubmittedQuery(externalQuery.trim());
+    if (externalQuery && externalFilter === "user") { setSubmittedQuery(externalQuery.trim()); setLoading(false); }
     else if (externalQuery) void loadSearch(externalQuery, externalPage, serviceFilter, externalFilter);
     else setLoading(false);
     return () => { searchController.current?.abort(); searchRequest.current += 1; };
