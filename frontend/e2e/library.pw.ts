@@ -96,7 +96,7 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
   ]);
   await dialog.getByRole("button", { name: "Find matches" }).click();
   const results = dialog.getByRole("list", { name: "Match results" });
-  const all = results.getByRole("button", { name: "3 matched" });
+  const all = results.getByRole("button", { name: "All (3)" });
   const preview = dialog.getByRole("list", { name: "Import preview" });
   const filmStatus = preview.getByRole("combobox", { name: "Status for Amélie" });
   try {
@@ -110,6 +110,7 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
     finishMatching();
   }
 
+  await expect(results.getByText("1 matched", { exact: true })).toBeVisible();
   const needsReview = results.getByRole("button", { name: "1 need review" });
   await expect(needsReview).toHaveAttribute("aria-pressed", "true");
   await results.getByRole("button", { name: "1 not found" }).click();
