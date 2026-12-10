@@ -26,6 +26,20 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); clearCatalogCache(); vi.useRealTimers(); vi.unstubAllGlobals(); auth.changed = null; window.history.replaceState(null, "", "/"); });
 
+it("shows the rounded TMDB rating above OdinStream reviews", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path.endsWith("/api/catalog/tv/42")) return Response.json({ ...title, tmdb_vote_average: 8.7 });
+    if (path.endsWith("/api/titles/tv/42/posts")) return Response.json({ items: [post] });
+    return Response.json({ items: [] });
+  }));
+  render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token="token" onClose={vi.fn()} />);
+  const rating = await screen.findByText("4.4 / 5");
+  const review = await screen.findByText("Great.");
+  expect(rating.parentElement?.textContent).toContain("TMDB community rating");
+  expect(rating.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 it.each([false, true])("preserves title-save focus without stealing it after the viewer moves away (%s)", async moveAway => {
   let finish!: (response: Response) => void;
   const request = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {

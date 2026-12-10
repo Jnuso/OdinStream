@@ -649,6 +649,10 @@ def _title_availability(media_type: MediaType, tmdb_id: int, data: dict, provide
 def title_details(media_type: MediaType, tmdb_id: int,
                   region: str = Query(default=DEFAULT_REGION, pattern="^[A-Za-z]{2}$")) -> dict:
     data, credits_key, providers = _title_with_providers(media_type, tmdb_id, allow_missing_availability=True)
+    vote_average = data.get("vote_average")
+    vote_count = data.get("vote_count")
+    tmdb_vote_average = (vote_average if type(vote_average) in (int, float) and 0 <= vote_average <= 10
+                         and type(vote_count) is int and vote_count > 0 else None)
     credits = data.get(credits_key)
     credits = credits if isinstance(credits, dict) else {}
     next_episode = data.get("next_episode_to_air") if media_type == "tv" else None
@@ -663,6 +667,7 @@ def title_details(media_type: MediaType, tmdb_id: int,
                         "episode_count": count if type(count) is int and count >= 0 else 0})
     return {
         **summarize(data, media_type),
+        "tmdb_vote_average": tmdb_vote_average,
         "series_status": data.get("status") if media_type == "tv" else None,
         "next_episode_air_date": next_episode.get("air_date") if isinstance(next_episode, dict) else None,
         "runtime": data.get("runtime") if media_type == "movie" else None,

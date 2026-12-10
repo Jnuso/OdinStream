@@ -255,6 +255,9 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
             </section>
             <section className="title-reviews">
               <h3>Reviews</h3>
+              {detail.tmdb_vote_average != null && <p>TMDB community rating <strong>
+                {(Math.round(detail.tmdb_vote_average * 5) / 10).toFixed(1)} / 5
+              </strong></p>}
               {!token ? <p className="muted">Sign in to read and share reviews.</p>
                 : reviewError ? <div role="alert"><p className="form-error">{reviewError}</p>
                   <button className="text-button" onClick={retryReviews}>Retry reviews</button></div>
