@@ -7,18 +7,19 @@
 .conversation-list, .thread, .thread-empty {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   min-width: 0;
 }
 .conversation-list { padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
 .conversation-list-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .conversation-list-header h2 { margin: 0; font-size: var(--type-section); }
+.conversation-list > button[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .conversation-list ul, .friend-picker ul, .title-picker-results, .episode-options, .message-list {
   list-style: none; margin: 0; padding: 0;
 }
 .conversation-row, .friend-option {
   display: flex; align-items: center; gap: var(--space-3); width: 100%;
-  padding: var(--space-2); border-radius: 8px; color: inherit; text-decoration: none; text-align: left;
+  padding: var(--space-2); border-radius: var(--radius-control); color: inherit; text-decoration: none; text-align: left;
 }
 .conversation-row:hover, .friend-option:hover, .conversation-row.active { background: var(--surface-raised); }
 .conversation-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
@@ -27,7 +28,7 @@
   min-width: 22px; padding: 2px 7px; border-radius: 999px; background: var(--accent); color: var(--on-accent);
   font-size: 12px; font-weight: 600; text-align: center;
 }
-.attach-prompt { margin: 0; padding: var(--space-2) var(--space-3); border-radius: 8px; background: var(--accent-soft); }
+.attach-prompt { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--accent-soft); }
 .friend-picker { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: var(--space-2) 0; }
 
 .thread { display: flex; flex-direction: column; min-height: 0; max-height: min(78vh, 820px); }
@@ -55,48 +56,47 @@
 .message.mine .message-bubble { background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 4px; }
 .message.theirs .message-bubble { border-bottom-left-radius: 4px; }
 .message-body { margin: 0; white-space: pre-wrap; }
-.message-time { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.message-time { color: var(--muted); font-size: var(--type-meta); margin-top: 2px; }
 .message-title {
-  display: flex; gap: var(--space-3); align-items: center; padding: var(--space-2); border-radius: 10px;
-  background: #00000026; color: inherit; text-decoration: none; min-width: 220px;
+  display: flex; gap: var(--space-3); align-items: center; padding: var(--space-2); border-radius: var(--radius-control);
+  background: var(--surface); color: var(--ink); text-decoration: none; min-width: 0;
 }
 .message-title > span { display: flex; flex-direction: column; min-width: 0; }
-.message.mine .message-title .muted { color: #ffffffcc; }
 .message-title .poster-w185, .composer-attachment .poster-w185, .title-picker-results .poster-w185 {
-  width: 42px; height: 63px; border-radius: 4px; object-fit: cover; flex-shrink: 0;
+  width: 42px; height: 63px; border-radius: var(--radius-poster); object-fit: cover; flex-shrink: 0;
 }
 
 .composer { border-top: 1px solid var(--line); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); position: relative; }
 .composer-row { display: flex; gap: var(--space-2); align-items: flex-end; }
 .composer textarea {
-  flex: 1; min-height: 42px; max-height: 160px; resize: vertical; padding: 10px 12px; color: inherit;
-  background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; font: inherit;
+  flex: 1; min-width: 0; min-height: var(--control-height-touch); max-height: 160px; resize: vertical; padding: var(--space-2) var(--space-3); color: inherit;
+  background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-control); font: inherit;
 }
 .composer-attach { white-space: nowrap; }
 .composer-attachment {
   display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2);
-  border: 1px solid var(--line); border-radius: 8px; background: var(--canvas);
+  border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--canvas);
 }
 .composer-attachment span { flex: 1; min-width: 0; }
 
 .title-picker {
-  border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); padding: var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--canvas); padding: var(--space-3);
   display: flex; flex-direction: column; gap: var(--space-2); max-height: 360px; overflow-y: auto;
 }
 .title-picker-header { display: flex; justify-content: space-between; align-items: center; }
 .title-picker-search { display: flex; gap: var(--space-2); }
 .title-picker-search input {
-  flex: 1; padding: 10px 12px; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  flex: 1; min-width: 0; padding: var(--space-2) var(--space-3); color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control);
 }
 .title-picker-results button {
   display: flex; gap: var(--space-3); align-items: center; width: 100%; padding: var(--space-2);
-  border-radius: 8px; text-align: left; color: inherit;
+  border-radius: var(--radius-control); text-align: left; color: inherit;
 }
 .title-picker-results button:hover { background: var(--surface-raised); }
 .title-picker-results button > span { display: flex; flex-direction: column; }
 .episode-picker { display: flex; flex-direction: column; gap: var(--space-2); }
 .episode-picker label { display: flex; flex-direction: column; gap: var(--space-1); }
-.episode-picker select { padding: 8px; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.episode-picker select { padding: var(--space-2); color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); }
 .episode-options li .text-button { padding: 6px 0; text-align: left; }
 
 @media (max-width: 760px) {

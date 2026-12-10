@@ -313,6 +313,50 @@ class LocalStackTest(unittest.TestCase):
             self.assertEqual(item["upvote_count"], expected["upvote_count"])
             self.assertFalse(item["viewer_upvoted"])
 
+    def test_episode_marks_persist_with_the_automatic_status(self):
+        _, _, headers = self.viewer("private")
+        metadata = {"id": 1396, "status": "Ended", "seasons": [
+            {"season_number": 0, "episode_count": 1}, {"season_number": 1, "episode_count": 2},
+        ]}
+
+        def catalog(path, *_args, **_kwargs):
+            return metadata if path == "/tv/1396" else catalog_fixture(path)
+
+        with patch("app.library.tmdb_get", side_effect=catalog):
+            saved = self.client.post("/api/me/saved-titles", headers=headers,
+                                     json={"media_type": "tv", "tmdb_id": 1396, "status": "watchlist"})
+            self.assertEqual(saved.status_code, 201)
+            entry = f"/api/me/saved-titles/{saved.json()['id']}"
+            self.assertEqual(self.client.put(entry + "/seasons/1/episodes/1", headers=headers).status_code, 204)
+            watching = self.client.get("/api/me/saved-titles?status=watching", headers=headers).json()["items"]
+            self.assertEqual([item["id"] for item in watching], [saved.json()["id"]])
+            self.assertEqual(self.client.put(entry + "/seasons/1/episodes", headers=headers).status_code, 204)
+            completed = self.client.get("/api/me/saved-titles?status=completed", headers=headers).json()["items"]
+            self.assertEqual([item["id"] for item in completed], [saved.json()["id"]])
+            progress = self.client.get(entry + "/episodes", headers=headers).json()
+            self.assertEqual(progress["last_watched"], {"season_number": 1, "episode_number": 2})
+            self.assertEqual(len(progress["items"]), 2)
+
+    def test_reading_a_message_leaves_unloaded_messages_unread(self):
+        sender, _, sending = self.viewer("public")
+        reader, _, reading = self.viewer("public")
+        self.assertEqual(self.client.put(f"/api/profiles/{reader}/follow", headers=sending).status_code, 204)
+        self.assertEqual(self.client.put(f"/api/profiles/{sender}/follow", headers=reading).status_code, 204)
+
+        send = f"/api/me/conversations/{reader}/messages"
+        thread = f"/api/me/conversations/{sender}"
+        self.assertEqual(self.client.post(send, headers=sending, json={"body": "Earlier"}).status_code, 201)
+        self.assertEqual(self.client.post(send, headers=sending, json={"body": "Delivered"}).status_code, 201)
+        delivered = self.client.get(thread + "/messages?limit=1", headers=reading).json()["items"][0]
+        self.assertEqual(delivered["body"], "Delivered")
+        self.assertEqual(self.client.post(send, headers=sending, json={"body": "Newer"}).status_code, 201)
+        payload = {"message_ids": [delivered["id"]]}
+        for _ in range(2):
+            self.assertEqual(self.client.post(thread + "/read", headers=reading, json=payload).status_code, 204)
+        self.assertEqual(self.client.get("/api/me/messages/unread", headers=reading).json(), {"count": 2})
+        history = self.client.get(thread + "/messages", headers=reading).json()["items"]
+        self.assertEqual([message["body"] for message in history if message["read_at"]], ["Delivered"])
+
     def test_persistence_privacy_shares_and_deletion_with_real_rls(self):
         owner, login, own = self.viewer("private")
         viewer, _, other = self.viewer("public")

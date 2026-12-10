@@ -56,7 +56,7 @@ class FakeStore:
         rows = [(key, order) for key, order in self.progress.items() if key[0] == user_id and key[1] == entry["tmdb_id"]]
         return [{"season_number": key[2], "episode_number": key[3]} for key, _ in sorted(rows, key=lambda x: x[1], reverse=True)]
 
-    def mark_episodes(self, user_id, entry_id, season, numbers, *, bulk=False):
+    def mark_episodes(self, user_id, entry_id, season, numbers, *, bulk=False, completion_counts=None):
         tmdb_id = self.get(user_id, entry_id)["tmdb_id"]
         for number in sorted(numbers):
             key = (user_id, tmdb_id, season, number)

@@ -68,6 +68,11 @@ class MessageInput(BaseModel):
         return self
 
 
+class ReadMessagesInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+
 def shape_message(row: dict, viewer_id: str) -> dict:
     title = None
     if row.get("tmdb_id") is not None:
@@ -183,12 +188,12 @@ class PostgresMessageStore:
             raise APIError(429, "message_rate_limited",
                            "You've sent a lot of messages to this friend. Try again in a few minutes.") from exc
 
-    def mark_read(self, user_id: str, friend_id: UUID) -> int:
+    def mark_read(self, user_id: str, friend_id: UUID, message_ids: list[UUID]) -> int:
         with user_connection(self.database_url, user_id) as conn:
             return conn.execute("""
                 update public.messages set read_at = now()
-                where recipient_id = %s and sender_id = %s and read_at is null
-            """, (user_id, friend_id)).rowcount
+                where recipient_id = %s and sender_id = %s and read_at is null and id = any(%s::uuid[])
+            """, (user_id, friend_id, message_ids)).rowcount
 
 
 def message_store(settings: Settings = Depends(get_settings)) -> PostgresMessageStore:
@@ -256,8 +261,8 @@ def send_message(friend_id: UUID, body: MessageInput, user: AuthenticatedUser = 
 
 
 @router.post("/api/me/conversations/{friend_id}/read", status_code=204)
-def mark_conversation_read(friend_id: UUID, user: AuthenticatedUser = Depends(current_user),
+def mark_conversation_read(friend_id: UUID, body: ReadMessagesInput, user: AuthenticatedUser = Depends(current_user),
                            store: PostgresMessageStore = Depends(message_store)) -> Response:
     _other_person(user, friend_id)
-    store.mark_read(user.id, friend_id)
+    store.mark_read(user.id, friend_id, body.message_ids)
     return Response(status_code=204)

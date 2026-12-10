@@ -27,11 +27,30 @@
 .import-title-editor input {
   display: block;
   width: 100%;
-  margin-top: 6px;
+  margin-top: var(--space-2);
+}
+
+.import-files select,
+.import-review select,
+.import-title-editor input {
+  min-height: var(--control-height);
+  padding: var(--space-2) var(--space-3);
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
 }
 
 .import-files input::file-selector-button {
-  margin-inline-end: 8px;
+  min-height: var(--control-height);
+  margin-inline-end: var(--space-2);
+  padding: var(--space-2);
+  color: var(--ink);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  font: inherit;
+  cursor: pointer;
 }
 
 .import-counts,
@@ -53,7 +72,7 @@
 .import-counts li:not(.import-filter) {
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .import-filter button[aria-pressed="true"] {
@@ -106,7 +125,7 @@
   display: block;
   margin-top: var(--space-1);
   color: var(--muted);
-  font-size: .875rem;
+  font-size: var(--type-ui);
 }
 
 .import-match-options {
@@ -129,7 +148,7 @@
   padding: var(--space-2);
   margin-bottom: var(--space-2);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 
@@ -156,7 +175,7 @@
   padding: var(--space-3);
   margin-top: var(--space-2);
   background: var(--canvas);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
 }
 
 .import-title-editor form {

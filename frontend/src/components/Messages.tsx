@@ -23,23 +23,47 @@ export default function Messages({ token, viewerId, friendId, attach, onRead }: 
   attach?: MessageAttachRef;
   onRead: () => void;
 }) {
-  const [conversations, setConversations] = useState<Conversation[] | null>(null);
+  const [list, setList] = useState<{ items: Conversation[]; nextOffset: number | null; pages: number } | null>(null);
+  const [pageCount, setPageCount] = useState(1);
   const [listError, setListError] = useState("");
   const [listVersion, setListVersion] = useState(0);
   const [picking, setPicking] = useState(false);
   const pendingAttachment = useAttachmentFromRoute(attach);
+  const conversations = list?.items ?? null;
+  const expandingList = !!list && list.pages < pageCount;
+  const loadingMore = expandingList && !listError;
 
   useEffect(() => {
     const controller = new AbortController();
-    const load = () => fetchConversations(token, 0, controller.signal)
-      .then(page => { if (!controller.signal.aborted) { setConversations(page.items); setListError(""); } })
-      .catch(error => {
+    let pending = false;
+    async function load() {
+      if (pending) return;
+      pending = true;
+      try {
+        const items = new Map<string, Conversation>();
+        let nextOffset: number | null = 0;
+        // Refresh the visible prefix so an incoming message can move a chat to the top.
+        for (let pageIndex = 0; pageIndex < pageCount && nextOffset !== null; pageIndex++) {
+          const offset: number = nextOffset;
+          const page = await fetchConversations(token, offset, controller.signal);
+          if (controller.signal.aborted) return;
+          for (const item of page.items) {
+            if (!items.has(item.friend.id)) items.set(item.friend.id, item);
+          }
+          nextOffset = page.next_offset !== null && page.next_offset > offset ? page.next_offset : null;
+        }
+        setList({ items: [...items.values()], nextOffset, pages: pageCount });
+        setListError("");
+      } catch (error) {
         if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : "Couldn’t load your messages.");
-      });
+      } finally {
+        pending = false;
+      }
+    }
     void load();
     const interval = window.setInterval(() => { if (document.visibilityState !== "hidden") void load(); }, LIST_POLL_MS);
     return () => { controller.abort(); window.clearInterval(interval); };
-  }, [token, listVersion]);
+  }, [token, listVersion, pageCount]);
 
   const refreshList = useCallback(() => setListVersion(version => version + 1), []);
   const openFriend = (id: string) => {
@@ -63,7 +87,7 @@ export default function Messages({ token, viewerId, friendId, attach, onRead }: 
         {(picking || choosingForAttachment) && <FriendPicker token={token} onPick={openFriend} />}
         {listError && <div role="alert">
           <p className="form-error">{listError}</p>
-          <button className="secondary" onClick={refreshList}>Retry</button>
+          {!expandingList && <button className="secondary" onClick={refreshList}>Retry</button>}
         </div>}
         {!conversations && !listError && <p className="muted" role="status">Loading chats…</p>}
         {conversations && !conversations.length && !picking && !choosingForAttachment && <p className="muted">
@@ -84,6 +108,15 @@ export default function Messages({ token, viewerId, friendId, attach, onRead }: 
             </RouteLink>
           </li>)}
         </ul>}
+        {list && (list.nextOffset !== null || pageCount > 1) && <button type="button" className="secondary"
+          aria-disabled={loadingMore || list.nextOffset === null} onClick={() => {
+            if (loadingMore || list.nextOffset === null) return;
+            if (expandingList) refreshList();
+            else setPageCount(list.pages + 1);
+          }}>
+          {loadingMore ? "Loading chats…" : list.nextOffset === null ? "All chats loaded"
+            : expandingList ? "Retry loading chats" : "Load more chats"}
+        </button>}
       </aside>
       {friendId ? <ThreadView key={`${viewerId}:${friendId}`} token={token} friendId={friendId}
         initialAttachment={pendingAttachment} onActivity={() => { refreshList(); onRead(); }} />
@@ -105,7 +138,31 @@ function ThreadView({ token, friendId, initialAttachment, onActivity }: {
   const scroller = useRef<HTMLOListElement>(null);
   const stickToBottom = useRef(true);
   const activity = useRef(onActivity);
+  const request = useRef<AbortController | null>(null);
+  const readQueue = useRef(new Set<string>());
+  const sendingRead = useRef(false);
   useLayoutEffect(() => { activity.current = onActivity; }, [onActivity]);
+
+  const markLoadedRead = useCallback(async (items: Message[], signal: AbortSignal) => {
+    for (const message of items) {
+      if (!message.from_me && !message.read_at) readQueue.current.add(message.id);
+    }
+    if (sendingRead.current) return;
+    sendingRead.current = true;
+    try {
+      while (readQueue.current.size && !signal.aborted) {
+        const ids = [...readQueue.current].slice(0, 50);
+        await markConversationRead(token, friendId, ids, signal);
+        if (signal.aborted) return;
+        for (const id of ids) readQueue.current.delete(id);
+        activity.current();
+      }
+    } catch {
+      // Keep failed acknowledgments for the next thread refresh.
+    } finally {
+      sendingRead.current = false;
+    }
+  }, [token, friendId]);
 
   const merge = useCallback((incoming: Message[]) => {
     setMessages(previous => {
@@ -117,9 +174,12 @@ function ThreadView({ token, friendId, initialAttachment, onActivity }: {
 
   useEffect(() => {
     const controller = new AbortController();
+    request.current = controller;
     let first = true;
+    let pending = false;
     async function load() {
-      if (!first && document.visibilityState === "hidden") return;
+      if (pending || (!first && document.visibilityState === "hidden")) return;
+      pending = true;
       try {
         const page = await fetchThread(token, friendId, null, controller.signal);
         if (controller.signal.aborted) return;
@@ -129,21 +189,20 @@ function ThreadView({ token, friendId, initialAttachment, onActivity }: {
         if (first) setCursor(page.next_cursor);
         setLoaded(true);
         setError("");
-        if (page.items.some(message => !message.from_me && !message.read_at)) {
-          await markConversationRead(token, friendId).catch(() => {});
-          if (!controller.signal.aborted) activity.current();
-        }
         first = false;
+        await markLoadedRead(page.items, controller.signal);
       } catch (err) {
         if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : "Couldn’t load this chat.");
         setLoaded(true);
+      } finally {
+        pending = false;
       }
     }
     void load();
     const interval = window.setInterval(() => void load(), THREAD_POLL_MS);
     return () => { controller.abort(); window.clearInterval(interval); };
-  }, [token, friendId, merge]);
+  }, [token, friendId, merge, markLoadedRead]);
 
   useLayoutEffect(() => {
     const list = scroller.current;
@@ -151,18 +210,21 @@ function ThreadView({ token, friendId, initialAttachment, onActivity }: {
   }, [messages]);
 
   async function loadEarlier() {
-    if (!cursor || loadingEarlier) return;
+    const signal = request.current?.signal;
+    if (!cursor || loadingEarlier || !signal || signal.aborted) return;
     setLoadingEarlier(true);
     const list = scroller.current;
     const fromBottom = list ? list.scrollHeight - list.scrollTop : 0;
     try {
-      const page = await fetchThread(token, friendId, cursor);
+      const page = await fetchThread(token, friendId, cursor, signal);
+      if (signal.aborted) return;
       stickToBottom.current = false;
       merge(page.items);
       setCursor(page.next_cursor);
       requestAnimationFrame(() => { if (list) list.scrollTop = list.scrollHeight - fromBottom; });
+      void markLoadedRead(page.items, signal);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn’t load earlier messages.");
+      if (!signal.aborted) setError(err instanceof Error ? err.message : "Couldn’t load earlier messages.");
     } finally {
       setLoadingEarlier(false);
     }

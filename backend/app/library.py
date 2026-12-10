@@ -204,15 +204,42 @@ class PostgresLibraryStore:
             order by w.watched_at desc, w.watch_order desc, w.season_number desc, w.episode_number desc""",
             (user_id, entry_id), many=True)
 
-    def mark_episodes(self, user_id: str, entry_id: UUID, season: int, numbers: list[int], *, bulk: bool = False):
+    def mark_episodes(self, user_id: str, entry_id: UUID, season: int, numbers: list[int], *,
+                      bulk: bool = False, completion_counts: dict[int, int] | None = None) -> None:
         conflict = "do update set watched_at = excluded.watched_at, watch_order = excluded.watch_order" if bulk else "do nothing"
-        return self.run(user_id, f"""insert into public.watched_episodes
-            (user_id, tmdb_id, season_number, episode_number, watched_at, watch_order)
-            select s.user_id, s.tmdb_id, %s, n, statement_timestamp(), nextval('public.watched_episode_order_seq')
-            from public.saved_titles s cross join unnest(%s::integer[]) as n
-            where s.user_id = %s and s.id = %s and s.media_type = 'tv' order by n
-            on conflict (user_id, tmdb_id, season_number, episode_number) {conflict} returning episode_number""",
-            (season, numbers, user_id, entry_id), many=True)
+        try:
+            with user_connection(self.database_url, user_id, row_factory=dict_row) as conn:
+                # Serialize marks for the same title before checking whether the series is complete.
+                entry = conn.execute("""select tmdb_id, status from public.saved_titles
+                    where user_id = %s and id = %s and media_type = 'tv' for update""",
+                    (user_id, entry_id)).fetchone()
+                if entry is None:
+                    raise APIError(404, "title_not_found", "Saved title not found.")
+                tmdb_id = entry["tmdb_id"]
+                conn.execute(f"""insert into public.watched_episodes
+                    (user_id, tmdb_id, season_number, episode_number, watched_at, watch_order)
+                    select %s, %s, %s, n, statement_timestamp(), nextval('public.watched_episode_order_seq')
+                    from unnest(%s::integer[]) as n order by n
+                    on conflict (user_id, tmdb_id, season_number, episode_number) {conflict}""",
+                    (user_id, tmdb_id, season, numbers))
+                if entry["status"] == "completed":
+                    return
+                status = "watching"
+                if completion_counts:
+                    watched = conn.execute("""select season_number, count(*) as episodes
+                        from public.watched_episodes
+                        join unnest(%s::integer[], %s::integer[]) as expected(season, episodes)
+                            on season_number = expected.season and episode_number <= expected.episodes
+                        where user_id = %s and tmdb_id = %s group by season_number""",
+                        (list(completion_counts), list(completion_counts.values()), user_id, tmdb_id)).fetchall()
+                    if {row["season_number"]: row["episodes"] for row in watched} == completion_counts:
+                        status = "completed"
+                if entry["status"] != status:
+                    conn.execute("update public.saved_titles set status = %s where user_id = %s and id = %s",
+                                 (status, user_id, entry_id))
+        except psycopg.Error as exc:
+            logger.exception("Library episode save failed")
+            raise APIError(503, "library_unavailable", "Your library is unavailable right now. Try again.") from exc
 
     def unmark_episodes(self, user_id: str, entry_id: UUID, season: int, numbers: list[int] | None = None):
         return self.run(user_id, """delete from public.watched_episodes w using public.saved_titles s
@@ -247,6 +274,31 @@ def season_numbers(tmdb_id: int, season: int) -> list[int]:
     return sorted({item["episode_number"] for item in verified_season_episodes(data, season)})
 
 
+def completed_series_counts(entry: dict) -> dict[int, int]:
+    if entry["status"] == "completed":
+        return {}
+    try:
+        data = tmdb_get(f"/tv/{entry['tmdb_id']}", timeout=2.0)
+    except APIError:
+        # Series metadata is optional once TMDB has verified the episodes being marked.
+        return {}
+    seasons = data.get("seasons")
+    if data.get("status") not in ("Ended", "Canceled") or not isinstance(seasons, list):
+        return {}
+    counts = {}
+    for season in seasons:
+        if not isinstance(season, dict) or type(season.get("season_number")) is not int:
+            return {}
+        number = season["season_number"]
+        if number <= 0:
+            continue
+        count = season.get("episode_count")
+        if type(count) is not int or not 0 < count <= 2147483647 or number > 2147483647 or number in counts:
+            return {}
+        counts[number] = count
+    return counts
+
+
 @router.get("/{entry_id}/episodes")
 def list_episodes(entry_id: UUID, user: AuthenticatedUser = Depends(current_user),
                   store: PostgresLibraryStore = Depends(library_store)):
@@ -264,7 +316,7 @@ def mark_episode(entry_id: UUID, season: int, episode: int, user: AuthenticatedU
     entry = tv_entry(store, user.id, entry_id)
     if episode not in season_numbers(entry["tmdb_id"], season):
         raise APIError(422, "invalid_episode", "This episode could not be found.")
-    store.mark_episodes(user.id, entry_id, season, [episode])
+    store.mark_episodes(user.id, entry_id, season, [episode], completion_counts=completed_series_counts(entry))
     return Response(status_code=204)
 
 
@@ -287,7 +339,7 @@ def mark_season(entry_id: UUID, season: int, user: AuthenticatedUser = Depends(c
     numbers = season_numbers(entry["tmdb_id"], season)
     if not numbers:
         raise APIError(422, "empty_season", "No episode information is available for this season.")
-    store.mark_episodes(user.id, entry_id, season, numbers, bulk=True)
+    store.mark_episodes(user.id, entry_id, season, numbers, bulk=True, completion_counts=completed_series_counts(entry))
     return Response(status_code=204)
 
 

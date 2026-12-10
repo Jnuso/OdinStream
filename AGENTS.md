@@ -27,3 +27,8 @@ Do not add sequential commit numbers. If a change is associated with a GitHub is
 ## User-facing copy
 
 - Use the terms in [UI vocabulary](documentation/project/ui/vocabulary.md).
+
+## New and changed screens
+
+- Follow the [Odin Stream design guide](documentation/project/design/README.md). Use the Figma frames for layout and interactions and the shared frontend components and tokens for the current theme.
+- For a UI pull request, include the applicable Figma references and desktop and mobile screenshots. Note intentional design changes for teammate review.

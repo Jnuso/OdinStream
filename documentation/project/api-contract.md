@@ -40,7 +40,7 @@ Search item fields are `id`, `media_type`, `name`, `release_date`, `overview`, a
 | GET | `/api/me/conversations` | Lists chats newest first with `limit`, `offset`, and `next_offset`. Each item has `friend` (`id`, `display_name`, `handle`, `has_picture`), `last_message`, `unread_count`, and `can_message`. |
 | GET | `/api/me/conversations/{user_id}/messages` | Returns `friend`, `can_message`, `items` newest first, and `next_cursor`; pass both `before` and `before_id` for older messages. `404 conversation_not_found` when the person is unavailable (blocked or not set up) or there is no history and no friendship. |
 | POST | `/api/me/conversations/{user_id}/messages` | Sends `{"body": "...", "title": {"media_type", "tmdb_id", "season_number"?, "episode_number"?}}`; either part may be omitted but not both. Titles and episodes are verified with TMDB and stored as snapshots. Friends only (`403 message_friend_required`); 30 sends a minute per caller and 120 per friend per 10 minutes (`429`). Returns the message (`201`). |
-| POST | `/api/me/conversations/{user_id}/read` | Marks that friend's messages to the viewer read and returns `204`. |
+| POST | `/api/me/conversations/{user_id}/read` | Accepts `{"message_ids": ["<uuid>", ...]}` with 1–50 IDs from loaded messages. Marks only matching unread messages from that friend to the viewer and returns `204`. |
 
 The send endpoint allows 20 requests per minute per client IP and 10 new shares per sender-recipient pair in an hour. A batch that includes an ineligible recipient or exceeds a recipient's quota fails as a unit. Public preview URLs contain the media type and TMDB ID. The share sheet and clipboard use that URL.
 
@@ -68,7 +68,7 @@ New users must explicitly choose public/private and a unique username before acc
 | PUT / DELETE | `/seasons/{season}/episodes/{episode}` | Mark or unmark an episode, returning 204. |
 | PUT / DELETE | `/seasons/{season}/episodes` | Mark or clear an entire season, returning 204. |
 
-Adding watched marks verifies the episodes with TMDB; removing marks works without TMDB. Progress survives removing and re-adding a show and is removed with the account. The episode with the latest watch date is last watched, with mark order breaking ties. Unmarking it falls back to the latest remaining episode. Bulk-marking a season gives the final episode the latest order for that date. The frontend computes the following episode from metadata and reports when it cannot do so.
+Adding watched marks verifies the episodes with TMDB and updates the saved show’s status in the same transaction. Marking moves the show to Watching, or to Completed when all regular episodes of an ended or canceled series are marked. Already completed shows keep their status. Removing marks works without TMDB. Progress survives removing and re-adding a show and is removed with the account. The episode with the latest watch date is last watched, with mark order breaking ties. Unmarking it falls back to the latest remaining episode. Bulk-marking a season gives the final episode the latest order for that date. The frontend computes the following episode from metadata and reports when it cannot do so.
 
 ### Library import
 
