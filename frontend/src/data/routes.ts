@@ -3,7 +3,7 @@ import type { MediaType } from "./social";
 
 export const settingsSections = ["profile", "taste", "people", "data", "account"] as const;
 export type SettingsSection = typeof settingsSections[number];
-export type SearchFilter = MediaType | "person";
+export type SearchFilter = MediaType | "person" | "user";
 export type CreditRole = "acting" | "director" | "creator";
 /** A title to attach in Messages: a movie or show, optionally one episode. */
 export type MessageAttachRef = { mediaType: MediaType; id: number; season?: number; episode?: number };
@@ -91,7 +91,7 @@ export function hashToRoute(hash: string): Route {
       const type = params.get("type");
       const page = Number(params.get("page"));
       return { name, query,
-        filter: type === "movie" || type === "tv" || type === "person" ? type : undefined,
+        filter: type === "movie" || type === "tv" || type === "person" || type === "user" ? type : undefined,
         page: Number.isInteger(page) && page > 1 && page <= 500 ? page : undefined };
     }
     case "community": {

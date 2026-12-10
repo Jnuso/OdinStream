@@ -1918,3 +1918,13 @@ html {
 .account-oauth-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
 .account-oauth-divider::before, .account-oauth-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .account-google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 46px; width: 100%; }
+/* Users in search results */
+.user-results { margin: 4px 0 24px; }
+.user-results h3 { font-size: 16px; margin: 0 0 10px; }
+.user-results ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.user-results li { min-width: 0; }
+.user-results .author-link { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; background: var(--surface); border: 1px solid #ffffff0b; border-radius: 8px; text-decoration: none; }
+.user-results .author-link > span:last-child { min-width: 0; }
+.user-results .author-link strong, .user-results .author-link small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-results .avatar { width: 36px; height: 36px; flex-shrink: 0; font-size: 14px; }
+.user-results > .text-button { margin-top: 10px; }

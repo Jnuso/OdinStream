@@ -215,6 +215,39 @@ test("enlarges another member's profile photo and returns focus on close", async
   await expect(trigger).toBeFocused();
 });
 
+test("finds users from the top search bar and opens their profile", async ({ page }) => {
+  const maya = { id: "33333333-3333-4333-8333-333333333333", display_name: "Maya Chen", handle: "odin.demo.maya", bio: "",
+    visibility: "public", post_count: 2, follower_count: 1, following_count: 1, viewer_follows: true, can_view_posts: true };
+  await page.route("**/auth/v1/**", route => route.fulfill({ json: {
+    access_token: accessToken, refresh_token: "fixture-refresh", expires_in: 3600, token_type: "bearer", user,
+  } }));
+  await page.route("**/api/**", route => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === "/api/me/setup") return route.fulfill({ json: { setup_complete: true } });
+    if (pathname === "/api/me/profile") return route.fulfill({ json: { id: user.id, display_name: "Fixture Viewer" } });
+    if (pathname === "/api/profiles" && searchParams.get("q") === "maya") return route.fulfill({ json: { items: [maya] } });
+    if (pathname === `/api/profiles/${maya.id}`) return route.fulfill({ json: maya });
+    if (pathname === "/api/catalog/search") return route.fulfill({ json: { items: [movie], page: 1, total_pages: 1 } });
+    return route.fulfill({ json: { items: [], unseen_count: 0, page: 1, total_pages: 1 } });
+  });
+
+  await signIn(page);
+  const search = page.getByRole("searchbox", { name: "Search catalog" });
+  await expect(search).toHaveAttribute("placeholder", "Search titles, cast & crew, users");
+  await search.fill("maya");
+  await search.press("Enter");
+  const users = page.getByRole("region", { name: "Users" });
+  await expect(users.getByRole("link", { name: /Maya Chen/ })).toContainText("@odin.demo.maya · Following");
+  await expect(page.getByText("The Matrix")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("user-search.png") });
+  await page.getByRole("button", { name: "Users", exact: true }).click();
+  await expect(page).toHaveURL(/#\/search\?q=maya&type=user$/);
+  await expect(page.getByText("The Matrix")).toHaveCount(0);
+  await users.getByRole("link", { name: /Maya Chen/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#/profile/${maya.id}$`));
+  await expect(page.getByRole("heading", { name: "Maya Chen" })).toBeVisible();
+});
+
 for (const saveFailure of [null, 429, 503]) {
   test(`saves a movie and reloads the watchlist status (${saveFailure ?? "first attempt"})`, async ({ page }) => {
     const entry = { id: "fixture-entry", media_type: "movie", tmdb_id: 603, status: "watchlist" };

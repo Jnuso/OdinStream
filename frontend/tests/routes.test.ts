@@ -3,7 +3,7 @@ import { hashToRoute, routeToHash } from "../src/data/routes";
 
 it.each([
   "#/home", "#/library", "#/library/watching", "#/stats", "#/account",
-  "#/search?q=Buffy+%26+Angel", "#/search?q=Buffy&type=tv&page=2", "#/community", "#/community/everyone", "#/community/shared-titles", "#/community/messages",
+  "#/search?q=Buffy+%26+Angel", "#/search?q=Buffy&type=tv&page=2", "#/search?q=maya&type=user", "#/community", "#/community/everyone", "#/community/shared-titles", "#/community/messages",
   "#/title/movie/123", "#/title/tv/456", "#/title/tv/456/progress",
   "#/cast-crew/12/acting", "#/cast-crew/12/director", "#/cast-crew/12/creator",
   "#/profile/me", "#/profile/12345678-1234-1234-1234-123456789abc", "#/profile/me/settings",

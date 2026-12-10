@@ -323,6 +323,21 @@ class PostgresSocialStore:
             limit %s""", (viewer_id, viewer_id, limit), many=True)
         return [shape_profile(row) for row in rows]
 
+    def search_profiles(self, viewer_id: str, query: str, limit: int) -> list[dict]:
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        contains, prefix = f"%{escaped}%", f"{escaped}%"
+        rows = self._run(viewer_id, f"""
+            select {PROFILE_COLUMNS}
+            from public.profiles profile
+            where profile.handle ilike %s escape '\\' or profile.display_name ilike %s escape '\\'
+            order by lower(profile.handle) = lower(%s) desc,
+              (profile.handle ilike %s escape '\\' or profile.display_name ilike %s escape '\\') desc,
+              case when profile.visibility = 'public' then (select count(*) from public.follows f
+                where f.followee_id = profile.user_id and f.status = 'following') else 0 end desc,
+              lower(profile.display_name), profile.user_id
+            limit %s""", (viewer_id, contains, contains, query, prefix, prefix, limit), many=True)
+        return [shape_profile(row) for row in rows]
+
     def update_profile(self, user_id: str, display_name: str, handle: str, bio: str) -> dict:
         row = self._run(user_id, f"""
             with updated as (
@@ -482,8 +497,12 @@ def delete_safety(target_id: UUID, kind: SafetyAction, user: AuthenticatedUser =
 
 @router.get("/profiles")
 def read_profiles(limit: int = Query(default=5, ge=1, le=20),
+                  q: str | None = Query(default=None, max_length=100),
                   user: AuthenticatedUser = Depends(current_user),
                   store: PostgresSocialStore = Depends(social_store)) -> dict:
+    query = " ".join((q or "").split()).lstrip("@")[:50]
+    if query:
+        return {"items": store.search_profiles(user.id, query, limit)}
     return {"items": store.profiles(user.id, limit)}
 
 
