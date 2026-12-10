@@ -304,6 +304,8 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
   const review = [...items, ...tvEntries].map((item, index) => ({ item, index }));
   const unresolved = review.filter(({ item, index }) =>
     "source" in item && !excluded.has(index) && !selectedMovie(item));
+  const matchedCount = review.filter(({ item, index }) =>
+    "source" in item && !excluded.has(index) && !!selectedMovie(item)).length;
   const needsReview = unresolved.filter(({ item }) => "source" in item && item.match?.state === "review");
   const notFound = unresolved.filter(({ item }) => "source" in item && item.match?.state === "not_found");
   const invalidCount = unresolved.filter(({ item }) => "source" in item && !item.query && !item.match).length;
@@ -313,7 +315,7 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
   const currentPage = Math.min(reviewPage, Math.max(0, Math.ceil(filteredReview.length / REVIEW_PAGE_SIZE) - 1));
   const reviewStart = currentPage * REVIEW_PAGE_SIZE;
   const filters: { value: ReviewFilter; label: string }[] = [
-    { value: "all", label: `${review.length} matched` },
+    { value: "all", label: `All (${review.length})` },
     { value: "review", label: `${needsReview.length} need review` },
     { value: "not_found", label: `${notFound.length} not found` },
   ];
@@ -345,13 +347,14 @@ export default function LibraryImport({ token, onClose, onSaved, onLibrary }: {
     </form>}
     {(phase === "matching" || phase === "review") && <>
       <h3>Import preview</h3>
-      <p className="muted">Matched shows all titles. Filter the list to review a match or search for a missing title.</p>
+      <p className="muted">All shows every title. Filter the list to review a match or search for a missing title.</p>
       <ul className="import-counts" aria-label="Match results" aria-live="polite" aria-atomic="true">
         {filters.map(({ value, label }) => <li key={value} className="import-filter">
           <button type="button" className="secondary" aria-pressed={reviewFilter === value}
             ref={reviewFilter === value ? activeFilter : undefined}
             onClick={() => { setReviewFilter(value); setReviewPage(0); setSearchIndex(null); }}>{label}</button>
         </li>)}
+        <li>{matchedCount} matched</li>
         {invalidCount > 0 && <li>{invalidCount} with an invalid title or year</li>}
         {tvRows.length > 0 && <li>{tvCount} ready to verify</li>}
         {excluded.size > 0 && <li>{excluded.size} excluded</li>}
