@@ -19,6 +19,10 @@ _jwk_clients: dict[str, PyJWKClient] = {}
 class AuthenticatedUser:
     id: str
     email: str | None
+    # Sign-in providers on the account (for example "email", "google") and when
+    # this session last completed an OAuth sign-in. Both come from the signed token.
+    providers: tuple[str, ...] = ()
+    oauth_authenticated_at: int | None = None
 
 
 def authenticate(authorization: str | None, settings: Settings) -> AuthenticatedUser:
@@ -58,7 +62,26 @@ def authenticate(authorization: str | None, settings: Settings) -> Authenticated
     except ValueError:
         raise _unauthorized("Sign in to continue.") from None
     email = payload.get("email")
-    return AuthenticatedUser(id=user_id, email=email if isinstance(email, str) else None)
+    return AuthenticatedUser(id=user_id, email=email if isinstance(email, str) else None,
+                             providers=_providers(payload), oauth_authenticated_at=_latest_oauth_sign_in(payload))
+
+
+def _providers(payload: dict) -> tuple[str, ...]:
+    metadata = payload.get("app_metadata")
+    providers = metadata.get("providers") if isinstance(metadata, dict) else None
+    if not isinstance(providers, list):
+        return ()
+    return tuple(dict.fromkeys(item for item in providers if isinstance(item, str) and item))
+
+
+def _latest_oauth_sign_in(payload: dict) -> int | None:
+    methods = payload.get("amr")
+    if not isinstance(methods, list):
+        return None
+    times = [entry["timestamp"] for entry in methods
+             if isinstance(entry, dict) and entry.get("method") == "oauth"
+             and type(entry.get("timestamp")) is int and entry["timestamp"] > 0]
+    return max(times, default=None)
 
 
 def _decode_shared_secret(token: str, settings: Settings) -> dict:
