@@ -22,6 +22,8 @@ Application errors return `{"error":"code", "message":"Readable message"}`. Vali
 
 The `availability` object (and the `/availability` response) contains `region`, `link` (TMDB watch-options page for that country, or null), `flatrate`, `rent`, `buy` (provider names), and `available_regions` (sorted country codes with provider or theatrical release data). Movie responses can include `theatrical` with `status: "upcoming"` and an ISO `release_date`, or `status: "in_theaters"` when the movie appears in TMDB's regional Now Playing list after its local opening. Theater listings are country-level and do not include local showtimes. The panel falls back to its missing-data message when no watch options or theater status are available. The country picker stores the viewer's choice in browser storage and works for visitors. Discover's streaming filter and recommendations remain U.S.-only.
 
+Message fields are `id`, `sender_id`, `from_me`, `body` (or null), `title` (or null: `media_type`, `id`, `name`, `poster_path`, `release_date`, and `episode` with `season_number`, `episode_number`, `name`, or null), `created_at`, and `read_at` (set when the recipient opens the chat). Profiles also include `follows_viewer`; the frontend shows **Message** when both `viewer_follows` and `follows_viewer` are true.
+
 Search item fields are `id`, `media_type`, `name`, `release_date`, `overview`, and `poster_path`. A filtered search checks subscription (`flatrate`) availability for results on each TMDB search page. Its page counts describe the unfiltered search, so a filtered page can be empty even when later pages contain matches. Missing US provider data excludes a title from filtered results; lookup failures return an error instead of silently hiding results. Search normally shows all titles, regardless of services. Availability may be incomplete or change, and displayed availability is not a guarantee.
 
 ## Title sharing
@@ -34,6 +36,11 @@ Search item fields are `id`, `media_type`, `name`, `release_date`, `overview`, a
 | GET | `/api/me/shares` | Returns inbox `items` newest first, with `unseen_count` and `next_cursor`. Pass `unseen_only=true` for unseen items and use both `before` and `before_id` from the cursor for the next page. |
 | POST | `/api/me/shares/{id}/seen` | Marks the recipient's share seen and returns `204`. |
 | DELETE | `/api/me/shares/{id}` | Dismisses the recipient's share and returns `204`. |
+| GET | `/api/me/messages/unread` | Returns `{"count": n}`, unread messages sent to the viewer, for the navigation badge. |
+| GET | `/api/me/conversations` | Lists chats newest first with `limit`, `offset`, and `next_offset`. Each item has `friend` (`id`, `display_name`, `handle`, `has_picture`), `last_message`, `unread_count`, and `can_message`. |
+| GET | `/api/me/conversations/{user_id}/messages` | Returns `friend`, `can_message`, `items` newest first, and `next_cursor`; pass both `before` and `before_id` for older messages. `404 conversation_not_found` when the person is unavailable (blocked or not set up) or there is no history and no friendship. |
+| POST | `/api/me/conversations/{user_id}/messages` | Sends `{"body": "...", "title": {"media_type", "tmdb_id", "season_number"?, "episode_number"?}}`; either part may be omitted but not both. Titles and episodes are verified with TMDB and stored as snapshots. Friends only (`403 message_friend_required`); 30 sends a minute per caller and 120 per friend per 10 minutes (`429`). Returns the message (`201`). |
+| POST | `/api/me/conversations/{user_id}/read` | Marks that friend's messages to the viewer read and returns `204`. |
 
 The send endpoint allows 20 requests per minute per client IP and 10 new shares per sender-recipient pair in an hour. A batch that includes an ineligible recipient or exceeds a recipient's quota fails as a unit. Public preview URLs contain the media type and TMDB ID. The share sheet and clipboard use that URL.
 

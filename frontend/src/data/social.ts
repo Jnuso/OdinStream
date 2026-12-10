@@ -37,6 +37,7 @@ export type Profile = {
   following_count: number;
   viewer_follows: boolean;
   viewer_requested?: boolean;
+  follows_viewer?: boolean;
   can_view_posts?: boolean;
   visibility: "public" | "private";
 };

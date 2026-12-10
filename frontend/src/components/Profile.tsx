@@ -1,3 +1,4 @@
+import RouteLink from "./RouteLink";
 import Tabs from "./Tabs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -226,6 +227,8 @@ export default function Profile({
             >
               {followBusy ? "Saving…" : profile.viewer_follows ? "Unfollow" : profile.viewer_requested ? "Cancel request" : profile.visibility === "private" ? "Request to follow" : "Follow"}
             </button>
+            {profile.viewer_follows && profile.follows_viewer && <RouteLink className="secondary"
+              to={{ name: "messages", friend: profile.id }}>Message</RouteLink>}
             {onSafetyChanged && <ProfileSafetyActions key={`${viewerId}:${target}`} token={token} profileId={target}
               name={profile.display_name} onChanged={onSafetyChanged} onBlocked={() => onOpenProfile("me")} />}
           </div>}

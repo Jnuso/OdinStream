@@ -19,6 +19,7 @@ import TitlePage from "./pages/TitlePage";
 import RouteLink from "./components/RouteLink";
 import FollowRequests, { RequestBadge } from "./components/FollowRequests";
 import ShareInbox, { InboxTeaser } from "./components/ShareInbox";
+import Messages from "./components/Messages";
 
 function openProfile(id: string, section: ProfileSection = "overview", settingsSection?: ProfileSettingsSection) {
   navigateRoute({ name: "profile", id, section, settingsSection });
@@ -26,7 +27,7 @@ function openProfile(id: string, section: ProfileSection = "overview", settingsS
 
 export default function AppRoutes({ route }: { route: Route }) {
   const { token, viewerId, signedIn, caches, unseenShares, requests, shareToken, openLibraryImport,
-    editReview, writeReview, refreshShares, account } = useAppContext();
+    editReview, writeReview, refreshShares, refreshMessages, account } = useAppContext();
   const activeScreen = useRef({ viewerId, route: route.name });
   useLayoutEffect(() => { activeScreen.current = { viewerId, route: route.name }; }, [viewerId, route.name]);
   const setPage = (name: "home" | "library" | "stats" | "account") => navigateRoute({ name });
@@ -82,6 +83,11 @@ export default function AppRoutes({ route }: { route: Route }) {
           : <SignInPrompt text="Sign in to see reviews from people you follow." onSignIn={signIn} />}
       </section>;
     }
+    case "messages":
+      return shareToken ? <Messages key={viewerId} token={shareToken} viewerId={viewerId} friendId={route.friend}
+        attach={route.attach} onRead={refreshMessages} />
+        : <section><div className="page-heading"><h1>Messages</h1></div>
+          <SignInPrompt text="Sign in to message friends who follow you back." onSignIn={signIn} /></section>;
     case "profile":
       return token ? <ProfileScreen key={`${viewerId}:${route.id}`} ownProfile={caches.profile} token={token} viewerId={viewerId} profileId={route.id}
         reloadKey={caches.socialVersion} onOpenProfile={openProfile} onEdit={editReview}
