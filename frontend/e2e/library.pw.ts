@@ -119,6 +119,38 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
   await expect(page.getByRole("link", { name: amelie.name, exact: true })).toHaveCount(0);
 });
 
+test("keeps the page position when opening and closing a settings section", async ({ page }) => {
+  await page.route("**/auth/v1/**", route => route.fulfill({ json: {
+    access_token: accessToken, refresh_token: "fixture-refresh", expires_in: 3600, token_type: "bearer", user,
+  } }));
+  await page.route("**/api/**", route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/api/me/setup") return route.fulfill({ json: { setup_complete: true } });
+    if (pathname === "/api/me/profile") return route.fulfill({ json: {
+      id: user.id, display_name: "Fixture Viewer", handle: "viewer", bio: "", visibility: "public",
+      post_count: 0, follower_count: 0, following_count: 0,
+    } });
+    return route.fulfill({ json: { items: [], unseen_count: 0 } });
+  });
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 320 });
+  await signIn(page);
+  await page.goto("/#/profile/me/settings");
+
+  const data = page.getByText("Data", { exact: true });
+  await data.scrollIntoViewIfNeeded();
+  const position = await page.evaluate(() => window.scrollY);
+  expect(position).toBeGreaterThan(0);
+  await data.click();
+  await expect(page).toHaveURL(/#\/profile\/me\/settings\/data$/);
+  await expect(page.getByRole("button", { name: "Import library" })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(position);
+
+  await data.press("Enter");
+  await expect(page).toHaveURL(/#\/profile\/me\/settings$/);
+  await expect(page.getByRole("button", { name: "Import library" })).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(position);
+});
+
 test("enlarges another member's profile photo and returns focus on close", async ({ page }) => {
   const profileId = "22222222-2222-4222-8222-222222222222";
   let jpeg = "";

@@ -27,15 +27,18 @@ function subscribe(onChange: () => void) {
 }
 
 export function navigateRoute(next: Route, replace = false) {
-  writeHash(routeToHash(next), replace);
+  const current = hashToRoute(window.location.hash);
+  const sameSettingsPage = current.name === "profile" && current.section === "settings"
+    && next.name === "profile" && next.section === "settings" && current.id === next.id;
+  writeHash(routeToHash(next), replace, sameSettingsPage);
 }
 
-function writeHash(hash: string, replace: boolean) {
+function writeHash(hash: string, replace: boolean, preserveScroll = false) {
   if (window.location.hash === hash) return;
   if (!replace) {
     saveScroll(window.location.hash || "#/home", document.documentElement.scrollTop, scrollEntry());
     window.history.pushState({ odinPreviousRoute: true, odinScrollId: crypto.randomUUID() }, "", hash);
-    document.documentElement.scrollTop = 0;
+    if (!preserveScroll) document.documentElement.scrollTop = 0;
     window.dispatchEvent(new HashChangeEvent("hashchange"));
     return;
   }
