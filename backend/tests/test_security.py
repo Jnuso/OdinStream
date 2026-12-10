@@ -111,7 +111,7 @@ class _FakeLibraryStore:
     def episodes(self, user_id, entry_id):
         return []
 
-    def mark_episodes(self, user_id, entry_id, season, numbers, *, bulk=False):
+    def mark_episodes(self, user_id, entry_id, season, numbers, *, bulk=False, completion_counts=None):
         return numbers
 
     def unmark_episodes(self, user_id, entry_id, season, numbers=None):

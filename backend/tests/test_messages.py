@@ -165,9 +165,14 @@ class MessagesTests(unittest.TestCase):
         self.assertEqual((readable.status_code, readable.json()["can_message"]), (200, False))
 
     def test_mark_read_and_unread_count(self):
-        self.store.mark_read.return_value = 3
-        self.assertEqual(self.client.post(f"/api/me/conversations/{FRIEND}/read").status_code, 204)
-        self.store.mark_read.assert_called_once_with(str(ME), FRIEND)
+        read = f"/api/me/conversations/{FRIEND}/read"
+        message_id = UUID(int=7)
+        self.assertEqual(self.client.post(read, json={"message_ids": [str(message_id)]}).status_code, 204)
+        self.store.mark_read.assert_called_once_with(str(ME), FRIEND, [message_id])
+        self.store.mark_read.reset_mock()
+        for body in ({}, {"message_ids": []}, {"message_ids": ["invalid"]}, {"message_ids": [str(message_id)] * 51}):
+            self.assertEqual(self.client.post(read, json=body).status_code, 422)
+        self.store.mark_read.assert_not_called()
         self.store.unread_count.return_value = 4
         self.assertEqual(self.client.get("/api/me/messages/unread").json(), {"count": 4})
 

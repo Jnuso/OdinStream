@@ -55,8 +55,10 @@ export function sendMessage(token: string, friendId: string, body: string, attac
   });
 }
 
-export function markConversationRead(token: string, friendId: string) {
-  return api<void>(`/api/me/conversations/${friendId}/read`, token, { method: "POST" });
+export function markConversationRead(token: string, friendId: string, messageIds: string[], signal?: AbortSignal) {
+  return api<void>(`/api/me/conversations/${friendId}/read`, token, {
+    method: "POST", body: JSON.stringify({ message_ids: messageIds }), signal,
+  });
 }
 
 export function fetchUnreadMessages(token: string, signal?: AbortSignal) {

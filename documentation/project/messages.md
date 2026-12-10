@@ -8,7 +8,7 @@ Friends, meaning two people who follow each other, can chat privately and send e
 - Start a chat with **New message** (lists friends) or **Message** on a friend's profile.
 - Send text (Enter sends, Shift+Enter adds a line), attach a movie or show with **Attach title**, or pick a single episode of a show. A message can carry text, a title, or both.
 - Send something they are looking at with **Message a friend** on any title page, which opens Messages with that title attached and asks which friend should get it.
-- Read history: newest messages load first and **Load earlier messages** pages back. An open chat checks for new messages every 8 seconds and marks incoming messages read; the sender sees **Read** under their message.
+- Read history: **Load more chats** opens up older conversations. Within a chat, newest messages load first and **Load earlier messages** pages back. An open chat checks for new messages every 8 seconds and acknowledges incoming messages as their pages load. The sender sees **Read** under acknowledged messages.
 
 ## Rules
 

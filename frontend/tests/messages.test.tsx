@@ -60,7 +60,31 @@ it("lists chats with previews and unread counts", async () => {
   expect(row.getAttribute("href")).toBe(`#/community/messages/${BEN}`);
 });
 
-it("shows a thread oldest first, marks new messages read, and links attached episodes", async () => {
+it("keeps older chats available when the conversation list refreshes", async () => {
+  const first = { friend: ben, unread_count: 0, can_message: true, last_message: message("m1") };
+  const older = { ...first, friend: { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", display_name: "Older chat", handle: "older" }, can_message: false };
+  let refreshes = 0;
+  stubApi(url => {
+    if (url.pathname !== "/api/me/conversations") return undefined;
+    if (url.searchParams.get("offset") === "1") return json({ items: [older], next_offset: null });
+    refreshes += 1;
+    return json({ items: [first], next_offset: 1 });
+  });
+  const onRead = vi.fn();
+  const view = render(<Messages token="token" viewerId={ME} onRead={onRead} />);
+  const loadMore = await screen.findByRole("button", { name: "Load more chats" });
+  loadMore.focus();
+  fireEvent.click(loadMore);
+  expect(await screen.findByRole("link", { name: /Older chat/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "All chats loaded" }).getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(loadMore);
+
+  view.rerender(<Messages token="refreshed-token" viewerId={ME} onRead={onRead} />);
+  await waitFor(() => expect(refreshes).toBe(3));
+  expect(screen.getByRole("link", { name: /Older chat/ })).toBeTruthy();
+});
+
+it("shows a thread oldest first, marks only received unread messages read, and links attached episodes", async () => {
   const onRead = vi.fn();
   const fetchMock = stubApi((url, init) => {
     if (url.pathname === "/api/me/conversations") return json({ items: [], next_offset: null });
@@ -82,6 +106,7 @@ it("shows a thread oldest first, marks new messages read, and links attached epi
   expect(card.textContent).toContain("S2 E3 · Bit by a Dead Bee");
   expect(card.getAttribute("href")).toBe("#/title/tv/1396/progress");
   await waitFor(() => expect(calls(fetchMock, "POST", /\/read$/)).toHaveLength(1));
+  expect(JSON.parse(String(calls(fetchMock, "POST", /\/read$/)[0][1]?.body))).toEqual({ message_ids: ["m2"] });
   await waitFor(() => expect(onRead).toHaveBeenCalled());
 });
 
@@ -176,10 +201,13 @@ it("asks which friend should get a title opened from a title page", async () => 
 });
 
 it("loads earlier messages with the cursor", async () => {
-  const fetchMock = stubApi(url => {
+  const fetchMock = stubApi((url, init) => {
     if (url.pathname === "/api/me/conversations") return json({ items: [], next_offset: null });
+    if (url.pathname.endsWith("/read") && init.method === "POST") return json(null, 204);
     if (url.pathname === `/api/me/conversations/${BEN}/messages` && url.searchParams.get("before_id") === "m2") {
-      return json({ friend: ben, can_message: true, next_cursor: null, items: [message("m1", { body: "First", created_at: "2026-12-09T09:00:00Z" })] });
+      return json({ friend: ben, can_message: true, next_cursor: null, items: [
+        message("m1", { body: "First", from_me: false, sender_id: BEN, created_at: "2026-12-09T09:00:00Z" }),
+      ] });
     }
     if (url.pathname === `/api/me/conversations/${BEN}/messages`) return json({ friend: ben, can_message: true,
       next_cursor: { before: "2026-12-10T10:00:00Z", before_id: "m2" }, items: [message("m2", { body: "Second", created_at: "2026-12-10T10:00:00Z" })] });
@@ -187,8 +215,11 @@ it("loads earlier messages with the cursor", async () => {
   });
   render(<Messages token="token" viewerId={ME} friendId={BEN} onRead={() => {}} />);
   await screen.findByText("Second");
+  expect(calls(fetchMock, "POST", /\/read$/)).toHaveLength(0);
   await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Load earlier messages" })); });
   expect(await screen.findByText("First")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Load earlier messages" })).toBeNull();
   expect(calls(fetchMock, "GET", /\/messages$/).some(([input]) => String(input).includes("before=2026-12-10T10%3A00%3A00Z"))).toBe(true);
+  expect(calls(fetchMock, "POST", /\/read$/).map(([, init]) => JSON.parse(String(init?.body))))
+    .toEqual([{ message_ids: ["m1"] }]);
 });
