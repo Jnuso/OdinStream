@@ -85,6 +85,9 @@ class Candidate(BaseModel):
     tmdb_id: int
     name: str
     year: int | None
+    poster_path: str | None = None
+    overview: str | None = None
+    release_date: str | None = None
 
 
 class MatchResult(BaseModel):
@@ -133,7 +136,14 @@ def movie_candidates(name: str, year: int | None = None) -> tuple[list[tuple[Can
         release_date = item.get("release_date")
         release_year = release_date[:4] if isinstance(release_date, str) else ""
         year_value = int(release_year) if release_year.isdecimal() else None
-        candidate = Candidate(tmdb_id=tmdb_id, name=title, year=year_value)
+        poster = item.get("poster_path")
+        overview = item.get("overview")
+        candidate = Candidate(
+            tmdb_id=tmdb_id, name=title, year=year_value,
+            poster_path=poster if isinstance(poster, str) else None,
+            overview=overview if isinstance(overview, str) else None,
+            release_date=release_date if isinstance(release_date, str) else None,
+        )
         keys = {title_key(title)}
         if isinstance(original := item.get("original_title"), str):
             keys.add(title_key(original))

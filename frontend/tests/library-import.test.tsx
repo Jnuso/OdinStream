@@ -16,7 +16,10 @@ vi.mock("../src/data/auth", () => ({ authCallbackError: null, supabase: { auth: 
 const owner = "11111111-1111-4111-8111-111111111111";
 const profile = { id: owner, display_name: "Maya", handle: "maya", bio: "", visibility: "public", post_count: 0, follower_count: 0, following_count: 0 };
 const session = { user: { id: owner }, access_token: "session-token" } as Session;
-const candidates = [{ tmdb_id: 91, name: "The Gift", year: 2000 }, { tmdb_id: 92, name: "The Gift", year: 2015 }];
+const candidates = [
+  { tmdb_id: 91, name: "The Gift", year: 2000, poster_path: "/gift-one.jpg", overview: "A package arrives in a small town." },
+  { tmdb_id: 92, name: "The Gift", year: 2000, poster_path: "/gift-two.jpg", overview: "A musician receives an unexpected invitation." },
+];
 const watched = { tmdb_id: 194, name: 'Amélie, with "Quotes"', year: 2001 };
 const correction = { id: 19, name: "Known Film", release_date: "1920-02-20" };
 
@@ -93,10 +96,16 @@ it("imports a ZIP from the empty Library, confirms a remake, fixes a missing fil
     { name: "Unknown Film", year: 1920, status: "watchlist" },
   ], token: "Bearer session-token" });
 
-  fireEvent.change(within(dialog).getByRole("combobox", { name: "Match for The Gift" }), { target: { value: "91" } });
+  const matches = within(dialog).getByRole("group", { name: "Match for The Gift" });
+  expect(Array.from(matches.querySelectorAll("img"), image => image.getAttribute("src"))).toEqual([
+    "https://image.tmdb.org/t/p/w185/gift-one.jpg", "https://image.tmdb.org/t/p/w185/gift-two.jpg",
+  ]);
+  expect(within(matches).getByText(candidates[0].overview)).toBeTruthy();
+  expect(within(matches).getByText(candidates[1].overview)).toBeTruthy();
+  fireEvent.click(within(matches).getByRole("radio", { name: "The Gift (2000) · TMDB 91" }));
   expect(within(dialog).getByText("2 matched")).toBeTruthy();
   expect(within(dialog).getByText("0 need review")).toBeTruthy();
-  const missingRow = within(dialog).getByRole("combobox", { name: "Match for Unknown Film" }).closest("li")!;
+  const missingRow = within(dialog).getByRole("checkbox", { name: "Include Unknown Film" }).closest("li")!;
   const searchTrigger = within(missingRow).getByRole("button", { name: "Search for a movie" });
   fireEvent.click(searchTrigger);
   fireEvent.change(within(missingRow).getByRole("searchbox", { name: "Movie title" }), { target: { value: "Known Film" } });
@@ -140,18 +149,24 @@ it("opens the importer from the signed-in profile settings", async () => {
   expect(screen.getByRole("dialog", { name: "Import your library" })).toBeTruthy();
 });
 
-it("imports Trakt movie history by ID and matches films without a TMDB ID", async () => {
+it.each([false, true])("imports Trakt titles from the preview with edits enabled: %s", async (editPreview) => {
   window.history.replaceState(null, "", "/#/library");
   const calls: { path: string; rows: unknown }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
     const path = new URL(String(input)).pathname;
     if (path.endsWith("/setup")) return Response.json({ setup_complete: true });
     if (path.endsWith("/profile")) return Response.json(profile);
+    if (path === "/api/catalog/tv/11") {
+      return Response.json({ name: "A show", poster_path: "/show.jpg", overview: "Two friends investigate a mystery." });
+    }
+    if (path === "/api/catalog/search") {
+      return Response.json({ items: [{ id: 13, name: "Corrected film", release_date: "2020-01-01" }] });
+    }
     if (path.includes("/api/me/import/")) {
       calls.push({ path, rows: JSON.parse(String(options?.body)).rows });
       if (path.endsWith("/match")) return Response.json({ results: [{ state: "matched", candidates: [{ tmdb_id: 12, name: "Older film", year: 1998 }] }] });
-      if (path.endsWith("/tv")) return Response.json({ shows_added: 2, episodes_added: 1, unavailable: [] });
-      return Response.json({ inserted: 2, skipped: 0, unavailable: [] });
+      if (path.endsWith("/tv")) return Response.json({ shows_added: editPreview ? 1 : 2, episodes_added: 1, unavailable: [] });
+      return Response.json({ inserted: editPreview ? 1 : 2, skipped: 0, unavailable: [] });
     }
     return Response.json({ items: [], next_offset: null });
   }));
@@ -168,12 +183,43 @@ it("imports Trakt movie history by ID and matches films without a TMDB ID", asyn
   fireEvent.change(dialog.getByLabelText("Trakt watchlist CSV"), { target: { files: [watchlist] } });
   fireEvent.click(dialog.getByRole("button", { name: "Find matches" }));
   await dialog.findByText("2 TV rows ready to verify");
+  const tvSynopsis = await dialog.findByText("Two friends investigate a mystery.");
+  expect(tvSynopsis.closest("li")?.querySelector("img")?.src).toBe("https://image.tmdb.org/t/p/w185/show.jpg");
   expect(calls).toEqual([{ path: "/api/me/import/match", rows: [{ name: "Older film", year: 1998, status: "watchlist" }] }]);
+  if (editPreview) {
+    const preview = dialog.getByRole("list", { name: "Import preview" });
+    const filmRow = within(preview).getByRole("checkbox", { name: "Include Current film" }).closest("li")!;
+    fireEvent.change(within(filmRow).getByRole("combobox", { name: "Status for Current film" }), { target: { value: "watchlist" } });
+    fireEvent.click(within(filmRow).getByRole("button", { name: "Change match" }));
+    fireEvent.change(within(filmRow).getByRole("searchbox", { name: "Movie title" }), { target: { value: "Corrected film" } });
+    fireEvent.click(within(filmRow).getByRole("button", { name: "Search", exact: true }));
+    fireEvent.click(await within(filmRow).findByRole("button", { name: "Corrected film (2020)" }));
+    expect(within(filmRow).getByText("Corrected film (2020)")).toBeTruthy();
+
+    fireEvent.click(within(preview).getByRole("checkbox", { name: "Include Older film" }));
+    fireEvent.click(within(preview).getByRole("checkbox", { name: /Include Another show/ }));
+    expect(dialog.getByText("2 excluded")).toBeTruthy();
+
+    fireEvent.click(within(preview).getByRole("button", { name: "Edit episode" }));
+    fireEvent.change(within(preview).getByRole("spinbutton", { name: "Episode" }), { target: { value: "3" } });
+    fireEvent.click(within(preview).getByRole("button", { name: "Update episode" }));
+    expect(within(preview).getByText("Season 1, episode 3 · Watched")).toBeTruthy();
+    expect(calls).toHaveLength(1);
+  }
+
   let now = Date.now();
   vi.spyOn(Date, "now").mockImplementation(() => { now += 3000; return now; });
-  fireEvent.click(dialog.getByRole("button", { name: "Import 2 films and 2 TV rows" }));
-  await dialog.findByText("TV shows added: 2. Episodes marked watched: 1. TV rows unavailable: 0.");
-  expect(dialog.getByText("Films added: 2. Already in your library: 0. Films skipped: 0.")).toBeTruthy();
+  const count = editPreview ? 1 : 2;
+  fireEvent.click(dialog.getByRole("button", { name: editPreview ? "Import 1 film and 1 TV row" : "Import 2 films and 2 TV rows" }));
+  await dialog.findByText(`TV shows added: ${count}. Episodes marked watched: 1. TV rows unavailable: 0.`);
+  expect(dialog.getByText(`Films added: ${count}. Already in your library: 0. Films skipped: 0.`)).toBeTruthy();
+  if (editPreview) {
+    expect(calls.slice(1)).toEqual([
+      { path: "/api/me/import/commit", rows: [{ tmdb_id: 13, media_type: "movie", status: "watchlist" }] },
+      { path: "/api/me/import/tv", rows: [{ tmdb_id: 11, season_number: 1, episode_number: 3, watched_at: "2026-11-30T20:00:00.000Z" }] },
+    ]);
+    return;
+  }
   expect(calls[1]).toEqual({ path: "/api/me/import/commit", rows: [
     { tmdb_id: 10, media_type: "movie", status: "watched" },
     { tmdb_id: 12, media_type: "movie", status: "watchlist" },

@@ -24,7 +24,7 @@
 .import-files input,
 .import-files select,
 .import-review select,
-.import-movie-search input {
+.import-title-editor input {
   display: block;
   width: 100%;
   margin-top: 6px;
@@ -36,13 +36,14 @@
 
 .import-counts,
 .import-review,
-.import-movie-search ul {
+.import-title-editor ul {
   list-style: none;
   padding: 0;
 }
 
 .import-counts,
-.import-pagination {
+.import-pagination,
+.import-row-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -70,25 +71,101 @@
   margin-bottom: var(--space-2);
 }
 
-.import-movie-search {
+.import-row-actions {
+  margin-top: var(--space-2);
+}
+
+.import-row-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.import-row-actions select {
+  width: auto;
+  margin: 0;
+}
+
+.import-excluded > strong {
+  color: var(--muted);
+}
+
+.import-title-card {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+}
+
+.import-synopsis {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.import-match-options {
+  min-inline-size: 0;
+  margin: var(--space-3) 0;
+  padding: 0;
+  border: 0;
+}
+
+.import-match-options legend {
+  padding: 0 0 var(--space-2);
+  font-weight: 600;
+}
+
+.import-match-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+  padding: var(--space-2);
+  margin-bottom: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.import-match-option:has(input:checked) {
+  border-color: var(--accent);
+}
+
+.import-candidate-id {
+  padding-left: calc(56px + var(--space-3));
+}
+
+.import-skip-choice {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.import-search-choice {
+  width: 100%;
+  text-align: left;
+}
+
+.import-title-editor {
   padding: var(--space-3);
   margin-top: var(--space-2);
   background: var(--canvas);
   border-radius: 8px;
 }
 
-.import-movie-search form {
+.import-title-editor form {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: var(--space-2);
 }
 
-.import-movie-search label {
+.import-title-editor label {
   flex: 1 1 180px;
 }
 
-.import-movie-search li + li {
+.import-title-editor li + li {
   margin-top: var(--space-2);
 }
 

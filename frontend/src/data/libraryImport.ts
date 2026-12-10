@@ -4,7 +4,10 @@ import type { TraktTvRow } from "./trakt";
 
 export const IMPORT_BATCH_SIZE = 25;
 export type MatchMovie = { name: string; year: number; status: MovieStatus };
-export type Candidate = { tmdb_id: number; name: string; year: number | null };
+export type Candidate = {
+  tmdb_id: number; name: string; year: number | null;
+  poster_path?: string | null; overview?: string | null; release_date?: string | null;
+};
 export type MovieMatch = { state: "matched" | "review" | "not_found"; candidates: Candidate[] };
 export type SaveMovie = { media_type: "movie"; tmdb_id: number; status: MovieStatus };
 export type ImportReceipt = { inserted: number; skipped: number; unavailable: number[] };

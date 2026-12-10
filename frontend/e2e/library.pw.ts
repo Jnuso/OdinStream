@@ -24,7 +24,13 @@ async function signIn(page: Page) {
 
 test("imports Letterboxd CSVs and shows saved films in the library after reload", async ({ page }) => {
   const amelie = { tmdb_id: 194, name: "Amélie", year: 2001 };
-  const hobbit = { tmdb_id: 49051, name: "The Hobbit: An Unexpected Journey", year: 2012 };
+  const hobbit = {
+    tmdb_id: 49051, name: "The Hobbit: An Unexpected Journey", year: 2012,
+    poster_path: "/hobbit.jpg", overview: "Bilbo joins a company of dwarves on a quest.",
+  };
+  const otherHobbit = {
+    ...hobbit, tmdb_id: 999, poster_path: "/other-hobbit.jpg", overview: "A documentary about the making of the film.",
+  };
   const header = "Date,Name,Year,Letterboxd URI\n";
   const watchedRow = "2026-01-02,Amélie,2001,https://letterboxd.com/film/amelie/\n";
   const expectedEntries = [
@@ -51,7 +57,7 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
       ] });
       return route.fulfill({ json: { results: [
         { state: "matched", candidates: [amelie] },
-        { state: "review", candidates: [hobbit] },
+        { state: "review", candidates: [otherHobbit, hobbit] },
         { state: "not_found", candidates: [] },
       ] } });
     }
@@ -92,7 +98,12 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
   await expect(results.getByText("1 not found", { exact: true })).toBeVisible();
   expect(savedEntries).toHaveLength(0);
 
-  await dialog.getByRole("combobox", { name: `Match for ${hobbit.name}` }).selectOption(String(hobbit.tmdb_id));
+  const choices = dialog.getByRole("group", { name: `Match for ${hobbit.name}` });
+  for (const candidate of [otherHobbit, hobbit]) {
+    await expect(choices.getByText(candidate.overview)).toBeVisible();
+    await expect(choices.locator(`img[src$="${candidate.poster_path}"]`)).toBeVisible();
+  }
+  await choices.getByRole("radio", { name: new RegExp(`TMDB ${hobbit.tmdb_id}$`) }).check();
   await expect(results.getByText("2 matched", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Import 2 films" }).click();
   await expect(dialog.getByRole("status")).toHaveText("Films added: 2. Already in your library: 0. Films skipped: 1.");
