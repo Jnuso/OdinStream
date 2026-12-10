@@ -25,6 +25,7 @@ class FakeStore:
         self.follows = set()
         self.profile_rows = {}
         self.pictures = {}
+        self.searches = []
 
     def profile_picture(self, viewer_id, profile_id):
         return self.pictures.get(profile_id)
@@ -41,6 +42,12 @@ class FakeStore:
     def profiles(self, viewer_id, limit):
         return [self.profile(viewer_id, key) for key in list(self.profile_rows)[:limit]
                 if key != viewer_id]
+
+    def search_profiles(self, viewer_id, query, limit):
+        self.searches.append((viewer_id, query, limit))
+        needle = query.lower()
+        return [self.profile(viewer_id, key) for key, row in self.profile_rows.items()
+                if needle in row["handle"].lower() or needle in row["display_name"].lower()][:limit]
 
     def update_profile(self, user_id, display_name, handle, bio):
         self.profile_rows[user_id] = {"id": user_id, "display_name": display_name, "handle": handle, "bio": bio}
@@ -312,6 +319,24 @@ class SocialTest(unittest.TestCase):
                                             headers=self.headers(self.user_b)).status_code, 204)
         self.assertEqual(self.client.get("/api/feed?scope=following",
                                          headers=self.headers(self.user_b)).json()["items"][0]["author"]["id"], self.user_b)
+
+    def test_profile_search_matches_names_and_handles(self):
+        self.assertEqual(self.client.get("/api/profiles?q=grace").status_code, 401)
+        response = self.client.get("/api/profiles?q=%20%40Grace%20%20&limit=10", headers=self.headers(self.user_a))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["id"] for item in response.json()["items"]], [self.user_b])
+        self.assertEqual(self.store.searches, [(self.user_a, "Grace", 10)])
+        by_handle = self.client.get("/api/profiles?q=ada.111", headers=self.headers(self.user_b)).json()["items"]
+        self.assertEqual([item["id"] for item in by_handle], [self.user_a])
+        self.assertEqual(self.client.get("/api/profiles?q=nobody", headers=self.headers(self.user_a)).json(), {"items": []})
+
+    def test_blank_profile_search_returns_suggestions(self):
+        response = self.client.get("/api/profiles?q=%20%40%20", headers=self.headers(self.user_a))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["id"] for item in response.json()["items"]], [self.user_b])
+        self.assertEqual(self.store.searches, [])
+        too_long = self.client.get("/api/profiles?q=" + "a" * 101, headers=self.headers(self.user_a))
+        self.assertEqual(too_long.status_code, 422)
 
     def test_profile_update_validation(self):
         self.assertEqual(self.client.patch("/api/me/profile", headers=self.headers(self.user_a),

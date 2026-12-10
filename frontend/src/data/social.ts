@@ -104,6 +104,12 @@ export async function fetchSuggestedProfiles(token: string): Promise<Profile[]> 
   return (await api<{ items: Profile[] }>("/api/profiles?limit=5", token)).items;
 }
 
+export async function searchProfiles(token: string, query: string, limit = 20,
+  signal?: AbortSignal): Promise<Profile[]> {
+  const params = new URLSearchParams({ q: query, limit: String(limit) });
+  return (await api<{ items: Profile[] }>(`/api/profiles?${params}`, token, { signal })).items;
+}
+
 export async function fetchMyProfile(token: string): Promise<Profile> {
   return api<Profile>("/api/me/profile", token);
 }

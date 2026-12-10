@@ -52,7 +52,7 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
         if (draft.trim()) onSearch(draft.trim());
       }}>
         <input id="catalog-query" type="search" aria-label="Search catalog"
-          placeholder="Search titles, cast & crew" maxLength={200}
+          placeholder="Search titles, cast & crew, users" maxLength={200}
           value={draft} onChange={event => setDraft(event.target.value)} />
         <button aria-label="Search" type="submit"><NavIcon name="search" /></button>
       </form>

@@ -1,5 +1,6 @@
 import TitleTile from "./TitleTile";
 import type { SearchFilter } from "../data/routes";
+import { avatarColor, initials, searchProfiles, type Profile } from "../data/social";
 import { ServicesFilterToggle, useServicesFilter } from "./ServicesFilter";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../data/api";
@@ -20,7 +21,9 @@ type Title = {
   subscription_providers?: string[];
 };
 type Person = CastCrewMember & { known_for_department?: string };
-type SearchType = MediaType | "person" | null;
+type SearchType = SearchFilter | null;
+type UserResults = { key: string; items: Profile[] | null };
+const USER_PREVIEW_LIMIT = 4;
 type SearchPage = { items: (Title | Person)[]; page: number; total_pages: number };
 type PartialSearch = { missing: "titles" | "people"; available: SearchPage };
 
@@ -38,7 +41,7 @@ export default function CatalogSearch({ token, active = true, externalQuery, ext
   const services = useServicesFilter();
   const serviceFilter = Boolean(token) && (services?.enabled ?? localFilter);
   const ready = !token || services?.ready !== false;
-  const [mediaFilter, setMediaFilter] = useState<MediaType | "person" | null>(null);
+  const [mediaFilter, setMediaFilter] = useState<SearchType>(null);
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [resultPage, setResultPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
@@ -52,11 +55,28 @@ export default function CatalogSearch({ token, active = true, externalQuery, ext
   const input = useRef<HTMLInputElement>(null);
   const previousToken = useRef(token);
   const external = externalQuery !== undefined;
+  const [userResults, setUserResults] = useState<UserResults | null>(null);
+  const [userAttempt, setUserAttempt] = useState(0);
+  const userQuery = external && active && token ? externalQuery?.trim() ?? "" : "";
+  const findUsers = Boolean(userQuery) && (externalFilter === "user" || (!externalFilter && externalPage <= 1));
+  const userKey = findUsers ? `${userQuery}\n${userAttempt}` : null;
 
   useEffect(() => {
     if (active) input.current?.focus();
   }, [active]);
   useEffect(() => () => searchController.current?.abort(), []);
+
+  useEffect(() => {
+    if (!userKey || !token) return;
+    const controller = new AbortController();
+    searchProfiles(token, userQuery, externalFilter === "user" ? 20 : USER_PREVIEW_LIMIT + 1, controller.signal).then(
+      items => setUserResults({ key: userKey, items }),
+      () => { if (!controller.signal.aborted) setUserResults({ key: userKey, items: null }); });
+    return () => controller.abort();
+  }, [externalFilter, token, userKey, userQuery]);
+  const users = userKey && userResults?.key === userKey ? userResults : null;
+  const usersLoading = Boolean(userKey) && !users;
+  const usersFailed = Boolean(users) && users?.items === null;
 
   const loadSearch = useCallback(async (text: string, page: number, filter: boolean, type: SearchType, retry?: PartialSearch) => {
     if (!text.trim()) return;
@@ -149,7 +169,8 @@ export default function CatalogSearch({ token, active = true, externalQuery, ext
     setMediaFilter(externalFilter);
     setError("");
     setPartial(null);
-    if (externalQuery) void loadSearch(externalQuery, externalPage, serviceFilter, externalFilter);
+    if (externalQuery && externalFilter === "user") setSubmittedQuery(externalQuery.trim());
+    else if (externalQuery) void loadSearch(externalQuery, externalPage, serviceFilter, externalFilter);
     else setLoading(false);
     return () => { searchController.current?.abort(); searchRequest.current += 1; };
   }, [active, externalQuery, externalPage, externalFilter, loadSearch, ready, serviceFilter]);
@@ -202,7 +223,7 @@ export default function CatalogSearch({ token, active = true, externalQuery, ext
           </div>
         </form>}
       </div>
-      {mediaFilter !== "person" && token && (!external || submittedQuery) && <div className="catalog-services">
+      {mediaFilter !== "person" && mediaFilter !== "user" && token && (!external || submittedQuery) && <div className="catalog-services">
         <ServicesFilterToggle enabled={serviceFilter} disabled={loading} onChange={toggleServiceFilter} />
       </div>}
       {error && <div role="alert"><p className="form-error">{error}</p>
@@ -219,13 +240,36 @@ export default function CatalogSearch({ token, active = true, externalQuery, ext
       {(!external || submittedQuery || error) && <div className="section-heading search-results-heading">
         {submittedQuery && <h2>Results for “{submittedQuery}”</h2>}
         <div className="search-filters" aria-label="Search categories">
-          {([[null, "All"], ["movie", "Movies"], ["tv", "Shows"], ["person", "Cast & crew"]] as const).map(([type, label]) => (
+          {([[null, "All"], ["movie", "Movies"], ["tv", "Shows"], ["person", "Cast & crew"], ["user", "Users"]] as const).map(([type, label]) => (
             <button key={label} className="secondary" aria-pressed={mediaFilter === type} disabled={loading}
               onClick={() => changeView(1, type)}>{label}</button>
           ))}
           {submittedQuery && <button className="text-button" onClick={clearSearch}>Clear search</button>}
         </div>
       </div>}
+      {mediaFilter === "user" && submittedQuery && !token && <p className="muted">
+        <RouteLink to={{ name: "account" }}>Sign in</RouteLink> to search for users.
+      </p>}
+      {usersFailed && <div role="alert"><p className="form-error">Users couldn’t be loaded.</p>
+        <button className="text-button" onClick={() => setUserAttempt(value => value + 1)}>Try again</button></div>}
+      {mediaFilter === "user" && usersLoading && <p className="muted" role="status">Searching users…</p>}
+      {mediaFilter === "user" && users?.items?.length === 0 && <p className="muted" role="status">No users match “{submittedQuery}”.</p>}
+      {!!users?.items?.length && (mediaFilter === "user" || mediaFilter === null) && <section className="user-results" aria-label="Users">
+        {mediaFilter === null && <h3>Users</h3>}
+        <ul>
+          {users.items.slice(0, mediaFilter === "user" ? undefined : USER_PREVIEW_LIMIT).map(profile => <li key={profile.id}>
+            <RouteLink className="author-link" to={{ name: "profile", id: profile.id, section: "overview" }}>
+              <span className={`avatar ${avatarColor(profile.id)}`} aria-hidden="true">{initials(profile.display_name)}</span>
+              <span><strong>{profile.display_name}</strong><small>@{profile.handle}{profile.viewer_follows ? " · Following"
+                : profile.follows_viewer ? " · Follows you" : profile.visibility === "private" ? " · Private" : ""}</small></span>
+            </RouteLink>
+          </li>)}
+        </ul>
+        {mediaFilter === null && users.items.length > USER_PREVIEW_LIMIT &&
+          <button className="text-button" disabled={loading} onClick={() => changeView(1, "user")}>See all users</button>}
+      </section>}
+      {mediaFilter === "user" && users?.items && users.items.length > 0 && <p role="status" className="sr-only">
+        {users.items.length} {users.items.length === 1 ? "user" : "users"} for “{submittedQuery}”.</p>}
       <p role="status" className={empty ? "muted" : "sr-only"}>{resultsStatus}</p>
       <div className="catalog-results" aria-busy={loading}>
         {items?.map((item) => "media_type" in item ? (
