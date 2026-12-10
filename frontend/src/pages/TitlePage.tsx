@@ -2,17 +2,19 @@ import { useLibraryEntry, useReviews, useTitleDetails, useWatchRegion } from "./
 import { useEffect, useId, useRef, useState } from "react";
 import RouteLink from "../components/RouteLink";
 import Poster from "../components/Poster";
+import CatalogImagePreview from "../components/CatalogImagePreview";
 import ReviewCard from "../components/ReviewCard";
 import ShowProgress from "../components/ShowProgress";
 import ShareTitle from "../components/ShareTitle";
 import Skeleton from "../components/Skeleton";
 import { ActorPortrait, type CastCrewMember } from "./CastCrewPage";
-import { cachedCatalog } from "../data/catalogCache";
+import { cachedCatalog, prefetchPerson, scheduleCatalogPrefetch, seasonPath } from "../data/catalogCache";
 import { viewingStatuses, viewingStatusLabels } from "../data/libraryCache";
 import { episodeLabel, formatYear, reviewPath, type MediaType, type Review, type ReviewEpisode, type TitleSummary } from "../data/social";
 import { countryName, regionOptions } from "../data/region";
 
 const CAST_PAGE_SIZE = 7;
+const releaseDateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
 
 type Episode = { episode_number: number; name: string | null; overview: string; air_date: string | null; directors?: CastCrewMember[] };
 type WriteReview = (title: TitleSummary, episode?: ReviewEpisode) => void;
@@ -99,6 +101,16 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
   const cast = detail?.cast ?? [];
 
   useEffect(() => {
+    if (!detail) return;
+    if (detail.media_type === "tv") {
+      const firstSeason = detail.seasons.find(season => season.season_number === 1);
+      if (firstSeason) return scheduleCatalogPrefetch([seasonPath(detail.id, firstSeason.season_number)]);
+    }
+    const firstActor = detail.cast?.[0];
+    if (firstActor) return prefetchPerson(firstActor.id, "acting");
+  }, [detail]);
+
+  useEffect(() => {
     const trigger = saveTrigger.current;
     if (!trigger || !savedEntry?.id || saving) return;
     saveTrigger.current = null;
@@ -129,7 +141,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
     setEpisodes(null);
     setEpisodeError("");
     try {
-      const data = await cachedCatalog<{ episodes: Episode[] }>(`/api/catalog/tv/${detail.id}/seasons/${season}`);
+      const data = await cachedCatalog<{ episodes: Episode[] }>(seasonPath(detail.id, season));
       if (request === seasonRequest.current) setEpisodes(data.episodes);
     } catch (err) {
       if (request === seasonRequest.current) setEpisodeError(err instanceof Error ? err.message : "Could not load episodes.");
@@ -145,7 +157,9 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
       : !detail ? <Skeleton label="Loading title details…" variant="rows" count={1} waking />
       : <>
           <div className="catalog-detail">
-            <Poster name={detail.name} posterPath={detail.poster_path} size="w342" />
+            <CatalogImagePreview name={detail.name} path={detail.poster_path} kind="poster">
+              <Poster name={detail.name} posterPath={detail.poster_path} size="w342" />
+            </CatalogImagePreview>
             <div>
               <h1 ref={heading} tabIndex={-1}>{detail.name}</h1>
               <p className="title-detail-meta muted">
@@ -212,6 +226,10 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                 </div>
                 : !availability ? <Skeleton label="Loading watch options…" variant="rows" count={2} />
                 : <>
+                  {availability.theatrical?.status === "upcoming" && (
+                    <p><strong>In theaters {releaseDateFormat.format(new Date(availability.theatrical.release_date))}</strong></p>
+                  )}
+                  {availability.theatrical?.status === "in_theaters" && <p><strong>Currently in theaters</strong></p>}
                   {([
                     ["flatrate", "Stream"],
                     ["rent", "Rent"],
@@ -224,7 +242,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                         </p>
                       ),
                   )}
-                  {!availability.flatrate.length && !availability.rent.length && !availability.buy.length && (
+                  {!availability.theatrical && !availability.flatrate.length && !availability.rent.length && !availability.buy.length && (
                     <p>Availability information is not available for this country.</p>
                   )}
                   {availability.link && (
@@ -233,7 +251,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                     </a>
                   )}
                 </>}
-              <p className="muted">Availability data provided by JustWatch.</p>
+              <p className="muted">{availability?.theatrical && "Theater data provided by TMDB. "}Availability data provided by JustWatch.</p>
             </section>
             <section className="title-reviews">
               <h3>Reviews</h3>

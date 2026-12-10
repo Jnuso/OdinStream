@@ -61,6 +61,22 @@ it("remembers the chosen country and shows the missing-data message", async () =
   expect(String(fetchMock.mock.calls[0][0])).toContain("/api/catalog/movie/603?region=FR");
 });
 
+it("shows a theatrical release date and switches to the other country's now-playing status", async () => {
+  const upcoming = { ...us, link: null, flatrate: [], theatrical: { status: "upcoming", release_date: "2026-12-18" } };
+  const nowPlaying = { ...gb, theatrical: { status: "in_theaters" } };
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => String(input).includes("/availability?")
+    ? json(nowPlaying)
+    : json({ ...title, availability: upcoming })));
+  open();
+  expect(await screen.findByText("In theaters December 18, 2026")).toBeTruthy();
+  expect(screen.queryByText("Availability information is not available for this country.")).toBeNull();
+
+  fireEvent.change(screen.getByLabelText("Country"), { target: { value: "GB" } });
+  expect(await screen.findByText("Currently in theaters")).toBeTruthy();
+  expect(screen.getByText("Apple TV")).toBeTruthy();
+  expect(screen.queryByText("In theaters December 18, 2026")).toBeNull();
+});
+
 it("offers a retry when watch options for another country fail", async () => {
   const fetchMock = stubCatalog();
   open();

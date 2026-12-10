@@ -8,6 +8,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
+from datetime import date
 from threading import Lock
 from typing import Literal
 
@@ -271,7 +272,7 @@ def _request_tmdb(path: str, params: dict | None, token: str, timeout: float,
         raise APIError(503, "catalog_unavailable", "Movie and TV data is unavailable. Please try again.") from exc
 
     result_type: type | None = None
-    if path.startswith(("/discover/", "/trending/", "/watch/providers/")) or path.endswith("/recommendations"):
+    if path == "/movie/now_playing" or path.startswith(("/discover/", "/trending/", "/watch/providers/")) or path.endswith("/recommendations"):
         result_type = list
     elif path.endswith("/watch/providers"):
         result_type = dict
@@ -545,6 +546,8 @@ def _title_with_providers(media_type: str, tmdb_id: int, *, allow_missing_availa
         raise APIError(422, "invalid_title", "Title IDs must be positive.")
     credits_key = "aggregate_credits" if media_type == "tv" else "credits"
     append = f"watch/providers,{credits_key}"
+    if media_type == "movie":
+        append += ",release_dates"
     data = tmdb_get(f"/{media_type}/{tmdb_id}", {"append_to_response": append})
     providers = data.get("watch/providers")
     if not isinstance(providers, dict):
@@ -580,6 +583,66 @@ def availability_for(providers: dict, region: str) -> dict:
                                     if isinstance(code, str) and len(code) == 2 and code.isascii()
                                     and code.isupper() and isinstance(value, dict)),
     }
+
+
+def _theatrical_release_dates(data: dict) -> dict[str, list[date]]:
+    dates_by_region: dict[str, list[date]] = {}
+    releases = data.get("release_dates")
+    if not isinstance(releases, dict):
+        return dates_by_region
+    for country in optional_object_rows(releases.get("results")):
+        code = country.get("iso_3166_1")
+        if not isinstance(code, str) or not re.fullmatch("[A-Z]{2}", code):
+            continue
+        for release in optional_object_rows(country.get("release_dates")):
+            timestamp = release.get("release_date")
+            if release.get("type") not in (2, 3) or not isinstance(timestamp, str):
+                continue
+            try:
+                day = date.fromisoformat(timestamp.split("T", 1)[0])
+            except ValueError:
+                continue
+            dates_by_region.setdefault(code, []).append(day)
+    return dates_by_region
+
+
+def _listed_in_theaters(tmdb_id: int, region: str, released: list[date]) -> bool:
+    # Regional list pages share the catalog cache. Bound the wait for optional theater data.
+    deadline = time.monotonic() + 1.5
+    page = 1
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            listing = tmdb_get("/movie/now_playing", {"region": region, "page": page}, timeout=remaining)
+        except APIError:
+            return False
+        if any(row.get("id") == tmdb_id for row in optional_object_rows(listing.get("results"))):
+            return True
+        window = listing.get("dates")
+        minimum = window.get("minimum") if isinstance(window, dict) else None
+        if isinstance(minimum, str) and max(released).isoformat() < minimum:
+            return False
+        total = listing.get("total_pages")
+        if type(total) is not int or page >= min(total, 500):
+            return False
+        page += 1
+    return False
+
+
+def _title_availability(media_type: MediaType, tmdb_id: int, data: dict, providers: dict, region: str) -> dict:
+    availability = availability_for(providers, region)
+    if media_type != "movie":
+        return availability
+    dates_by_region = _theatrical_release_dates(data)
+    availability["available_regions"] = sorted(set(availability["available_regions"]) | dates_by_region.keys())
+    dates = dates_by_region.get(region, [])
+    if dates:
+        today = date.today()
+        released = [day for day in dates if day <= today]
+        if not released:
+            availability["theatrical"] = {"status": "upcoming", "release_date": min(dates).isoformat()}
+        elif _listed_in_theaters(tmdb_id, region, released):
+            availability["theatrical"] = {"status": "in_theaters"}
+    return availability
 
 
 @router.get("/{media_type}/{tmdb_id}")
@@ -621,7 +684,7 @@ def title_details(media_type: MediaType, tmdb_id: int,
             for actor in optional_object_rows(credits.get("cast"))
             if type(actor.get("id")) is int and isinstance(actor.get("name"), str) and actor["name"]
         ],
-        "availability": availability_for(providers, region.upper()),
+        "availability": _title_availability(media_type, tmdb_id, data, providers, region.upper()),
     }
 
 
@@ -629,8 +692,8 @@ def title_details(media_type: MediaType, tmdb_id: int,
 def title_availability(media_type: MediaType, tmdb_id: int,
                        region: str = Query(default=DEFAULT_REGION, pattern="^[A-Za-z]{2}$")) -> dict:
     """Watch options for another country. Reuses the cached title response, so switching is cheap."""
-    _, _, providers = _title_with_providers(media_type, tmdb_id)
-    return availability_for(providers, region.upper())
+    data, _, providers = _title_with_providers(media_type, tmdb_id)
+    return _title_availability(media_type, tmdb_id, data, providers, region.upper())
 
 
 def subscription_names(data: dict | None, provider_ids: set[int] | None = None) -> list[str] | None:

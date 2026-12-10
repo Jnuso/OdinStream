@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../data/api";
+import { cachedCatalog, catalogImageUrl, creditsPath } from "../data/catalogCache";
 import { formatYear, initials, type MediaType, type TitleSummary } from "../data/social";
 import RouteLink from "../components/RouteLink";
 import { goBack } from "../data/navigation";
 import Poster from "../components/Poster";
+import CatalogImagePreview from "../components/CatalogImagePreview";
 import Skeleton from "../components/Skeleton";
 
 type Credit = TitleSummary & { characters: string[]; popularity?: number };
@@ -27,7 +29,7 @@ function ageOn(birthday: string | null, deathday: string | null) {
 export function ActorPortrait({ actor, size = "w342" }: { actor: CastCrewMember; size?: "w185" | "w342" }) {
   return <span className="title-cast-photo" aria-hidden="true">
     {initials(actor.name)}
-    {actor.profile_path && <img key={actor.profile_path} src={`https://image.tmdb.org/t/p/${size}${actor.profile_path}`}
+    {actor.profile_path && <img key={actor.profile_path} src={catalogImageUrl(actor.profile_path, size)}
       alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} />}
   </span>;
 }
@@ -56,7 +58,7 @@ export default function CastCrewPage({ id, role, token, onFavoriteChange }: {
   const pending = useRef(false);
   const scope = useRef({ token, favoritePath });
   const labels = creditLabels[role];
-  const creditsPath = `/api/catalog/people/${id}/credits${role === "acting" ? "" : `?role=${role}`}`;
+  const personCredits = creditsPath(id, role);
 
   useEffect(() => {
     mounted.current = true;
@@ -64,19 +66,19 @@ export default function CastCrewPage({ id, role, token, onFavoriteChange }: {
   }, []);
 
   useEffect(() => {
-    const request = new AbortController();
-    api<{ items: Credit[] }>(creditsPath, undefined, { signal: request.signal })
-      .then(data => { if (!request.signal.aborted) setCredits(data.items); })
-      .catch(() => { if (!request.signal.aborted) setError(true); });
-    return () => request.abort();
-  }, [creditsPath, retry]);
+    let active = true;
+    cachedCatalog<{ items: Credit[] }>(personCredits)
+      .then(data => { if (active) setCredits(data.items); })
+      .catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [personCredits, retry]);
 
   useEffect(() => {
-    const request = new AbortController();
-    api<Profile>(`/api/catalog/people/${id}`, undefined, { signal: request.signal })
-      .then(data => { if (!request.signal.aborted && data.id === id) setProfile(data); })
+    let active = true;
+    cachedCatalog<Profile>(`/api/catalog/people/${id}`)
+      .then(data => { if (active && data.id === id) setProfile(data); })
       .catch(() => {});
-    return () => request.abort();
+    return () => { active = false; };
   }, [id]);
 
   useEffect(() => {
@@ -135,7 +137,9 @@ export default function CastCrewPage({ id, role, token, onFavoriteChange }: {
     <section aria-label={`${name} ${labels.credits}`} className="title-page actor-credits">
       <button className="actor-back secondary" onClick={goBack}>Back</button>
       <div className="actor-profile">
-        {profile && <ActorPortrait actor={profile} />}
+        {profile && <CatalogImagePreview name={profile.name} path={profile.profile_path} kind="portrait">
+          <ActorPortrait actor={profile} />
+        </CatalogImagePreview>}
         <div className="actor-overview">
           <div className="actor-heading">
             <h1 ref={heading} tabIndex={-1}>{name}</h1>

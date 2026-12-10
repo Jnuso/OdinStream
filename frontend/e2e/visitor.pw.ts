@@ -7,7 +7,60 @@ const show = {
   availability: { flatrate: ["Example Stream"], rent: [], buy: [], link: null },
 };
 
+test("enlarges movie and show posters and cast portraits, then restores focus on close", async ({ page }) => {
+  const person = { id: 7, name: "Adam Scott", profile_path: "/portrait.jpg" };
+  await page.route("**/api/catalog/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/catalog/tv/42") return route.fulfill({ json: { ...show, poster_path: "/poster.jpg" } });
+    if (path === "/api/catalog/movie/43") {
+      return route.fulfill({ json: { ...show, id: 43, media_type: "movie", name: "Example Movie", poster_path: "/poster.jpg" } });
+    }
+    if (path === "/api/catalog/people/7") return route.fulfill({ json: person });
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.route("https://image.tmdb.org/**", route => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="780" height="1170"><rect width="100%" height="100%"/></svg>',
+  }));
+
+  for (const { path, label, imagePath } of [
+    { path: "/#/title/movie/43", label: "Example Movie poster", imagePath: "/w780/poster.jpg" },
+    { path: "/#/title/tv/42", label: "Severance poster", imagePath: "/w780/poster.jpg" },
+    { path: "/#/cast-crew/7/acting", label: "Adam Scott portrait", imagePath: "/h632/portrait.jpg" },
+  ]) {
+    await page.goto(path);
+    const trigger = page.getByRole("button", { name: `Enlarge ${label}` });
+    await expect(trigger).toBeVisible();
+    const thumbnailWidth = (await trigger.boundingBox())!.width;
+    await trigger.click();
+
+    const preview = page.getByRole("dialog", { name: label });
+    const image = preview.getByRole("img", { name: label });
+    await expect(image).toHaveAttribute("src", `https://image.tmdb.org/t/p${imagePath}`);
+    await expect.poll(async () => (await image.boundingBox())?.width ?? 0).toBeGreaterThan(thumbnailWidth);
+    const close = preview.getByRole("button", { name: `Close ${label}` });
+    await expect(close.locator("img")).toHaveCSS("width", "16px");
+    await expect(close.locator("img")).toHaveCSS("height", "16px");
+    await expect.poll(() => preview.evaluate(dialog => ({
+      horizontal: dialog.scrollWidth - dialog.clientWidth,
+      vertical: dialog.scrollHeight - dialog.clientHeight,
+    }))).toEqual({ horizontal: 0, vertical: 0 });
+    await expect(close).toBeFocused();
+    await close.click();
+    await expect(preview).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+
+    await trigger.press("Enter");
+    await expect(preview).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(preview).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
+});
+
 test("searches by keyboard, opens a title, and browses its season", async ({ page }) => {
+  let titleRequests = 0;
+  let episodeRequests = 0;
   await page.route("**/api/catalog/**", async route => {
     const path = new URL(route.request().url()).pathname;
     switch (path) {
@@ -16,8 +69,10 @@ test("searches by keyboard, opens a title, and browses its season", async ({ pag
       case "/api/catalog/people/search":
         return route.fulfill({ json: { items: [], page: 1, total_pages: 1 } });
       case "/api/catalog/tv/42":
+        titleRequests += 1;
         return route.fulfill({ json: show });
       case "/api/catalog/tv/42/seasons/1":
+        episodeRequests += 1;
         return route.fulfill({ json: { episodes: [{ episode_number: 1, name: "Good News About Hell" }] } });
       default:
         return route.fulfill({ json: { items: [] } });
@@ -29,14 +84,18 @@ test("searches by keyboard, opens a title, and browses its season", async ({ pag
   await search.fill(show.name);
   await search.press("Enter");
   await expect(page.getByText("1 result for “Severance”.")).toBeAttached();
+  await expect.poll(() => titleRequests).toBe(1);
   await page.locator(".catalog-results").getByRole("link", { name: /^Severance/ }).press("Enter");
 
   await expect(page).toHaveURL(/#\/title\/tv\/42$/);
   await expect(page.getByRole("heading", { name: show.name, exact: true })).toBeFocused();
   await expect(page.getByText("Example Stream", { exact: true })).toBeVisible();
   await expect(page.getByText("Availability data provided by JustWatch.")).toBeVisible();
+  await expect.poll(() => episodeRequests).toBe(1);
   await page.getByRole("button", { name: "Season 1 (1)" }).click();
   await expect(page.getByText("Good News About Hell")).toBeVisible();
+  expect(titleRequests).toBe(1);
+  expect(episodeRequests).toBe(1);
 });
 
 test("can retry partial search and copy a deep link after clipboard denial", async ({ page }) => {
@@ -68,7 +127,7 @@ test("can retry partial search and copy a deep link after clipboard denial", asy
   await page.getByRole("button", { name: "Copy link" }).click();
   const field = page.getByRole("textbox", { name: "Public title link" });
   await expect(field).toBeFocused();
-  await expect(field).toHaveValue(/\/s\/tv\/42$/);
+  await expect(field).toHaveValue(`${new URL(page.url()).origin}/#/title/tv/42`);
   await expect.poll(() => field.evaluate((element: HTMLInputElement) =>
     element.selectionStart === 0 && element.selectionEnd === element.value.length)).toBe(true);
 });

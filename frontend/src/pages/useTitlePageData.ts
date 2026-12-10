@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, ApiError } from "../data/api";
-import { cachedCatalog } from "../data/catalogCache";
+import { cachedCatalog, titleDetailsPath } from "../data/catalogCache";
 import { viewingStatusLabels, type SavedEntry } from "../data/libraryCache";
 import type { MediaType, Review } from "../data/social";
 import type { CastCrewMember } from "./CastCrewPage";
@@ -16,6 +16,7 @@ type Title = {
 };
 export type Availability = {
   region?: string; link: string | null; flatrate: string[]; rent: string[]; buy: string[]; available_regions?: string[];
+  theatrical?: { status: "upcoming"; release_date: string } | { status: "in_theaters" };
 };
 export type Details = Title & {
   runtime: number | null;
@@ -39,8 +40,7 @@ export function useTitleDetails(selection: { media_type: MediaType; id: number }
 
   useEffect(() => {
     const request = ++detailRequest.current;
-    const initialRegion = savedRegion();
-    cachedCatalog<Details>(`/api/catalog/${selection.media_type}/${selection.id}${initialRegion === "US" ? "" : `?region=${initialRegion}`}`)
+    cachedCatalog<Details>(titleDetailsPath(selection.media_type, selection.id))
       .then(data => { if (request === detailRequest.current) setDetail(data); })
       .catch(err => {
         if (request !== detailRequest.current) return;

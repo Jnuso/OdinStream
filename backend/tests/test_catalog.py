@@ -1,6 +1,7 @@
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from threading import Event
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -220,6 +221,48 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(response.json()["availability"], {"region": "US", "link": None, "flatrate": [], "rent": [],
                                                            "buy": [], "available_regions": []})
 
+    def test_movie_theatrical_status_follows_the_selected_country(self):
+        today = date.today()
+        opening = (today + timedelta(days=7)).isoformat()
+        data = {"id": 1, "title": "A", "watch/providers": {"results": {}}, "release_dates": {"results": [
+            {"iso_3166_1": "US", "release_dates": [
+                {"type": 1, "release_date": today.isoformat()},
+                {"type": 3, "release_date": opening + "T00:00:00.000Z"},
+                {"type": 2, "release_date": "unknown"},
+            ]},
+            {"iso_3166_1": "GB", "release_dates": [{"type": 2, "release_date": today.isoformat()}]},
+        ]}}
+
+        def upstream(path, params=None, **_kwargs):
+            if path == "/movie/1":
+                return data
+            self.assertEqual(path, "/movie/now_playing")
+            self.assertEqual(params["region"], "GB")
+            return {"results": [{"id": 1}] if params["page"] == 2 else [], "total_pages": 2}
+
+        with patch("app.catalog.tmdb_get", side_effect=upstream):
+            us = self.client.get("/api/catalog/movie/1").json()["availability"]
+            gb = self.client.get("/api/catalog/movie/1/availability?region=GB").json()
+            fr = self.client.get("/api/catalog/movie/1/availability?region=FR").json()
+        self.assertEqual(us["available_regions"], ["GB", "US"])
+        self.assertEqual(us["theatrical"], {"status": "upcoming", "release_date": opening})
+        self.assertEqual(gb["theatrical"], {"status": "in_theaters"})
+        self.assertNotIn("theatrical", fr)
+
+    def test_movie_release_date_alone_does_not_imply_it_is_still_in_theaters(self):
+        data = {"id": 1, "title": "A", "watch/providers": {"results": {
+            "US": {"flatrate": [{"provider_name": "Netflix"}]},
+        }}, "release_dates": {"results": [
+            {"iso_3166_1": "US", "release_dates": [{"type": 3, "release_date": "2005-01-01"}]},
+        ]}}
+        for list_result in ({"results": [], "total_pages": 1}, APIError(503, "catalog_unavailable", "Unavailable.")):
+            with self.subTest(list_result=list_result):
+                with patch("app.catalog.tmdb_get", side_effect=[data, list_result]):
+                    response = self.client.get("/api/catalog/movie/1")
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("theatrical", response.json()["availability"])
+                self.assertEqual(response.json()["availability"]["flatrate"], ["Netflix"])
+
     def test_availability_by_country_defaults_to_us(self):
         providers = {"results": {
             "US": {"link": "https://www.themoviedb.org/movie/1/watch?locale=US",
@@ -268,7 +311,7 @@ class CatalogTest(unittest.TestCase):
         }}
         with patch("app.catalog.tmdb_get", return_value=data) as fetch:
             response = self.client.get("/api/catalog/movie/1")
-        fetch.assert_called_once_with("/movie/1", {"append_to_response": "watch/providers,credits"})
+        fetch.assert_called_once_with("/movie/1", {"append_to_response": "watch/providers,credits,release_dates"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["directors"], [director])
         self.assertEqual(response.json()["cast"][0]["characters"], ["Lead"])

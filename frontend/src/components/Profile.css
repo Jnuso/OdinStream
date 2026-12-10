@@ -33,6 +33,22 @@
   object-fit: cover;
 }
 
+.profile-intro > .image-preview-trigger {
+  border-radius: 50%;
+}
+
+.profile-intro .image-preview-expand {
+  right: 0;
+  bottom: 0;
+  width: 24px;
+  height: 24px;
+  font-size: 16px;
+}
+
+.profile-photo-dialog {
+  --image-preview-width: min(320px, calc(94dvh - 4.25rem - 2px));
+}
+
 .profile-page .profile-identity { flex: 1 1 12rem; min-width: 0; }
 
 .profile-page .profile-identity h1 {

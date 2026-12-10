@@ -38,7 +38,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-it("opens a public title hash for a guest and shares and copies the public preview URL", async () => {
+it("opens a public title hash for a guest, shares the preview URL, and copies the direct title URL", async () => {
   const share = vi.fn(async (_data: ShareData) => {});
   const writeText = vi.fn(async (_text: string) => {});
   Object.defineProperty(navigator, "share", { value: share, configurable: true });
@@ -55,13 +55,13 @@ it("opens a public title hash for a guest and shares and copies the public previ
   expect(share).toHaveBeenCalledWith({ title: "Severance", text: "Check out Severance on OdinStream.", url: expect.stringMatching(/\/s\/tv\/42$/) });
   fireEvent.click(dialog.getByRole("button", { name: "Copy link" }));
   await dialog.findByText("Link copied.");
-  expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\/s\/tv\/42$/));
+  expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/#/title/tv/42`);
   fireEvent.click(dialog.getByRole("button", { name: "Back" }));
   expect(window.location.hash).toBe("#/home");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-it("prepares a text with the title and optional sender profile", async () => {
+it("includes the optional sender profile in both the text and the copied link", async () => {
   const writeText = vi.fn(async (_text: string) => {});
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   render(<ShareTitle title={{ ...title, media_type: "tv" }} token="token" viewerId={viewer} />);
@@ -71,10 +71,13 @@ it("prepares a text with the title and optional sender profile", async () => {
   expect(body()).toMatch(new RegExp(`Check out Severance on OdinStream\\. .*/s/tv/42\\?profile=${viewer}$`));
   fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
   await screen.findByText("Link copied.");
-  expect(writeText).toHaveBeenCalledWith(expect.stringContaining(`/s/tv/42?profile=${viewer}`));
+  expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/#/title/tv/42?profile=${viewer}`);
 
   fireEvent.click(screen.getByRole("checkbox", { name: "Include my profile in the link" }));
   expect(body()).toMatch(/\/s\/tv\/42$/);
+  fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+  await screen.findByText("Link copied.");
+  expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/#/title/tv/42`);
 });
 
 it.each([
@@ -127,6 +130,7 @@ it("moves focus to the manual copy field when the clipboard is unavailable", asy
   render(<ShareTitle title={{ ...title, media_type: "tv" }} token={null} />);
   fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
   const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Public title link" });
+  expect(field.value).toBe(`${window.location.origin}/#/title/tv/42`);
   expect(document.activeElement).toBe(field);
   expect(field.selectionStart).toBe(0);
   expect(field.selectionEnd).toBe(field.value.length);

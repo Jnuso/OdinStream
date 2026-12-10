@@ -12,6 +12,7 @@ class Settings:
     jwt_secret: str
     database_url: str
     cors_origins: tuple[str, ...]
+    movielens_model_version: str = ""
 
     @property
     def issuer(self) -> str:
@@ -43,5 +44,6 @@ def get_settings() -> Settings:
         supabase_url=issuer,
         jwt_secret=os.environ.get("SUPABASE_JWT_SECRET", ""),
         database_url=os.environ.get("DATABASE_URL", ""),
+        movielens_model_version=os.environ.get("MOVIELENS_MODEL_VERSION", "").strip(),
         cors_origins=tuple(origin.strip() for origin in origins.split(",") if origin.strip()),
     )

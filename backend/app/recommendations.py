@@ -29,6 +29,7 @@ from app.catalog import (
 from app.errors import APIError
 from app.favorite_people import Config, favorite_connection
 from app.library import PostgresLibraryStore, library_store
+from app.movielens import movie_matches
 from app.preferences import PostgresPreferenceStore
 from app.recommendation_cache import recommendation_cache
 from app.recommendation_signals import (
@@ -112,6 +113,7 @@ class RecommendationLookups:
         self.deadline: float | None = None
         self.results: dict[TMDBQuery, dict | None] = {}
         self.errors: dict[TMDBQuery, str] = {}
+        self.movielens_unavailable = False
         self.upstream_slots = 0
         self.reused_cache_entries = 0
         self.deadline_expirations = 0
@@ -944,7 +946,7 @@ def read_recommendations(settings: Config, limit: int = Query(default=12, ge=1, 
                 return result
         result = build_recommendations(settings, limit, streaming_only, user, preferences, library, lookups)
         if (viewer_cache is not None and not result.get("availability_incomplete")
-                and not lookups.errors and all(lookup is not None for lookup in lookups.results.values())):
+                and not lookups.movielens_unavailable and not lookups.errors and all(lookup is not None for lookup in lookups.results.values())):
             recommendation_cache.store(user.id, cache_key, viewer_cache, result)
         status = 200
         return result
@@ -1042,6 +1044,17 @@ def build_recommendations(settings: Settings, limit: int, streaming_only: bool, 
         for key, item in eligible_related_titles(seed_results[seed.key] or {}, seed.key[0], exclusions.blocked):
             add_candidate(candidates, key, item).related_seeds.add(index)
 
+    experiment_matches = {}
+    if settings.movielens_model_version:
+        matches = movie_matches(settings, user.id, ratings)
+        if matches is None:
+            lookups.movielens_unavailable = True
+        else:
+            exclusions.check(("movie", match.tmdb_id) for match in matches)
+            experiment_matches = {("movie", match.tmdb_id): match for match in matches
+                                  if ("movie", match.tmdb_id) not in exclusions.blocked
+                                  and ("movie", match.tmdb_id) not in negative_matches}
+
     available_titles: set[TitleKey] = set()
     availability_incomplete |= any(response_rows(primary[query]) is None for query in discover_queries)
     for (media_type, genre_filter), query in zip(requests, discover_queries):
@@ -1052,6 +1065,24 @@ def build_recommendations(settings: Settings, limit: int, streaming_only: bool, 
             candidate = add_candidate(candidates, key, item)
             if isinstance(genre_filter, int):
                 candidate.genre_ids.add(genre_filter)
+
+    # Leave room for the normal fallback and streaming-provider verification.
+    if experiment_matches:
+        reserve = fallback_reserve + verification_reserve + 2
+        extra_budget = lookups.available_upstream(reserve)
+        new_keys = [key for key in experiment_matches if key not in candidates][:min(4, extra_budget)]
+        queries = {key: TMDBQuery(f"/movie/{key[1]}") for key in new_keys}
+        details = lookups.fetch(queries.values(), reserve=reserve)
+        for key, query in queries.items():
+            item = details[query]
+            if item and item.get("id") == key[1] and item.get("title") and item.get("adult") is not True:
+                candidate = add_candidate(candidates, key, item)
+                candidate.genre_ids.update(detail_genre_ids(item))
+        for key in experiment_matches.keys() & candidates.keys():
+            match = experiment_matches[key]
+            candidates[key].add_signal(min(5, max(1, round(8 * match.score))),
+                                       Reason(match.source_title, "high_rating"),
+                                       group=("movie", match.source_tmdb_id))
 
     for candidate in candidates.values():
         score_genre_matches(candidate, manual)

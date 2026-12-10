@@ -3,6 +3,7 @@ import type { SearchFilter } from "../data/routes";
 import { ServicesFilterToggle, useServicesFilter } from "./ServicesFilter";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../data/api";
+import { prefetchTitle } from "../data/catalogCache";
 import { type MediaType } from "../data/social";
 import type { CastCrewMember } from "../pages/CastCrewPage";
 import RouteLink from "./RouteLink";
@@ -160,6 +161,13 @@ export default function CatalogSearch({ token, active = true, externalQuery, ext
   }
 
   const complete = items !== null && !loading && !error && !partial;
+  useEffect(() => {
+    if (!active || !external || !complete || externalQuery !== submittedQuery || externalPage !== resultPage ||
+      externalFilter !== mediaFilter) return;
+    const queryName = submittedQuery.trim().toLowerCase();
+    const match = items.find((item): item is Title => "media_type" in item && item.name.toLowerCase() === queryName);
+    if (match) return prefetchTitle(match.media_type, match.id);
+  }, [active, complete, external, externalFilter, externalPage, externalQuery, items, mediaFilter, resultPage, submittedQuery]);
   const empty = complete && items.length === 0;
   let resultsStatus = "";
   if (empty) {

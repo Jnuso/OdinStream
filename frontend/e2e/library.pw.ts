@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const movie = {
   id: 603, media_type: "movie", name: "The Matrix", poster_path: null, genres: [], seasons: [],
@@ -13,6 +13,137 @@ const accessToken = [
   Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url"),
   "fixture-signature",
 ].join(".");
+
+async function signIn(page: Page) {
+  await page.goto("/#/account");
+  await page.getByLabel("Email", { exact: true }).fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+  await page.locator("form.account-form").getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/#\/home$/);
+}
+
+test("imports Letterboxd CSVs and shows saved films in the library after reload", async ({ page }) => {
+  const amelie = { tmdb_id: 194, name: "Amélie", year: 2001 };
+  const hobbit = { tmdb_id: 49051, name: "The Hobbit: An Unexpected Journey", year: 2012 };
+  const header = "Date,Name,Year,Letterboxd URI\n";
+  const watchedRow = "2026-01-02,Amélie,2001,https://letterboxd.com/film/amelie/\n";
+  const expectedEntries = [
+    { tmdb_id: amelie.tmdb_id, media_type: "movie", status: "watched" },
+    { tmdb_id: hobbit.tmdb_id, media_type: "movie", status: "watchlist" },
+  ];
+  let savedEntries: typeof expectedEntries = [];
+
+  await page.route("**/auth/v1/**", route => route.fulfill({ json: {
+    access_token: accessToken, refresh_token: "fixture-refresh", expires_in: 3600, token_type: "bearer", user,
+  } }));
+  await page.route("**/api/**", route => {
+    const request = route.request();
+    const { pathname, searchParams } = new URL(request.url());
+    if (pathname === "/api/me/setup") return route.fulfill({ json: { setup_complete: true } });
+    if (pathname === "/api/me/profile") return route.fulfill({ json: { id: user.id, display_name: "Fixture Viewer" } });
+    if (pathname === "/api/me/import/match") {
+      expect(request.method()).toBe("POST");
+      expect(request.headers().authorization).toBe(`Bearer ${accessToken}`);
+      expect(request.postDataJSON()).toEqual({ rows: [
+        { name: "Amélie", year: 2001, status: "watched" },
+        { name: "The Hobbit: An Unexpected Journey", year: 2012, status: "watchlist" },
+        { name: "Unmatched fixture, with a comma", year: 1999, status: "watchlist" },
+      ] });
+      return route.fulfill({ json: { results: [
+        { state: "matched", candidates: [amelie] },
+        { state: "review", candidates: [hobbit] },
+        { state: "not_found", candidates: [] },
+      ] } });
+    }
+    if (pathname === "/api/me/import/commit") {
+      expect(request.method()).toBe("POST");
+      expect(request.headers().authorization).toBe(`Bearer ${accessToken}`);
+      const { rows } = request.postDataJSON() as { rows: typeof expectedEntries };
+      expect(rows).toEqual(expectedEntries);
+      savedEntries = rows;
+      return route.fulfill({ json: { inserted: rows.length, skipped: 0, unavailable: [] } });
+    }
+    if (pathname === "/api/me/saved-titles") {
+      const status = searchParams.get("group") === "finished" ? "watched" : searchParams.get("status");
+      const items = savedEntries.filter(entry => entry.status === status)
+        .map(entry => ({ ...entry, id: String(entry.tmdb_id) }));
+      return route.fulfill({ json: { items, next_offset: null } });
+    }
+    const title = [amelie, hobbit].find(({ tmdb_id }) => pathname === `/api/catalog/movie/${tmdb_id}`);
+    if (title) return route.fulfill({ json: { ...movie, id: title.tmdb_id, name: title.name } });
+    return route.fulfill({ json: { items: [], unseen_count: 0 } });
+  });
+
+  await signIn(page);
+  await page.goto("/#/library");
+  await page.getByLabel("Library options").click();
+  await page.getByRole("button", { name: "Import titles" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import your library" });
+  await dialog.getByLabel("Letterboxd export").setInputFiles([
+    { name: "watched.csv", mimeType: "text/csv", buffer: Buffer.from(header + watchedRow) },
+    { name: "watchlist.csv", mimeType: "text/csv", buffer: Buffer.from(header + watchedRow +
+      "2026-01-03,The Hobbit: An Unexpected Journey,2012,https://letterboxd.com/film/the-hobbit-an-unexpected-journey/\n" +
+      '2026-01-04,"Unmatched fixture, with a comma",1999,\n') },
+  ]);
+  await dialog.getByRole("button", { name: "Find matches" }).click();
+  const results = dialog.getByRole("list", { name: "Match results" });
+  await expect(results.getByText("1 matched", { exact: true })).toBeVisible();
+  await expect(results.getByText("1 need review", { exact: true })).toBeVisible();
+  await expect(results.getByText("1 not found", { exact: true })).toBeVisible();
+  expect(savedEntries).toHaveLength(0);
+
+  await dialog.getByRole("combobox", { name: `Match for ${hobbit.name}` }).selectOption(String(hobbit.tmdb_id));
+  await expect(results.getByText("2 matched", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Import 2 films" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Films added: 2. Already in your library: 0. Films skipped: 1.");
+  await dialog.getByRole("button", { name: "View library" }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole("button", { name: "Watched", exact: true }).click();
+  await expect(page.getByRole("link", { name: amelie.name, exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("link", { name: amelie.name, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Watchlist", exact: true }).click();
+  await expect(page.getByRole("link", { name: hobbit.name, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: amelie.name, exact: true })).toHaveCount(0);
+});
+
+test("enlarges another member's profile photo and returns focus on close", async ({ page }) => {
+  const profileId = "22222222-2222-4222-8222-222222222222";
+  let jpeg = "";
+  await page.route("**/auth/v1/**", route => route.fulfill({ json: {
+    access_token: accessToken, refresh_token: "fixture-refresh", expires_in: 3600, token_type: "bearer", user,
+  } }));
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/me/setup") return route.fulfill({ json: { setup_complete: true } });
+    if (path === "/api/me/profile") return route.fulfill({ json: { id: user.id, display_name: "Fixture Viewer" } });
+    if (path === `/api/profiles/${profileId}`) return route.fulfill({ json: {
+      id: profileId, display_name: "Maya", handle: "maya", bio: "", visibility: "private", has_picture: true, can_view_posts: false,
+    } });
+    if (path === `/api/profiles/${profileId}/picture`) return route.fulfill({ json: { jpeg } });
+    return route.fulfill({ json: { items: [], unseen_count: 0 } });
+  });
+
+  await signIn(page);
+  jpeg = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 192;
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  });
+  await page.goto(`/#/profile/${profileId}`);
+  const trigger = page.getByRole("button", { name: "Enlarge profile photo for Maya" });
+  await expect(trigger).toBeVisible();
+  const thumbnailWidth = (await trigger.boundingBox())!.width;
+  await trigger.click();
+  const preview = page.getByRole("dialog", { name: "profile photo for Maya" });
+  const photo = preview.getByRole("img", { name: "profile photo for Maya" });
+  await expect.poll(() => photo.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(192);
+  expect((await photo.boundingBox())!.width).toBeGreaterThan(thumbnailWidth);
+  await preview.getByRole("button", { name: "Close profile photo for Maya" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
 
 for (const saveFailure of [null, 429, 503]) {
   test(`saves a movie and reloads the watchlist status (${saveFailure ?? "first attempt"})`, async ({ page }) => {
@@ -51,11 +182,7 @@ for (const saveFailure of [null, 429, 503]) {
       return route.fulfill({ json: { items: [], unseen_count: 0 } });
     });
 
-    await page.goto("/#/account");
-    await page.getByLabel("Email", { exact: true }).fill(user.email);
-    await page.getByLabel("Password", { exact: true }).fill("fixture-password");
-    await page.locator("form.account-form").getByRole("button", { name: "Sign in" }).click();
-    await expect(page).toHaveURL(/#\/home$/);
+    await signIn(page);
 
     await page.goto("/#/title/movie/603");
     try {
