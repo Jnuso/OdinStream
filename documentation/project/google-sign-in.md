@@ -2,7 +2,7 @@
 
 OdinStream offers **Continue with Google** through Supabase Auth. Google verifies the email address, so Google sign-ups receive no confirmation email and do not count against the Supabase email rate limit. Email and password sign-in is unchanged.
 
-The button is hidden until `VITE_GOOGLE_SIGN_IN=true` is set for the frontend build. Enable the provider in Supabase first, or the button will report that the provider is not enabled.
+The button is shown by default. Set `VITE_GOOGLE_SIGN_IN=false` for a frontend build whose Supabase project does not have the Google provider enabled (for example a local stack without Google credentials); otherwise the button reports that the provider is not enabled.
 
 ## How it works
 
@@ -20,13 +20,13 @@ Requires Google Cloud access and Supabase dashboard access for the project. Keep
    - Authorized redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback` (the project's Supabase URL plus `/auth/v1/callback`)
 3. **Supabase → Authentication → Sign In / Providers → Google.** Enable it and paste the client ID and secret.
 4. **Supabase → Authentication → URL Configuration.** Confirm `https://odinstreamtest.onrender.com` (and `/`) is an allowed redirect URL.
-5. **Render → the frontend static site → Environment.** Add `VITE_GOOGLE_SIGN_IN=true` and redeploy so the build includes it.
+5. No Render change is needed: the button is on by default. To hide it temporarily, add `VITE_GOOGLE_SIGN_IN=false` to the frontend static site's environment in Render and redeploy.
 
 ## Setup (local)
 
 1. Create a second OAuth client (or add to the first) with origin `http://localhost:5173` and redirect URI `http://127.0.0.1:54321/auth/v1/callback`.
 2. Export `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET`, set `enabled = true` under `[auth.external.google]` in `supabase/config.toml` (do not commit it), and restart Supabase.
-3. Add `VITE_GOOGLE_SIGN_IN=true` to `frontend/.env.local` and restart Vite.
+3. Restart Vite. If you run local Supabase without Google credentials, add `VITE_GOOGLE_SIGN_IN=false` to `frontend/.env.local` instead so the button is hidden.
 
 ## Verify
 
