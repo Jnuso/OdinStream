@@ -50,10 +50,15 @@
   gap: var(--space-3);
 }
 
-.import-counts li {
+.import-counts li:not(.import-filter) {
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
+}
+
+.import-filter button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--surface-raised);
 }
 
 .import-review > li {
