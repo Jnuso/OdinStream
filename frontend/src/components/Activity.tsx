@@ -72,7 +72,7 @@ export default function Activity({
         });
         setLoaded({ ...page, items, token, viewerId, scope, requestKey });
       })
-      .catch((err) => active && setError(err instanceof Error ? err.message : "Activity could not be loaded."));
+      .catch((err) => active && setError(err instanceof Error ? err.message : "The feed could not be loaded."));
     return () => {
       active = false;
       generation.current += 1;
@@ -105,7 +105,7 @@ export default function Activity({
 
   return (
     <>
-      <Tabs<"following" | "public"> className="activity-scopes" label="Activity views"
+      <Tabs<"following" | "public"> className="activity-scopes" label="Feed views"
         active={displayedScope}
         onChange={onScope}
         options={[
@@ -116,10 +116,10 @@ export default function Activity({
         <summary>Find people to follow</summary>
         {people}
       </details>}
-      <div aria-busy={pending && !error} aria-label="Activity reviews">
+      <div aria-busy={pending && !error} aria-label="Feed reviews">
       {error ? (
         <section className="empty">
-          <h2>Activity is unavailable.</h2>
+          <h2>The feed is unavailable.</h2>
           <p>{error}</p>
           <button className="primary" onClick={() => setAttempt((value) => value + 1)}>
             Try again

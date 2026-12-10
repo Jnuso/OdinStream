@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { api } from "../data/api";
 import { cachedCatalog, seasonPath, titleDetailsPath } from "../data/catalogCache";
 import {
@@ -16,12 +16,13 @@ import "./Messages.css";
 const THREAD_POLL_MS = 8000;
 const LIST_POLL_MS = 20000;
 
-export default function Messages({ token, viewerId, friendId, attach, onRead }: {
+export default function Messages({ token, viewerId, friendId, attach, onRead, earlierRecommendations }: {
   token: string;
   viewerId: string;
   friendId?: string;
   attach?: MessageAttachRef;
   onRead: () => void;
+  earlierRecommendations?: ReactNode;
 }) {
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [listError, setListError] = useState("");
@@ -83,6 +84,7 @@ export default function Messages({ token, viewerId, friendId, attach, onRead }: 
             </RouteLink>
           </li>)}
         </ul>}
+        {!choosingForAttachment && earlierRecommendations}
       </aside>
       {friendId ? <ThreadView key={`${viewerId}:${friendId}`} token={token} friendId={friendId}
         initialAttachment={pendingAttachment} onActivity={() => { refreshList(); onRead(); }} />

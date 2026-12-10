@@ -76,11 +76,9 @@ export default function AppRoutes({ route }: { route: Route }) {
       let content;
       if (route.tab === "messages") {
         content = shareToken ? <Messages key={viewerId} token={shareToken} viewerId={viewerId} friendId={route.friend}
-          attach={route.attach} onRead={refreshMessages} />
+          attach={route.attach} onRead={refreshMessages}
+          earlierRecommendations={shareActions && <ShareInbox {...shareActions} embedded />} />
           : <SignInPrompt text="Sign in to message friends who follow you back." onSignIn={signIn} />;
-      } else if (route.tab === "shared-titles") {
-        content = shareActions ? <ShareInbox key={viewerId} {...shareActions} />
-          : <SignInPrompt text="Sign in to see titles shared with you." onSignIn={signIn} />;
       } else {
         content = token ? <Activity token={token} cache={caches.activity} viewerId={viewerId}
           scope={route.tab === "everyone" ? "public" : "following"}
@@ -92,16 +90,14 @@ export default function AppRoutes({ route }: { route: Route }) {
       }
       return <section className="community-page">
         <div className="page-heading"><h1>Community</h1></div>
-        <Tabs<"following" | "messages" | "shared-titles"> className="feed-tabs community-tabs" label="Community views"
+        <Tabs<"following" | "messages"> className="feed-tabs community-tabs" label="Community views"
           active={view} onChange={tab => {
             if (tab !== view) navigateRoute({ name: "community", tab });
           }}
           options={[
-            { id: "following", label: "Activity" },
-            { id: "messages", label: <>Messages <NotificationBadge count={unreadMessages}
-              label={`${unreadMessages} unread ${unreadMessages === 1 ? "message" : "messages"}`} /></> },
-            { id: "shared-titles", label: <>Shared titles <NotificationBadge count={unseenShares.count}
-              label={`${unseenShares.count} unseen title ${unseenShares.count === 1 ? "share" : "shares"}`} /></> },
+            { id: "following", label: "Feed" },
+            { id: "messages", label: <>Messages <NotificationBadge count={unreadMessages + unseenShares.count}
+              label={`${unreadMessages} unread ${unreadMessages === 1 ? "message" : "messages"} and ${unseenShares.count} unseen ${unseenShares.count === 1 ? "recommendation" : "recommendations"}`} /></> },
           ]} />
         {content}
       </section>;

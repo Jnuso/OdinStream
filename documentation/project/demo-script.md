@@ -6,7 +6,7 @@ For a hosted demo, open the [development API health check](https://odinstream-ap
 
 1. **Home.** As Maya, show **Up next** and **Picks**. Toggle **On my services**, open a pick, and point out its U.S. subscription options. Return to Home, select **Mark next episode watched** on *Breaking Bad*, and show the updated progress.
 2. **Library.** Save the pick to the watchlist from its title details. Open **My Library** and switch to **Watchlist** to show the saved title. Switch to **Watching** and show where episode progress lives.
-3. **Share.** As Maya, open the saved title and select **Send to a friend**. Select Eli Rivera and send. Switch to Eli’s browser profile, open **Activity > Inbox**, and open the received title. Show the save action on the received item. **Copy link** and **Text a friend** are separate sharing options; the device-dependent **Share** button is not required for this path.
+3. **Share.** As Maya, open the saved title and select **Send in Messages**. Select Eli Rivera and send. Switch to Eli’s browser profile, open **Community > Messages**, and open the received title in the chat. Show the save action on the title page. **Copy link** and **Text a friend** are separate sharing options; the device-dependent **Share** button is not required for this path.
 4. **Activity.** As Eli, select **Activity > Following** and find Maya Chen’s review of *The Matrix*. Open its title to connect the review back to discovery.
 
 If a pick is already saved from rehearsal, choose another pick or move straight to sharing the saved title. If a live catalog request fails, use **Try again**. If recommendations or streaming availability are still loading, demonstrate the saved show and feed first.

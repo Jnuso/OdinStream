@@ -80,7 +80,7 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
       {tabs.map(tab => <RouteLink key={tab.page} to={tab.to} aria-current={page === tab.page || page === "stats" && tab.page === "library" ? "page" : undefined}>
         <NavIcon name={tab.icon} /><span>{tab.label}</span>
         {tab.page === "community" && <NotificationBadge count={unseenShares + unreadMessages}
-          label={`${unreadMessages} unread ${unreadMessages === 1 ? "message" : "messages"} and ${unseenShares} unseen title ${unseenShares === 1 ? "share" : "shares"}`} />}
+          label={`${unreadMessages} unread ${unreadMessages === 1 ? "message" : "messages"} and ${unseenShares} unseen ${unseenShares === 1 ? "recommendation" : "recommendations"}`} />}
       </RouteLink>)}
     </nav>
     <main id="main" className="app-main" tabIndex={-1}>

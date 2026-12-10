@@ -70,7 +70,7 @@ The app uses hash routes. Links to titles and cast or crew can be opened directl
 | Library | `#/library`, `#/library/{status}` |
 | Viewing stats | `#/stats` |
 | Search | `#/search?q={query}`, with optional `type` and `page` |
-| Community | `#/community`, `#/community/everyone`, `#/community/messages`, `#/community/shared-titles` |
+| Community | `#/community`, `#/community/everyone`, `#/community/messages` |
 | Title | `#/title/{movie\|tv}/{id}`, with optional `/progress` for TV |
 | Cast & crew | `#/cast-crew/{id}/{acting\|creator\|director}` |
 | Profile | `#/profile/me`, `#/profile/{id}` |
