@@ -46,7 +46,8 @@ PROFILE_COLUMNS = """profile.user_id, profile.display_name, profile.handle,
     (select count(*) from public.follows f where f.follower_id = profile.user_id and f.status = 'following')::int as following_count,
     exists(select 1 from public.follows f
            where f.follower_id = %s and f.followee_id = profile.user_id and f.status = 'following') as viewer_follows,
-    exists(select 1 from public.follows f where f.follower_id = nullif(current_setting('app.user_id', true), '')::uuid and f.followee_id = profile.user_id and f.status = 'requested') as viewer_requested"""
+    exists(select 1 from public.follows f where f.follower_id = nullif(current_setting('app.user_id', true), '')::uuid and f.followee_id = profile.user_id and f.status = 'requested') as viewer_requested,
+    exists(select 1 from public.follows f where f.follower_id = profile.user_id and f.followee_id = nullif(current_setting('app.user_id', true), '')::uuid and f.status = 'following') as follows_viewer"""
 
 
 class PostInput(BaseModel):
@@ -117,6 +118,7 @@ def shape_profile(row: dict) -> dict:
         "viewer_follows": row["viewer_follows"],
         "visibility": row["visibility"],
         "viewer_requested": row["viewer_requested"],
+        "follows_viewer": bool(row.get("follows_viewer")),
     }
 
 

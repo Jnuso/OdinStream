@@ -127,6 +127,8 @@ def select_rate_limit_rule(method: str, path: str) -> RateLimitRule | None:
         return RateLimitRule("library_import", limit=30, window_seconds=60)
     if m == "POST" and path.startswith("/api/titles/") and path.rstrip("/").endswith("/shares"):
         return RateLimitRule("title_shares", limit=20, window_seconds=60)
+    if m == "POST" and path.startswith("/api/me/conversations/") and path.rstrip("/").endswith("/messages"):
+        return RateLimitRule("messages", limit=30, window_seconds=60)
     if path.startswith("/s/"):
         return RateLimitRule("share_previews", limit=60, window_seconds=60)
     if path.startswith("/api/catalog/") or path.startswith("/api/me/catalog/"):

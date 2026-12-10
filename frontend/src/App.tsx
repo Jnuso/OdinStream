@@ -8,6 +8,7 @@ import { useAppCaches } from "./data/useAppCaches";
 import type { Review, ReviewEpisode, Profile, TitleSummary } from "./data/social";
 import { useFollowRequests } from "./data/useFollowRequests";
 import { useUnseenShares } from "./data/useUnseenShares";
+import { useUnreadMessages } from "./data/messages";
 import AppShell from "./components/AppShell";
 import Account from "./components/Account";
 import Setup from "./components/Setup";
@@ -31,9 +32,11 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [importOwner, setImportOwner] = useState<string | null>(null);
   const [sharesVersion, setSharesVersion] = useState(0);
+  const [messagesVersion, setMessagesVersion] = useState(0);
   const signedIn = !!token && setupStatus === "ready";
   const shareToken = signedIn && !recovery ? token : null;
   const unseenShares = useUnseenShares(shareToken, viewerId, sharesVersion);
+  const unreadMessages = useUnreadMessages(shareToken, viewerId, messagesVersion);
   const requests = useFollowRequests(token, viewerId, signedIn && !recovery, caches.socialVersion, caches.refreshSocial);
   const me = profileSummary?.viewerId === viewerId ? profileSummary.profile : null;
 
@@ -90,12 +93,15 @@ export default function App() {
 
   return <>
     <AppShell page={route.name} query={route.name === "search" ? route.query : ""} signedIn={signedIn} me={me}
-      requestCount={requests.items.length} hasMore={requests.hasMore} unseenShares={unseenShares.count}
+      requestCount={requests.items.length} hasMore={requests.hasMore} unseenShares={unseenShares.count} unreadMessages={unreadMessages}
       onSearch={query => navigateRoute({ name: "search", query })} onSignOut={() => void signOut()}>
       <ServicesFilterProvider key={viewerId} viewerId={viewerId} preferences={caches.preferences}>
         <AppContext value={{ token, viewerId, signedIn, caches, unseenShares, requests, shareToken, account,
           refreshShares: () => {
             if (activeViewer.current === viewerId) setSharesVersion(version => version + 1);
+          },
+          refreshMessages: () => {
+            if (activeViewer.current === viewerId) setMessagesVersion(version => version + 1);
           },
           openLibraryImport: () => setImportOwner(viewerId),
           editReview: post => setComposer({ post }), writeReview: (title, episode) => setComposer({ title, episode }) }}>

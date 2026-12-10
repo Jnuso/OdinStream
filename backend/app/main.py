@@ -27,6 +27,7 @@ from app.favorite_people import router as favorite_people_router
 from app.favorite_titles import router as favorite_titles_router
 from app.imports import router as imports_router
 from app.library import router as library_router
+from app.messages import router as messages_router
 from app.recommendations import router as recommendations_router
 from app.recommendation_cache import recommendation_cache
 from app.security_middleware import (
@@ -92,6 +93,7 @@ app.include_router(favorite_titles_router)
 app.include_router(social_router)
 app.include_router(recommendations_router)
 app.include_router(title_shares_router)
+app.include_router(messages_router)
 app.include_router(viewing_stats_router)
 
 
