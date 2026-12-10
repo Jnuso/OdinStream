@@ -320,16 +320,13 @@ it.each([false, true])("refreshes persisted people favorites across token renewa
 });
 
 it("loads Continue watching on Home and waits to fetch Activity until it opens", async () => {
-  let resolveTrending!: (response: Response) => void;
   let resolveLibrary!: (response: Response) => void;
   let resolveFeed!: (response: Response) => void;
-  const trending = new Promise<Response>(resolve => { resolveTrending = resolve; });
   const library = new Promise<Response>(resolve => { resolveLibrary = resolve; });
   const feed = new Promise<Response>(resolve => { resolveFeed = resolve; });
   const order: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const path = new URL(String(input), "http://localhost").pathname;
-    if (path === "/api/catalog/trending") return trending;
     if (path === "/api/me/saved-titles") { order.push("library"); return library; }
     if (path === "/api/feed") { order.push("feed"); return feed; }
     if (path === `/api/profiles/${id}/posts`) order.push("profile");
@@ -341,7 +338,6 @@ it("loads Continue watching on Home and waits to fetch Activity until it opens",
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
   await screen.findByRole("heading", { name: "Home" });
   await waitFor(() => expect(order).toEqual(["library"]));
-  await act(async () => resolveTrending(Response.json({ items: [{ ...title, backdrop_path: "/hero.jpg" }] })));
   await act(async () => resolveLibrary(Response.json({ items: [] })));
   expect(order).toEqual(["library"]);
   fireEvent.click(screen.getByRole("link", { name: "Community", exact: true }));
@@ -420,10 +416,13 @@ it("defaults Home to saved services, preserves the viewer's choice, and refreshe
       return Response.json(preferences);
     }
     if (url.pathname === "/api/me/recommendations") {
+      expect(url.searchParams.get("view")).toBe("home");
       const mode = url.searchParams.get("streaming_only") === "true" ? "Streaming" : "Unfiltered";
       const result = `${mode} ${preferences.streaming_services.includes("Max") ? "updated" : "original"}`;
       requests.push(result);
-      return Response.json({ basis: "popular", items: [{ ...title, name: result }] });
+      return Response.json({ basis: "popular", rows: [
+        { media_type: "tv", genre_id: 18, genre: "Drama", items: [{ ...title, name: result }] },
+      ] });
     }
     return Response.json({ items: [], next_offset: null });
   }));

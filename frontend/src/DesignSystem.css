@@ -1639,11 +1639,15 @@ html {
   color: var(--accent-text);
   overflow-wrap: anywhere;
 }
-.home-trending { display: grid; gap: var(--space-4); scroll-margin-top: 84px; }
-.home-trending .recommendations { display: grid; gap: var(--space-3); }
-.home-trending h3 { font-size: 1rem; font-weight: 600; color: var(--muted); }
-.trending-row { position: relative; min-width: 0; }
-.home-trending .recommendation-grid {
+.home-picks-groups, .home-picks-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+.home-picks-group > h3 { font: 400 var(--type-section)/1.25 var(--font-display); }
+.home-picks-row > h4 { margin: 0 0 var(--space-2); font-size: 1rem; font-weight: 600; color: var(--muted); }
+.poster-row { position: relative; min-width: 0; }
+.poster-row .recommendation-grid {
   grid-auto-flow: column;
   grid-template-columns: none;
   grid-auto-columns: clamp(116px, 14vw, 170px);
@@ -1652,8 +1656,8 @@ html {
   scrollbar-width: none;
   scroll-behavior: smooth;
 }
-.home-trending .recommendation-grid::-webkit-scrollbar { display: none; }
-.trending-scroll {
+.poster-row .recommendation-grid::-webkit-scrollbar { display: none; }
+.poster-scroll {
   position: absolute;
   z-index: 1;
   top: 50%;
@@ -1668,21 +1672,21 @@ html {
   background: var(--surface);
   box-shadow: 0 2px 8px #0006;
 }
-.trending-scroll:hover { background: var(--surface-raised); border-color: var(--focus); }
-.trending-scroll[aria-disabled="true"] { opacity: .45; pointer-events: none; }
-.trending-scroll-left { left: var(--space-2); }
-.trending-scroll-right { right: var(--space-2); }
-.trending-scroll::before {
+.poster-scroll:hover { background: var(--surface-raised); border-color: var(--focus); }
+.poster-scroll[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+.poster-scroll-left { left: var(--space-2); }
+.poster-scroll-right { right: var(--space-2); }
+.poster-scroll::before {
   content: "";
   width: 9px;
   height: 9px;
   border: solid currentColor;
   border-width: 2px 2px 0 0;
 }
-.trending-scroll-left::before { transform: translateX(2px) rotate(-135deg); }
-.trending-scroll-right::before { transform: translateX(-2px) rotate(45deg); }
+.poster-scroll-left::before { transform: translateX(2px) rotate(-135deg); }
+.poster-scroll-right::before { transform: translateX(-2px) rotate(45deg); }
 @media (prefers-reduced-motion: reduce) {
-  .home-trending .recommendation-grid { scroll-behavior: auto; }
+  .poster-row .recommendation-grid { scroll-behavior: auto; }
 }
 
 /* Activity and profile */
@@ -1786,7 +1790,7 @@ html {
     padding-bottom: var(--space-2);
   }
   .continue-card { scroll-snap-align: start; outline-offset: -3px; }
-  .home-trending .recommendation-grid { grid-auto-columns: clamp(108px, 33vw, 140px); }
+  .poster-row .recommendation-grid { grid-auto-columns: clamp(108px, 33vw, 140px); }
 }
 @media (max-width: 420px) {
   .viewing-stats .page-heading { flex-direction: column; align-items: stretch; }

@@ -4,7 +4,6 @@ import type { createLibraryCache, SavedEntry } from "../data/libraryCache";
 import { useServicesFilter } from "./ServicesFilter";
 import type { createRecommendationCaches, TitleSummary } from "../data/social";
 import Picks from "./Picks";
-import Trending from "./Trending";
 import RouteLink from "./RouteLink";
 import Poster from "./Poster";
 import ShowProgress from "./ShowProgress";
@@ -100,12 +99,11 @@ export default function Home({ token, library, libraryVersion, progressVersion, 
       <ContinueWatching token={token} cache={library.inProgress} version={libraryVersion} progressVersion={progressVersion}
         onOpenLibrary={onOpenLibrary} onChange={onProgressChange} />
       {sentToYou}
-      {services?.ready !== false ? <Picks token={token} cache={recommendations} />
-        : <section className="home-picks" aria-label="Picks"><h2>Picks</h2><Skeleton label="Loading picks…" variant="posters" /></section>}
     </> : <section className="home-sign-in">
-      <p>Sign in for picks and to track what you watch.</p>
+      <p>Sign in for personalized picks and to track what you watch.</p>
       <button className="primary" onClick={onSignIn}>Sign in</button>
     </section>}
-    <Trending />
+    {!token || services?.ready !== false ? <Picks token={token} cache={recommendations} />
+      : <section className="home-picks" aria-label="Picks"><h2>Picks</h2><Skeleton label="Loading picks…" variant="posters" /></section>}
   </div>;
 }
