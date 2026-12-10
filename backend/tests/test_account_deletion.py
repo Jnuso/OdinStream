@@ -66,3 +66,59 @@ class AccountDeletionTest(unittest.TestCase):
             self.assertEqual(self.call().status_code, 503)
             call.assert_not_called()
         self.assertEqual(self.client.request("DELETE", "/api/me", json={"password": "x"}).status_code, 401)
+
+
+class OAuthAccountDeletionTest(AccountDeletionTest):
+    """Accounts that only sign in with Google confirm by signing in again."""
+
+    def token(self, providers, oauth_at=None, **extra):
+        claims = {"sub": self.id, "email": "viewer@example.test", "aud": "authenticated",
+                  "iss": self.settings.issuer, "exp": int(time.time()) + 600, "role": "authenticated",
+                  "app_metadata": {"provider": providers[0] if providers else "email", "providers": providers}}
+        if oauth_at is not None:
+            claims["amr"] = [{"method": "oauth", "timestamp": oauth_at}]
+        claims.update(extra)
+        return {"Authorization": "Bearer " + jwt.encode(claims, self.signing, algorithm="HS256")}
+
+    def delete(self, headers, body=None):
+        return self.client.request("DELETE", "/api/me", headers=headers, json={} if body is None else body)
+
+    def test_recent_google_sign_in_deletes_without_password(self):
+        headers = self.token(["google"], int(time.time()) - 60)
+        with patch.dict("os.environ", self.environment), patch("app.account_deletion._opener.open", return_value=FakeResponse({})) as call:
+            self.assertEqual(self.delete(headers).status_code, 204)
+        self.assertEqual(call.call_count, 1, "no password grant is attempted")
+        request = call.call_args.args[0]
+        self.assertEqual((request.get_method(), request.full_url), ("DELETE", self.settings.issuer + "/admin/users/" + self.id))
+
+    def test_stale_missing_or_future_google_sign_in_requires_reauthentication(self):
+        now = int(time.time())
+        for oauth_at in (None, now - 601, now + 120):
+            with self.subTest(oauth_at=oauth_at), patch.dict("os.environ", self.environment), \
+                    patch("app.account_deletion._opener.open") as call:
+                response = self.delete(self.token(["google"], oauth_at))
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.json()["error"], "reauthentication_required")
+                call.assert_not_called()
+
+    def test_password_accounts_and_unknown_providers_still_need_a_password(self):
+        now = int(time.time())
+        for providers in (["email"], ["email", "google"], []):
+            with self.subTest(providers=providers), patch.dict("os.environ", self.environment), \
+                    patch("app.account_deletion._opener.open") as call:
+                response = self.delete(self.token(providers, now))
+                self.assertEqual(response.status_code, 422)
+                self.assertEqual(response.json()["error"], "password_required")
+                call.assert_not_called()
+
+    def test_malformed_claims_are_ignored(self):
+        bad = self.token(["google"], amr="oauth", app_metadata={"providers": "google"})
+        with patch.dict("os.environ", self.environment), patch("app.account_deletion._opener.open") as call:
+            response = self.delete(bad)
+        self.assertEqual(response.json()["error"], "password_required")
+        call.assert_not_called()
+
+    def test_oauth_deletion_fails_closed_without_configuration(self):
+        with patch.dict("os.environ", {}, clear=True), patch("app.account_deletion._opener.open") as call:
+            self.assertEqual(self.delete(self.token(["google"], int(time.time()))).status_code, 503)
+            call.assert_not_called()

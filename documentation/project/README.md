@@ -8,6 +8,7 @@ For current implementation and release work, start with [the develop backlog](de
 - [MVP scope and decisions](scope-and-decisions.md): agreed direction, proposed behavior, exclusions, and open decisions.
 - [User stories and acceptance criteria](user-stories.md): reviewable outcomes to turn into implementation work.
 - [Draft project backlog](project-backlog.md): a complete starting list for review before creating Trello cards.
+- [Google sign-in](google-sign-in.md): enabling Continue with Google and how Google-only accounts are deleted.
 - [Delivery and collaboration](delivery-and-collaboration.md): proposed dependencies, verification, and team workflow.
 - [Design references](design/README.md): the selected desktop prototype, mobile sketches, and implementation guidance.
 

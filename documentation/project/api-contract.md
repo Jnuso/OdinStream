@@ -45,7 +45,7 @@ The send endpoint allows 20 requests per minute per client IP and 10 new shares 
 | PUT | `/api/me/setup` | Requires `username` and `visibility`; accepts optional `favorite_genres` and `streaming_services` arrays. Saves all in one transaction. |
 | GET | `/api/me` | Returns the verified owner's `id` and `email`. |
 | GET / PUT | `/api/me/preferences` | Gets or replaces `favorite_genres` and `streaming_services`, currently arrays of supported display names. |
-| DELETE | `/api/me` | Accepts `{"password":"..."}`, reauthenticates and requests deletion from Supabase Auth. Returns 204 only on success. |
+| DELETE | `/api/me` | Accepts `{"password":"..."}`, reauthenticates and requests deletion from Supabase Auth. Accounts that sign in only with Google send `{}` instead; they must have completed a Google sign-in within 10 minutes or receive `401 reauthentication_required`, and password accounts sending `{}` receive `422 password_required`. Returns 204 only on success. See [Google sign-in](google-sign-in.md). |
 
 New users must explicitly choose public/private and a unique username before accessing signed-in app features. Usernames preserve case but are unique case-insensitively; they allow 3–30 ASCII letters, digits, dots or underscores. Incomplete profiles are private and hidden. Existing accounts keep their visibility when migrated. Account deletion is tested with both mocked calls and real isolated local Auth/PostgreSQL. An already-issued token still passes local JWT checks after deletion, but the setup guard rejects protected app access when its profile is absent. Hosted deletion and external-data review remain required.
 
