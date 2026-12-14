@@ -9,7 +9,7 @@ import type { TitleSummary } from "../data/social";
 import Skeleton from "./Skeleton";
 import ShowProgress from "./ShowProgress";
 import { cachedCatalog } from "../data/catalogCache";
-import { createLibraryCache, fetchLibraryPage, libraryFilters, viewingStatuses,
+import { createLibraryCache, fetchLibraryPage, libraryFilters, viewingStatusLabels, viewingStatuses,
   type LibraryFilter, type LibraryMedia, type SavedEntry as Entry } from "../data/libraryCache";
 
 type Season = { season_number: number; name: string; episode_count: number };
@@ -276,11 +276,15 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
     const isExpanded = expanded === item.id;
     const renderRow = (nextEpisode?: ReactNode, quickAction?: ReactNode) => <div className="library-row">
       <div className="library-title">
+        <span className="library-status-badge">{viewingStatusLabels[item.status] ?? item.status}</span>
         {item.media_type === "tv" ? <button type="button" className="library-progress-trigger"
           aria-label={`Episode progress for ${name}`} aria-expanded={isExpanded}
           onClick={() => setExpanded(isExpanded ? null : item.id)}>
-          <Poster name={name} posterPath={item.title?.poster_path ?? null} size="w185" />
-        </button> : <Poster name={name} posterPath={item.title?.poster_path ?? null} size="w185" />}
+          <Poster name={name} posterPath={item.title?.poster_path ?? null} size="w342" />
+        </button> : <RouteLink className="library-poster-link" aria-label={`Open ${name}`}
+          to={{ name: "title", mediaType: item.media_type, id: item.tmdb_id }}>
+          <Poster name={name} posterPath={item.title?.poster_path ?? null} size="w342" />
+        </RouteLink>}
         <div>
           <RouteLink className="library-title-link" to={{ name: "title", mediaType: item.media_type, id: item.tmdb_id }}>{name}</RouteLink>
           {nextEpisode}

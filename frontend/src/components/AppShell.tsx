@@ -47,6 +47,13 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
     }}>Skip to content</a>
     <header className="app-topbar">
       <RouteLink className="app-brand" to={{ name: "home" }}><BrandWordmark /></RouteLink>
+      <nav className="app-navigation" aria-label="Main navigation">
+        {tabs.map(tab => <RouteLink key={tab.page} to={tab.to} aria-current={page === tab.page || page === "stats" && tab.page === "library" ? "page" : undefined}>
+          <NavIcon name={tab.icon} /><span>{tab.label}</span>
+          {tab.page === "community" && <NotificationBadge count={unseenShares + unreadMessages}
+            label={`${unreadMessages} unread ${unreadMessages === 1 ? "message" : "messages"} and ${unseenShares} unseen ${unseenShares === 1 ? "recommendation" : "recommendations"}`} />}
+        </RouteLink>)}
+      </nav>
       <form className="app-search" role="search" onSubmit={event => {
         event.preventDefault();
         if (draft.trim()) onSearch(draft.trim());
@@ -65,7 +72,7 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
         <div className="avatar-menu-panel">
           <RouteLink onClick={closeMenu} to={{ name: "profile", id: "me", section: "overview" }}>Profile</RouteLink>
           <div className="avatar-menu-settings">
-            <RouteLink onClick={closeMenu} to={{ name: "profile", id: "me", section: "settings" }}>Settings</RouteLink>
+            <RouteLink onClick={closeMenu} to={{ name: "profile", id: "me", section: "settings", settingsSection: "profile" }}>Settings</RouteLink>
             {requestCount > 0 && <RouteLink className="avatar-menu-requests"
               aria-label={`Follow requests${pendingLabel}`} onClick={closeMenu}
               to={{ name: "profile", id: "me", section: "settings", settingsSection: "people" }}>
@@ -76,13 +83,6 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
         </div>
       </OverflowMenu> : <RouteLink className="secondary app-sign-in" to={{ name: "account" }}>Sign in</RouteLink>}
     </header>
-    <nav className="app-navigation" aria-label="Main navigation">
-      {tabs.map(tab => <RouteLink key={tab.page} to={tab.to} aria-current={page === tab.page || page === "stats" && tab.page === "library" ? "page" : undefined}>
-        <NavIcon name={tab.icon} /><span>{tab.label}</span>
-        {tab.page === "community" && <NotificationBadge count={unseenShares + unreadMessages}
-          label={`${unreadMessages} unread ${unreadMessages === 1 ? "message" : "messages"} and ${unseenShares} unseen ${unseenShares === 1 ? "recommendation" : "recommendations"}`} />}
-      </RouteLink>)}
-    </nav>
     <main id="main" className="app-main" tabIndex={-1}>
       {children}
       <footer>

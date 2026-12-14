@@ -1,15 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { cachedCatalog } from "../data/catalogCache";
+import { cachedCatalog, catalogImageUrl } from "../data/catalogCache";
 import type { createLibraryCache, SavedEntry } from "../data/libraryCache";
 import { useServicesFilter } from "./ServicesFilter";
 import type { createRecommendationCaches, TitleSummary } from "../data/social";
 import Picks from "./Picks";
 import RouteLink from "./RouteLink";
+import ProviderBadge from "./ProviderBadge";
 import Poster from "./Poster";
 import ShowProgress from "./ShowProgress";
 import Skeleton from "./Skeleton";
 
-type Show = TitleSummary & { series_status?: string; seasons: { season_number: number; name: string; episode_count: number }[] };
+type Show = TitleSummary & {
+  backdrop_path?: string | null;
+  availability?: { flatrate?: string[] };
+  series_status?: string;
+  seasons: { season_number: number; name: string; episode_count: number }[];
+};
 
 function ContinueCard({ entry, token, progressVersion, onChange }: {
   entry: SavedEntry; token: string; progressVersion: number; onChange: () => void;
@@ -28,20 +34,25 @@ function ContinueCard({ entry, token, progressVersion, onChange }: {
 
   const name = title?.name ?? `TV show · TMDB ${entry.tmdb_id}`;
   return <ShowProgress token={token} entry={{ ...entry, title }} expanded={false} onActivityChange={onChange} version={progressVersion} quickMark quickFallback={cardButton}
-    renderRow={(next, quickAction) => <article className="continue-item" aria-label={name}>
-      <RouteLink ref={cardButton} className="continue-card" to={{ name: "title", mediaType: "tv", id: entry.tmdb_id, section: "progress" }}>
-      <Poster name={name} posterPath={title?.poster_path ?? null} size="w185" />
-      <span className="continue-card-copy">
-        <strong>{name}</strong>
-        {title ? next : <small>{titleFailed ? "Couldn’t load show details." : "Loading show details…"}</small>}
-      </span>
-      </RouteLink>
-      {quickAction}
-      {titleFailed && <button type="button" className="secondary" onClick={() => {
-        setTitleFailed(false);
-        setTitleAttempt(value => value + 1);
-      }}>Retry show details</button>}
-    </article>} />;
+    renderRow={(next, quickAction, stillPath) => {
+      const artwork = stillPath || title?.backdrop_path;
+      return <article className="continue-item" aria-label={name}>
+        <RouteLink ref={cardButton} className="continue-card" to={{ name: "title", mediaType: "tv", id: entry.tmdb_id, section: "progress" }}>
+          {artwork ? <img className="episode-art" alt="" src={catalogImageUrl(artwork, "w780")} loading="lazy" />
+            : <Poster name={name} posterPath={title?.poster_path ?? null} size="w342" />}
+          <ProviderBadge mediaType="tv" id={entry.tmdb_id} providers={title?.availability?.flatrate ?? []} />
+          <span className="continue-card-copy">
+            <strong>{name}</strong>
+            {title ? next : <small>{titleFailed ? "Couldn’t load show details." : "Loading show details…"}</small>}
+          </span>
+        </RouteLink>
+        {quickAction}
+        {titleFailed && <button type="button" className="secondary" onClick={() => {
+          setTitleFailed(false);
+          setTitleAttempt(value => value + 1);
+        }}>Retry show details</button>}
+      </article>;
+    }} />;
 }
 
 function ContinueWatching({ token, cache, version, progressVersion, onOpenLibrary, onChange }: {

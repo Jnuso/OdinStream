@@ -19,6 +19,7 @@ export type Availability = {
   theatrical?: { status: "upcoming"; release_date: string } | { status: "in_theaters" };
 };
 export type Details = Title & {
+  backdrop_path?: string | null;
   tmdb_vote_average?: number | null;
   runtime: number | null;
   series_status?: string;

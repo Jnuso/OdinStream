@@ -14,9 +14,9 @@ Application errors return `{"error":"code", "message":"Readable message"}`. Vali
 | --- | --- | --- |
 | GET | `/api/catalog/search?query=...&page=1` | Public TMDB multi-search. `items` contains movies and TV only; `page` and `total_pages` are TMDB search pages. |
 | GET | `/api/me/catalog/search?query=...&page=1` | Signed-in search filtered to titles included with the user's selected services in the US. Requires at least one saved service. Each match includes a `subscription_providers` list of the matching provider names when TMDB supplies them. |
-| GET | `/api/catalog/{movie_or_tv}/{tmdb_id}?region=US` | Public title metadata, seasons, and streaming, rental, and purchase providers for one country (two-letter ISO 3166-1 code, default `US`). |
+| GET | `/api/catalog/{movie_or_tv}/{tmdb_id}?region=US` | Public title metadata including nullable `backdrop_path`, seasons, and streaming, rental, and purchase providers for one country (two-letter ISO 3166-1 code, default `US`). |
 | GET | `/api/catalog/{movie_or_tv}/{tmdb_id}/availability?region=GB` | Watch options for another country without reloading the rest of the details. Reuses the cached TMDB title response. |
-| GET | `/api/catalog/tv/{tmdb_id}/seasons/{season_number}` | Public episode metadata. |
+| GET | `/api/catalog/tv/{tmdb_id}/seasons/{season_number}` | Public episode metadata including nullable `still_path` for each episode. |
 
 `GET /api/catalog/streaming-services/popular` returns the default U.S. service choices as `{ "items": ["Netflix", ...] }`. `GET /api/catalog/streaming-services?view=directory` returns the selectable service directory, and `/api/catalog/streaming-services/search?q=...` returns up to 12 matches (query limit 100 characters). Without `view`, the original service-list endpoint returns the ranked provider list. Search and the directory can depend on TMDB availability; the popular list supplies the default choices without a catalog lookup.
 

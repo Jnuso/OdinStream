@@ -1,3 +1,4 @@
+import { catalogImageUrl } from "../data/catalogCache";
 import { useLibraryEntry, useReviews, useTitleDetails, useWatchRegion } from "./useTitlePageData";
 import { useEffect, useId, useRef, useState } from "react";
 import RouteLink from "../components/RouteLink";
@@ -157,6 +158,8 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
       : !detail ? <Skeleton label="Loading title details…" variant="rows" count={1} waking />
       : <>
           <div className="catalog-detail">
+            {detail.backdrop_path && <img className="title-backdrop" alt=""
+              src={catalogImageUrl(detail.backdrop_path, "w780")} />}
             <CatalogImagePreview name={detail.name} path={detail.poster_path} kind="poster">
               <Poster name={detail.name} posterPath={detail.poster_path} size="w342" />
             </CatalogImagePreview>

@@ -205,6 +205,10 @@ export default function Profile({
 
   return (
     <div className="profile-page">
+      {!showOverview && onSectionChange && <div className="page-heading settings-heading">
+        <h1>Settings</h1>
+        <button className="text-button" onClick={() => onSectionChange("overview")}>View profile →</button>
+      </div>}
       <section className="profile-header" aria-label={`${profile.display_name} profile`}>
         <div className="profile-intro">
           {!isSelf && pictureUrl ? <ImagePreview label={`profile photo for ${profile.display_name}`} src={pictureUrl}
@@ -281,7 +285,7 @@ export default function Profile({
           people: settings?.people,
           data: settings?.data,
           account: settings?.account,
-          profile: <ProfileEditor token={token} profile={profile} onSaved={() => {
+          profile: <ProfileEditor pictureUrl={pictureUrl} token={token} profile={profile} onSaved={() => {
             setAttempt(value => value + 1);
           }} onPersisted={() => {
             ownProfile?.summary.invalidate();

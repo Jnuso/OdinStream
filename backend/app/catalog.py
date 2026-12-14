@@ -667,6 +667,7 @@ def title_details(media_type: MediaType, tmdb_id: int,
                         "episode_count": count if type(count) is int and count >= 0 else 0})
     return {
         **summarize(data, media_type),
+        "backdrop_path": data.get("backdrop_path"),
         "tmdb_vote_average": tmdb_vote_average,
         "series_status": data.get("status") if media_type == "tv" else None,
         "next_episode_air_date": next_episode.get("air_date") if isinstance(next_episode, dict) else None,
@@ -748,6 +749,7 @@ def season_details(tmdb_id: int, season_number: int) -> dict:
     for episode in verified_season_episodes(data, season_number):
         episodes.append({
             "episode_number": episode["episode_number"],
+            "still_path": episode.get("still_path"),
             "name": episode["name"] if isinstance(episode.get("name"), str) else None,
             "overview": episode["overview"] if isinstance(episode.get("overview"), str) else "",
             "air_date": episode["air_date"] if isinstance(episode.get("air_date"), str) else None,

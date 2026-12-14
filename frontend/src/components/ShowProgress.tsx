@@ -4,16 +4,16 @@ import Skeleton from "./Skeleton";
 import { cachedCatalog } from "../data/catalogCache";
 
 type Watched = { season_number: number; episode_number: number };
-type Episode = { episode_number: number; name: string; air_date?: string | null };
+type Episode = { still_path?: string | null; episode_number: number; name: string; air_date?: string | null };
 type Season = { season_number: number; name: string; episode_count: number };
 type Progress = { items: Watched[]; last_watched: Watched | null };
 type Entry = { id: string; tmdb_id: number; status?: string; title?: { seasons: Season[]; series_status?: string } };
-type Next = { label: string; detail: string; progress?: Progress; target?: Watched; season?: number; retry?: boolean };
+type Next = { stillPath?: string | null; label: string; detail: string; progress?: Progress; target?: Watched; season?: number; retry?: boolean };
 
 export default function ShowProgress({ entry, token, expanded, onActivityChange, renderRow, renderPanel,
   showNext = true, quickMark = false, quickFallback, libraryRow = false, version = 0 }: {
   entry: Entry; token: string; expanded: boolean; onActivityChange?: () => void;
-  renderRow?: (nextEpisode?: ReactNode, quickAction?: ReactNode) => ReactNode;
+  renderRow?: (nextEpisode?: ReactNode, quickAction?: ReactNode, stillPath?: string | null) => ReactNode;
   renderPanel?: (panel: ReactNode) => ReactNode;
   showNext?: boolean;
   quickMark?: boolean;
@@ -99,7 +99,7 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
             const target = { season_number: item.season_number, episode_number: following.episode_number };
             const today = new Date().toLocaleDateString("sv-SE");
             const canMark = !following.air_date || following.air_date <= today;
-            publishNext({ label, detail: prefix + label, progress, season: item.season_number, target: canMark ? target : undefined });
+            publishNext({ label, stillPath: following.still_path, detail: prefix + label, progress, season: item.season_number, target: canMark ? target : undefined });
             return;
           }
         }
@@ -194,11 +194,11 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
   const nextEpisode = showNext && entry.status !== "completed"
     ? <>
         <span className="library-next">{next?.label ?? <span className="next-placeholder" aria-label="Finding next episode" />}</span>
-        {libraryRow && nextSeason && nextSeason.episode_count > 0 && <div className="library-season-progress">
+        {(libraryRow || quickMark) && nextSeason && nextSeason.episode_count > 0 && <span className="library-season-progress">
           <progress aria-label={`Season ${nextSeason.season_number} episodes watched`}
             value={Math.min(seasonWatched, nextSeason.episode_count)} max={nextSeason.episode_count} />
           <small>Season {nextSeason.season_number}, {seasonWatched} of {nextSeason.episode_count} watched</small>
-        </div>}
+        </span>}
       </>
     : undefined;
   const target = next?.target;
@@ -222,7 +222,7 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
     {!expanded && retryNext}
   </>;
   const panel = expanded && <div className="episode-progress" aria-busy={busy}>
-      <h3>Episode progress</h3>
+      {libraryRow && <h3>Episode progress</h3>}
       {progress && <p>{watched.length} episode{watched.length === 1 ? "" : "s"} marked watched. {next?.detail}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {retryProgress}
@@ -241,7 +241,7 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
       </div>}
     </div>;
   return <>
-    {renderRow ? renderRow(nextEpisode, quickAction) : nextEpisode}
+    {renderRow ? renderRow(nextEpisode, quickAction, nextSeason ? next?.stillPath : null) : nextEpisode}
     {expanded && (renderPanel ? renderPanel(panel) : panel)}
   </>;
 }

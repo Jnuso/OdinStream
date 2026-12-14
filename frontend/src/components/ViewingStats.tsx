@@ -79,7 +79,9 @@ export default function ViewingStats({ token, cache, onLibrary }: {
         <section><h2>Estimated viewing time</h2><strong className="stats-value">{catalog.runtime_titles ? formatTime(catalog.minutes) : "—"}</strong>
           <p className="muted">Runtime available for {catalog.runtime_titles} of {first.titles} titles.</p></section>
         <section><h2>Top genres</h2>
-          {topGenres.length ? <ol className="stats-counts">{topGenres.map(({ name, count }) => <li key={name}><span>{name}</span><strong>{count}</strong></li>)}</ol>
+          {topGenres.length ? <ol className="stats-counts">{topGenres.map(({ name, count }) => <li key={name}><span>{name}</span>
+            <span className="stats-bar" aria-hidden="true"><span style={{ width: `${count / Math.max(1, topGenres[0].count) * 100}%` }} /></span>
+            <strong>{count}</strong></li>)}</ol>
             : <p className="muted">No genres available yet.</p>}
           {!!topGenres.length && <p className="muted">Genre data available for {catalog.genre_titles} of {first.titles} titles.</p>}
         </section>

@@ -17,6 +17,7 @@ import LibraryImport from "./components/LibraryImport";
 import ReviewComposer from "./components/ReviewComposer";
 import { ServicesFilterProvider } from "./components/ServicesFilter";
 import "./DesignSystem.css";
+import "./Desktop.css";
 
 export default function App() {
   const { route } = useRoute();
