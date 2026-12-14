@@ -310,6 +310,8 @@
 
 @media (max-width: 1030px) {
   .profile-overview-panels { grid-template-columns: minmax(0, 1fr); }
+  /* Keep View stats stationary while favorites load or wrap onto another row. */
+  .profile-watch-summary { grid-row: 1; }
 }
 
 @media (max-width: 640px) {

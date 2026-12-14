@@ -366,3 +366,40 @@ test("shows episode artwork and season progress, then previews unsaved profile e
   await expect(page.getByRole("button", { name: "Save profile" })).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("keeps View stats stationary while favorites load", async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 319, height: 480 });
+  const favorites = Promise.withResolvers<void>();
+  await page.route("**/auth/v1/**", route => route.fulfill({ json: {
+    access_token: accessToken, refresh_token: "fixture-refresh", expires_in: 3600, token_type: "bearer", user,
+  } }));
+  await page.route("**/api/**", async route => {
+    const { pathname } = new URL(route.request().url());
+    const json = (data: unknown) => route.fulfill({ json: data });
+    if (pathname === "/api/me/setup") return json({ setup_complete: true });
+    if (pathname === "/api/me/profile") return json({
+      id: user.id, display_name: "Fixture Viewer", handle: "viewer", bio: "", visibility: "public",
+      post_count: 0, follower_count: 0, following_count: 0,
+    });
+    if (pathname === "/api/me/favorite-titles") {
+      await favorites.promise;
+      return json({ items: [movie] });
+    }
+    if (pathname === "/api/me/stats") return json({
+      titles: 0, movies: 0, shows: 0, ratings: [], next_offset: null,
+      catalog: { minutes: 0, runtime_titles: 0, genre_titles: 0, genres: [] },
+    });
+    return json({ items: [], unseen_count: 0 });
+  });
+  await signIn(page);
+  await page.goto("/#/profile/me");
+  const stats = page.getByRole("button", { name: "View stats" });
+  await expect(page.getByText("Loading favorites…")).toBeVisible();
+  await expect(page.getByText("Movies watched")).toBeVisible();
+  const before = await stats.boundingBox();
+  favorites.resolve();
+  await expect(page.getByText("The Matrix", { exact: true }).first()).toBeVisible();
+  expect((await stats.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+  await stats.click();
+  await expect(page.getByRole("heading", { name: "Viewing stats" })).toBeVisible();
+});

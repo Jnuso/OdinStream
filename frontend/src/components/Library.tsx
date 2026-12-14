@@ -214,8 +214,10 @@ export default function Library({ token, cache, version = 0, progressVersion, ro
     <div className="page-heading">
       <div>
         <h1 ref={libraryHeading} tabIndex={-1}>My Library</h1>
-        {token && loadedFilter === firstPage && <span className="library-count">
-          {visible.length}{nextOffset !== null ? "+" : ""} {visible.length === 1 && nextOffset === null ? "title" : "titles"}
+        {token && <span className="library-count">
+          {loadedFilter === firstPage
+            ? <>{visible.length}{nextOffset !== null ? "+" : ""} {visible.length === 1 && nextOffset === null ? "title" : "titles"}</>
+            : "\u00a0"}
         </span>}
       </div>
       {token && <OverflowMenu menuRef={headerMenu} className="library-row-menu" label="Library options"

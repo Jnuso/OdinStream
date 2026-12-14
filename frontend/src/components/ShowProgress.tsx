@@ -10,9 +10,10 @@ type Progress = { items: Watched[]; last_watched: Watched | null };
 type Entry = { id: string; tmdb_id: number; status?: string; title?: { seasons: Season[]; series_status?: string } };
 type Next = { stillPath?: string | null; label: string; detail: string; progress?: Progress; target?: Watched; season?: number; retry?: boolean };
 
-export default function ShowProgress({ entry, token, expanded, onActivityChange, renderRow, renderPanel,
+export default function ShowProgress({ entry, token, expanded, onActivityChange, onStatusSaved, renderRow, renderPanel,
   showNext = true, quickMark = false, quickFallback, libraryRow = false, version = 0 }: {
   entry: Entry; token: string; expanded: boolean; onActivityChange?: () => void;
+  onStatusSaved?: (status: "watching" | "completed") => void;
   renderRow?: (nextEpisode?: ReactNode, quickAction?: ReactNode, stillPath?: string | null) => ReactNode;
   renderPanel?: (panel: ReactNode) => ReactNode;
   showNext?: boolean;
@@ -150,6 +151,7 @@ export default function ShowProgress({ entry, token, expanded, onActivityChange,
         if (entry.status !== status) {
           try {
             await api(`/api/me/saved-titles/${entry.id}`, token, { method: "PATCH", body: JSON.stringify({ status }) });
+            if (mounted.current) onStatusSaved?.(status);
           } catch {
             if (mounted.current) setError("Episode saved. Couldn’t update the show’s status.");
           }

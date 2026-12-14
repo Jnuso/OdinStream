@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { avatarColor, episodeLabel, fetchProfilePicture, formatYear, initials, type Review } from "../data/social";
 import { cachedCatalog } from "../data/catalogCache";
 import { api } from "../data/api";
+import Modal from "./Modal";
 import Poster from "./Poster";
 import reviewAvatar from "../assets/review-avatar.svg";
 
@@ -39,6 +40,8 @@ export default function ReviewCard({
   const reviewText = useRef<HTMLParagraphElement>(null);
   const revealTrigger = useRef<HTMLButtonElement | null>(null);
   const [reportState, setReportState] = useState<"idle" | "saving" | "sent" | "error">("idle");
+  const [confirmReport, setConfirmReport] = useState(false);
+  const cancelReport = useRef<HTMLButtonElement>(null);
   const reportPending = useRef(false);
   const [voteState, setVoteState] = useState<"idle" | "saving" | "error">("idle");
   const votePending = useRef(false);
@@ -110,10 +113,20 @@ export default function ReviewCard({
   }
   const reportAction = canReport && <div className="post-report">
     <button type="button" className="text-button" aria-disabled={reportState === "saving" || reportState === "sent"}
-      onClick={() => void report()}>
+      onClick={() => {
+        if (reportState === "idle" || reportState === "error") setConfirmReport(true);
+      }}>
       {reportState === "sent" ? "Report sent" : reportState === "saving" ? "Sending report…"
         : reportState === "error" ? "Retry report" : "Report review"}
     </button>
+    {confirmReport && <Modal label="Report review" initialFocus={cancelReport} onClose={() => setConfirmReport(false)}>
+      <h2>Report this review?</h2>
+      <p>Send a report about the review of {post.title_name} by {post.author.display_name} to the moderation team?</p>
+      <div className="confirmation-actions">
+        <button ref={cancelReport} type="button" className="secondary" onClick={() => setConfirmReport(false)}>Cancel</button>
+        <button type="button" className="primary" onClick={() => { setConfirmReport(false); void report(); }}>Send report</button>
+      </div>
+    </Modal>}
     <span className="sr-only" role="status">{reportState === "sent" ? "Report sent" : ""}</span>
     {reportState === "error" && <span className="form-error" role="alert">Couldn’t send the report. Please try again.</span>}
   </div>;

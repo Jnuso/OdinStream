@@ -116,6 +116,33 @@ it("reuses public metadata already loaded by another title surface", async () =>
   expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/catalog/tv/42"))).toHaveLength(1);
 });
 
+it.each(["watching", "completed", "failed"])("syncs the title selector after episode progress (%s)", async outcome => {
+  const entry = { id: "show", media_type: "tv", tmdb_id: 42, status: "watchlist" };
+  const watched = { season_number: 1, episode_number: 1 };
+  let marked = false;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/catalog/tv/42") return Response.json({
+      ...title, series_status: outcome === "completed" ? "Ended" : "Returning Series",
+      seasons: [{ season_number: 1, name: "Season 1", episode_count: 1 }],
+    });
+    if (path === "/api/me/saved-titles") return Response.json({ items: [entry] });
+    if (path.endsWith("/seasons/1")) return Response.json({ episodes: [{ episode_number: 1, name: "Pilot" }] });
+    if (init?.method === "PUT") { marked = true; return new Response(null, { status: 204 }); }
+    if (init?.method === "PATCH") return outcome === "failed" ? Response.json({}, { status: 503 })
+      : Response.json({ ...entry, status: outcome });
+    if (path.endsWith("/episodes")) return Response.json({ items: marked ? [watched] : [], last_watched: marked ? watched : null });
+    return Response.json({ items: [] });
+  }));
+  render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token="token" onClose={vi.fn()} />);
+  const selector = await screen.findByRole("combobox", { name: "Viewing status" }) as HTMLSelectElement;
+  expect(selector.value).toBe("watchlist");
+  fireEvent.click(await screen.findByRole("button", { name: "Season 1" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Pilot (E1)" }));
+  if (outcome === "failed") await screen.findByText(/Episode saved/);
+  await waitFor(() => expect(selector.value).toBe(outcome === "failed" ? "watchlist" : outcome));
+});
+
 it("reuses season data already loaded by episode progress", async () => {
   const seasonPath = "/api/catalog/tv/42/seasons/1";
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
