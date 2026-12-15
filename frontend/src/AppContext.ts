@@ -10,6 +10,7 @@ type AppModel = {
   signedIn: boolean;
   caches: ReturnType<typeof useAppCaches>;
   unseenShares: ReturnType<typeof useUnseenShares>;
+  unreadMessages: number;
   requests: ReturnType<typeof useFollowRequests>;
   shareToken: string | null;
   refreshShares: () => void;

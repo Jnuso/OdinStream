@@ -20,19 +20,20 @@ import RouteLink from "./components/RouteLink";
 import FollowRequests, { RequestBadge } from "./components/FollowRequests";
 import ShareInbox, { InboxTeaser } from "./components/ShareInbox";
 import Messages from "./components/Messages";
+import NotificationBadge from "./components/NotificationBadge";
+import Tabs from "./components/Tabs";
 
 function openProfile(id: string, section: ProfileSection = "overview", settingsSection?: ProfileSettingsSection) {
   navigateRoute({ name: "profile", id, section, settingsSection });
 }
 
 export default function AppRoutes({ route }: { route: Route }) {
-  const { token, viewerId, signedIn, caches, unseenShares, requests, shareToken, openLibraryImport,
+  const { token, viewerId, signedIn, caches, unseenShares, unreadMessages, requests, shareToken, openLibraryImport,
     editReview, writeReview, refreshShares, refreshMessages, account } = useAppContext();
   const activeScreen = useRef({ viewerId, route: route.name });
   useLayoutEffect(() => { activeScreen.current = { viewerId, route: route.name }; }, [viewerId, route.name]);
   const setPage = (name: "home" | "library" | "stats" | "account") => navigateRoute({ name });
   const signIn = () => setPage("account");
-  const openInbox = () => navigateRoute({ name: "activity", tab: "inbox" });
   const refreshSafety = () => { caches.refreshSocial(); refreshShares(); };
   const shareActions = shareToken ? { token: shareToken, onSaved: caches.refreshLibrary, onSharesChanged: refreshShares } : null;
 
@@ -70,24 +71,37 @@ export default function AppRoutes({ route }: { route: Route }) {
       }} />;
     case "account":
       return account();
-    case "activity": {
-      const feed = route.tab === "everyone" ? "public" : "following";
-      return <section className="activity-page">
-        <div className="page-heading"><h1>Activity</h1></div>
-        {token ? <Activity token={token} cache={caches.activity} viewerId={viewerId} scope={feed}
-          onScope={scope => navigateRoute({ name: "activity", tab: scope === "public" ? "everyone" : "following" })}
+    case "community": {
+      const view = route.tab === "everyone" ? "following" : route.tab;
+      let content;
+      if (route.tab === "messages") {
+        content = shareToken ? <Messages key={viewerId} token={shareToken} viewerId={viewerId} friendId={route.friend}
+          attach={route.attach} onRead={refreshMessages}
+          earlierRecommendations={shareActions && <ShareInbox {...shareActions} embedded />} />
+          : <SignInPrompt text="Sign in to message friends who follow you back." onSignIn={signIn} />;
+      } else {
+        content = token ? <Activity token={token} cache={caches.activity} viewerId={viewerId}
+          scope={route.tab === "everyone" ? "public" : "following"}
+          onScope={scope => navigateRoute({ name: "community", tab: scope === "public" ? "everyone" : "following" })}
           onEdit={editReview} onPostDeleted={caches.refreshReviews} onUpvotePersisted={caches.refreshSocial}
           reloadKey={caches.socialVersion}
-          inbox={shareActions ? { active: route.tab === "inbox", count: unseenShares.count, onOpen: openInbox, content: <ShareInbox key={viewerId} {...shareActions} /> } : undefined}
           people={<FindPeople key={viewerId} token={token} onOpenProfile={openProfile} onChange={caches.refreshSocial} />} />
-          : <SignInPrompt text="Sign in to see reviews from people you follow." onSignIn={signIn} />}
+          : <SignInPrompt text="Sign in to see reviews from people you follow." onSignIn={signIn} />;
+      }
+      return <section className="community-page">
+        <div className="page-heading"><h1>Community</h1></div>
+        <Tabs<"following" | "messages"> className="feed-tabs community-tabs" label="Community views"
+          active={view} onChange={tab => {
+            if (tab !== view) navigateRoute({ name: "community", tab });
+          }}
+          options={[
+            { id: "following", label: "Feed" },
+            { id: "messages", label: <>Messages <NotificationBadge count={unreadMessages + unseenShares.count}
+              label={`${unreadMessages} unread ${unreadMessages === 1 ? "message" : "messages"} and ${unseenShares.count} unseen ${unseenShares.count === 1 ? "recommendation" : "recommendations"}`} /></> },
+          ]} />
+        {content}
       </section>;
     }
-    case "messages":
-      return shareToken ? <Messages key={viewerId} token={shareToken} viewerId={viewerId} friendId={route.friend}
-        attach={route.attach} onRead={refreshMessages} />
-        : <section><div className="page-heading"><h1>Messages</h1></div>
-          <SignInPrompt text="Sign in to message friends who follow you back." onSignIn={signIn} /></section>;
     case "profile":
       return token ? <ProfileScreen key={`${viewerId}:${route.id}`} ownProfile={caches.profile} token={token} viewerId={viewerId} profileId={route.id}
         reloadKey={caches.socialVersion} onOpenProfile={openProfile} onEdit={editReview}

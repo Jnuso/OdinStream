@@ -27,12 +27,6 @@ export function fetchShareFriends(token: string, offset: number, signal?: AbortS
   return api<{ items: ShareFriend[]; next_offset: number | null }>(`/api/me/share-friends?offset=${offset}`, token, { signal });
 }
 
-export function sendTitleShare(token: string, mediaType: MediaType, id: number, recipientIds: string[], note: string) {
-  return api<{ sent: number; already_sent: number }>(`/api/titles/${mediaType}/${id}/shares`, token, {
-    method: "POST", body: JSON.stringify({ recipient_ids: recipientIds, note: note.trim() || null }),
-  });
-}
-
 export function fetchShares(token: string, unseenOnly: boolean, cursor: InboxCursor | null, signal?: AbortSignal) {
   const params = new URLSearchParams(unseenOnly ? { unseen_only: "true", limit: "6" } : {});
   if (cursor) {

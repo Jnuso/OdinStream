@@ -19,6 +19,7 @@ export type Availability = {
   theatrical?: { status: "upcoming"; release_date: string } | { status: "in_theaters" };
 };
 export type Details = Title & {
+  backdrop_path?: string | null;
   tmdb_vote_average?: number | null;
   runtime: number | null;
   series_status?: string;
@@ -184,7 +185,14 @@ export function useLibraryEntry(detail: Details | null, token: string | null, on
     }
   }
 
-  return { currentLibraryCheck, savedEntry, saving, saveMessage, saveStatus, retryLibrary: () => {
+  function syncProgressStatus(status: string) {
+    setLibraryCheck(check => check?.entry && check.token === token && check.entry.id === savedEntry?.id
+      ? { ...check, entry: { ...check.entry, status } } : check);
+    setMutation(previous => previous?.detail === detail && previous.token === token && !previous.pending
+      ? { ...previous, message: "Status changed to " + viewingStatusLabels[status] + "." } : previous);
+  }
+
+  return { currentLibraryCheck, savedEntry, saving, saveMessage, saveStatus, syncProgressStatus, retryLibrary: () => {
     setLibraryCheck(null);
     setLibraryRetry(value => value + 1);
   } };

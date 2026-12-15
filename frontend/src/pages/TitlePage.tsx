@@ -1,3 +1,4 @@
+import { catalogImageUrl } from "../data/catalogCache";
 import { useLibraryEntry, useReviews, useTitleDetails, useWatchRegion } from "./useTitlePageData";
 import { useEffect, useId, useRef, useState } from "react";
 import RouteLink from "../components/RouteLink";
@@ -96,7 +97,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
   const { detail, detailError, notFound, retryDetails } = useTitleDetails(selection);
   const { reviews, reviewError, retryReviews } = useReviews(detail ? reviewPath(detail) : null, token, reloadKey);
   const { region, availability, availableRegions, availabilityError, chooseRegion, retryAvailability } = useWatchRegion(detail);
-  const { currentLibraryCheck, savedEntry, saving, saveMessage, saveStatus, retryLibrary } =
+  const { currentLibraryCheck, savedEntry, saving, saveMessage, saveStatus, syncProgressStatus, retryLibrary } =
     useLibraryEntry(detail, token, onSaved);
   const cast = detail?.cast ?? [];
 
@@ -157,6 +158,8 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
       : !detail ? <Skeleton label="Loading title details…" variant="rows" count={1} waking />
       : <>
           <div className="catalog-detail">
+            {detail.backdrop_path && <img className="title-backdrop" alt=""
+              src={catalogImageUrl(detail.backdrop_path, "w780")} />}
             <CatalogImagePreview name={detail.name} path={detail.poster_path} kind="poster">
               <Poster name={detail.name} posterPath={detail.poster_path} size="w342" />
             </CatalogImagePreview>
@@ -205,7 +208,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
           {token && detail.media_type === "tv" && savedEntry?.id && <section ref={progress} className="title-progress" aria-label="Episode progress">
             <h2>Episode progress</h2>
             <ShowProgress key={savedEntry.id} token={token}
-              entry={{ ...savedEntry, title: detail }} expanded onActivityChange={onProgressChange} showNext={false} />
+              entry={{ ...savedEntry, title: detail }} expanded onStatusSaved={syncProgressStatus} onActivityChange={onProgressChange} showNext={false} />
           </section>}
           <div className="title-detail-panels">
             <section className="catalog-watch" aria-busy={!availability && !availabilityError}>

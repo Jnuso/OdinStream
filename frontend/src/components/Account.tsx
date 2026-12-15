@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../data/auth";
 import { googleSignInEnabled, signInWithGoogle, usesOnlyExternalSignIn } from "../data/googleAuth";
+import { cachedCatalog, catalogImageUrl } from "../data/catalogCache";
 import { ApiError, api } from "../data/api";
 import Skeleton from "./Skeleton";
 import BrandWordmark from "./BrandWordmark";
@@ -9,6 +10,27 @@ import FavoritesPicker from "./FavoritesPicker";
 import StreamingServicePicker from "./StreamingServicePicker";
 import { favoriteKey, fetchFavorites, type Favorite } from "../data/favorites";
 import { preferenceOptions, type createPreferencesCache, type Preferences } from "../data/preferencesCache";
+
+type Artwork = { poster_path?: string; backdrop_path?: string };
+
+function AccountArtwork() {
+  const [titles, setTitles] = useState<Artwork[]>([]);
+  useEffect(() => {
+    if (!window.matchMedia?.("(min-width: 1050px)").matches) return;
+    let active = true;
+    cachedCatalog<{ items: Artwork[] }>("/api/catalog/trending")
+      .then(data => { if (active) setTitles(data.items ?? []); })
+      .catch(() => { /* Artwork is optional when the catalog is offline. */ });
+    return () => { active = false; };
+  }, []);
+  const posters = titles.flatMap(item => item.poster_path ? [item.poster_path] : []).slice(0, 2);
+  const scene = titles.find(item => item.backdrop_path)?.backdrop_path;
+  if (posters.length < 2 || !scene) return null;
+  return <div className="account-art" aria-hidden="true">
+    {posters.map((path, index) => <img key={index} alt="" src={catalogImageUrl(path, "w342")} />)}
+    <img alt="" src={catalogImageUrl(scene, "w780")} />
+  </div>;
+}
 
 export function AccountFavorites({ token, onChange, onPersisted }: {
   token: string; onChange?: () => void; onPersisted?: () => void;
@@ -383,26 +405,29 @@ export default function Account({ session, recovery, callbackError, onClearCallb
     </details> : <DeleteAccount key={session.user.id} token={session.access_token} onDeleted={onDeleted} passwordless={googleOnly} />}
   </section>;
 
-  return <section className="account-page account-auth">
-    <div className="account-auth-brand"><BrandWordmark large /></div>
-    <span className="eyebrow">Your next watch starts here</span><h1>{mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : mode === "recovery" ? "Choose a new password" : "Welcome back"}</h1><p className="muted">{mode === "signup" ? "Save your favorites and share what’s worth watching." : mode === "signin" ? "Sign in to your library, reviews, and picks." : "Let’s get you back into your account."}</p>
-    <form className="composer account-form" onSubmit={submit}>
-      {mode !== "recovery" && <><label htmlFor="account-email">Email</label><input id="account-email" type="email" value={email} onChange={e => setEmail(e.target.value)} required disabled={busy} autoComplete="email" /></>}
-      {mode !== "reset" && <><label htmlFor="account-password">Password</label><input id="account-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required disabled={busy} minLength={mode === "signin" ? 1 : 8} autoComplete={mode === "signin" ? "current-password" : "new-password"} /></>}
-      {(error || callbackError) && <p className="form-error" role="alert">{error || callbackError}</p>}{message && <p role="status">{message}</p>}
-      <button ref={submitButton} className="primary" aria-disabled={busy} type="submit">{mode === "signup" ? "Create account" : mode === "reset" ? "Send reset link" : mode === "recovery" ? "Update password" : "Sign in"}</button>
-    </form>
-    {googleSignInEnabled && (mode === "signin" || mode === "signup") && <div className="account-oauth">
-      <span className="account-oauth-divider" aria-hidden="true">or</span>
-      <button type="button" className="secondary account-google" aria-disabled={busy} onClick={continueWithGoogle}>
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
-        Continue with Google
-      </button>
-    </div>}
-    {mode !== "recovery" && <div className="account-actions">
-      <button className="secondary" disabled={busy} onClick={() => { setMode(mode === "signup" ? "signin" : "signup"); setError(""); setMessage(""); }}>{mode === "signup" ? "Sign in" : "Create account"}</button>
-      <button className="secondary" disabled={busy} onClick={() => { setMode(mode === "reset" ? "signin" : "reset"); setError(""); setMessage(""); }}>{mode === "reset" ? "Back to sign in" : "Forgot password?"}</button>
-      <button className="secondary" disabled={!email} aria-disabled={busy} onClick={resend}>Resend confirmation</button>
-    </div>}
-  </section>;
+  return <div className="account-access">
+    <AccountArtwork />
+    <section className="account-page account-auth">
+      <div className="account-auth-brand"><BrandWordmark large /></div>
+      <span className="eyebrow">Your next watch starts here</span><h1>{mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : mode === "recovery" ? "Choose a new password" : "Welcome back"}</h1><p className="muted">{mode === "signup" ? "Save your favorites and share what’s worth watching." : mode === "signin" ? "Sign in to your library, reviews, and picks." : "Let’s get you back into your account."}</p>
+      <form className="composer account-form" onSubmit={submit}>
+        {mode !== "recovery" && <><label htmlFor="account-email">Email</label><input id="account-email" type="email" value={email} onChange={e => setEmail(e.target.value)} required disabled={busy} autoComplete="email" /></>}
+        {mode !== "reset" && <><label htmlFor="account-password">Password</label><input id="account-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required disabled={busy} minLength={mode === "signin" ? 1 : 8} autoComplete={mode === "signin" ? "current-password" : "new-password"} /></>}
+        {(error || callbackError) && <p className="form-error" role="alert">{error || callbackError}</p>}{message && <p role="status">{message}</p>}
+        <button ref={submitButton} className="primary" aria-disabled={busy} type="submit">{mode === "signup" ? "Create account" : mode === "reset" ? "Send reset link" : mode === "recovery" ? "Update password" : "Sign in"}</button>
+      </form>
+      {googleSignInEnabled && (mode === "signin" || mode === "signup") && <div className="account-oauth">
+        <span className="account-oauth-divider" aria-hidden="true">or</span>
+        <button type="button" className="secondary account-google" aria-disabled={busy} onClick={continueWithGoogle}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+          Continue with Google
+        </button>
+      </div>}
+      {mode !== "recovery" && <div className="account-actions">
+        <button className="secondary" disabled={busy} onClick={() => { setMode(mode === "signup" ? "signin" : "signup"); setError(""); setMessage(""); }}>{mode === "signup" ? "Sign in" : "Create account"}</button>
+        <button className="secondary" disabled={busy} onClick={() => { setMode(mode === "reset" ? "signin" : "reset"); setError(""); setMessage(""); }}>{mode === "reset" ? "Back to sign in" : "Forgot password?"}</button>
+        <button className="secondary" disabled={!email} aria-disabled={busy} onClick={resend}>Resend confirmation</button>
+      </div>}
+    </section>
+  </div>;
 }

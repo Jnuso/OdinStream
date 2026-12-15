@@ -116,6 +116,33 @@ it("reuses public metadata already loaded by another title surface", async () =>
   expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/catalog/tv/42"))).toHaveLength(1);
 });
 
+it.each(["watching", "completed", "failed"])("syncs the title selector after episode progress (%s)", async outcome => {
+  const entry = { id: "show", media_type: "tv", tmdb_id: 42, status: "watchlist" };
+  const watched = { season_number: 1, episode_number: 1 };
+  let marked = false;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/catalog/tv/42") return Response.json({
+      ...title, series_status: outcome === "completed" ? "Ended" : "Returning Series",
+      seasons: [{ season_number: 1, name: "Season 1", episode_count: 1 }],
+    });
+    if (path === "/api/me/saved-titles") return Response.json({ items: [entry] });
+    if (path.endsWith("/seasons/1")) return Response.json({ episodes: [{ episode_number: 1, name: "Pilot" }] });
+    if (init?.method === "PUT") { marked = true; return new Response(null, { status: 204 }); }
+    if (init?.method === "PATCH") return outcome === "failed" ? Response.json({}, { status: 503 })
+      : Response.json({ ...entry, status: outcome });
+    if (path.endsWith("/episodes")) return Response.json({ items: marked ? [watched] : [], last_watched: marked ? watched : null });
+    return Response.json({ items: [] });
+  }));
+  render(<TitleDetails selection={{ media_type: "tv", id: 42 }} token="token" onClose={vi.fn()} />);
+  const selector = await screen.findByRole("combobox", { name: "Viewing status" }) as HTMLSelectElement;
+  expect(selector.value).toBe("watchlist");
+  fireEvent.click(await screen.findByRole("button", { name: "Season 1" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Pilot (E1)" }));
+  if (outcome === "failed") await screen.findByText(/Episode saved/);
+  await waitFor(() => expect(selector.value).toBe(outcome === "failed" ? "watchlist" : outcome));
+});
+
 it("reuses season data already loaded by episode progress", async () => {
   const seasonPath = "/api/catalog/tv/42/seasons/1";
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -320,16 +347,13 @@ it.each([false, true])("refreshes persisted people favorites across token renewa
 });
 
 it("loads Continue watching on Home and waits to fetch Activity until it opens", async () => {
-  let resolveTrending!: (response: Response) => void;
   let resolveLibrary!: (response: Response) => void;
   let resolveFeed!: (response: Response) => void;
-  const trending = new Promise<Response>(resolve => { resolveTrending = resolve; });
   const library = new Promise<Response>(resolve => { resolveLibrary = resolve; });
   const feed = new Promise<Response>(resolve => { resolveFeed = resolve; });
   const order: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const path = new URL(String(input), "http://localhost").pathname;
-    if (path === "/api/catalog/trending") return trending;
     if (path === "/api/me/saved-titles") { order.push("library"); return library; }
     if (path === "/api/feed") { order.push("feed"); return feed; }
     if (path === `/api/profiles/${id}/posts`) order.push("profile");
@@ -341,11 +365,10 @@ it("loads Continue watching on Home and waits to fetch Activity until it opens",
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
   await screen.findByRole("heading", { name: "Home" });
   await waitFor(() => expect(order).toEqual(["library"]));
-  await act(async () => resolveTrending(Response.json({ items: [{ ...title, backdrop_path: "/hero.jpg" }] })));
   await act(async () => resolveLibrary(Response.json({ items: [] })));
   expect(order).toEqual(["library"]);
-  fireEvent.click(screen.getByRole("link", { name: "Activity", exact: true }));
-  await screen.findByRole("heading", { name: "Activity" });
+  fireEvent.click(screen.getByRole("link", { name: "Community", exact: true }));
+  await screen.findByRole("heading", { name: "Community" });
   await act(async () => resolveFeed(Response.json({ items: [post], next_offset: null })));
   await screen.findByRole("link", { name: "Open Severance details" });
   expect(order).toEqual(["library", "feed"]);
@@ -420,10 +443,13 @@ it("defaults Home to saved services, preserves the viewer's choice, and refreshe
       return Response.json(preferences);
     }
     if (url.pathname === "/api/me/recommendations") {
+      expect(url.searchParams.get("view")).toBe("home");
       const mode = url.searchParams.get("streaming_only") === "true" ? "Streaming" : "Unfiltered";
       const result = `${mode} ${preferences.streaming_services.includes("Max") ? "updated" : "original"}`;
       requests.push(result);
-      return Response.json({ basis: "popular", items: [{ ...title, name: result }] });
+      return Response.json({ basis: "popular", rows: [
+        { media_type: "tv", genre_id: 18, genre: "Drama", items: [{ ...title, name: result }] },
+      ] });
     }
     return Response.json({ items: [], next_offset: null });
   }));
@@ -637,7 +663,8 @@ it.each(["library", "activity", "profile/me"])("opens a title page and returns t
   await screen.findByRole("region", { name: "Severance details" });
   expect(window.location.hash).toBe("#/title/tv/42");
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  await waitFor(() => expect(window.location.hash).toBe(route === "library" ? "#/library/watchlist" : `#/${route}`));
+  const returnHash = route === "library" ? "#/library/watchlist" : route === "activity" ? "#/community" : `#/${route}`;
+  await waitFor(() => expect(window.location.hash).toBe(returnHash));
   if (route === "library") {
     expect(screen.getByRole("button", { name: "Watchlist", exact: true, pressed: true })).toBeTruthy();
     expect(fetchMock.mock.calls.filter(([input]) => {

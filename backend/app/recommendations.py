@@ -9,7 +9,7 @@ from itertools import islice
 import logging
 from threading import Lock
 from time import monotonic
-from typing import Iterable
+from typing import Iterable, Literal
 
 from fastapi import APIRouter, Depends, Query
 
@@ -21,6 +21,7 @@ from app.catalog import (
     cached_tmdb_response,
     merge_streaming_providers,
     needs_provider_catalog,
+    router as catalog_router,
     streaming_provider_ids,
     subscription_names,
     summarize,
@@ -99,6 +100,13 @@ GENRE_IDS: dict[str, dict[str, int]] = {
         "Action": 10759, "Fantasy": 10765, "Science Fiction": 10765,
     },
 }
+
+HOME_GENRES = {
+    "movie": ("Action", "Comedy", "Drama", "Animation", "Thriller", "Adventure"),
+    "tv": ("Crime", "Comedy", "Sci-Fi & Fantasy", "Drama", "Animation", "Mystery"),
+}
+HOME_ROWS_PER_TYPE = 3
+HOME_ROW_SIZE = 12
 
 @dataclass(frozen=True)
 class TMDBQuery:
@@ -188,7 +196,9 @@ class RecommendationLookups:
                     result_cache_hit: bool = False) -> None:
         with self._event_lock:
             events = self._events.copy()
-        count = len(result["items"]) if result is not None else 0
+        count = 0 if result is None else (
+            sum(len(row["items"]) for row in result["rows"]) if "rows" in result else len(result["items"])
+        )
         logger.info(
             "recommendations status=%d streaming_only=%s basis=%s requested=%d result_count=%d "
             "duration_ms=%.2f lookup_count=%d upstream_requests=%d cache_hits=%d "
@@ -924,19 +934,139 @@ def unfiltered_refill(lookups: RecommendationLookups, seeds: list[TitleSeed], ex
     return ranked
 
 
+def home_genre_choices(manual: list[tuple[str, str, int]],
+                       inferred: Counter[TitleKey]) -> dict[TitleKey, tuple[str, bool]]:
+    choices: dict[TitleKey, tuple[str, bool]] = {}
+    for kind, defaults in HOME_GENRES.items():
+        names = {genre_id: name for name, genre_id in reversed(GENRE_IDS[kind].items())}
+        ranked = {genre_id: True for media_type, _, genre_id in manual if media_type == kind}
+        for (media_type, genre_id), _ in inferred.most_common():
+            if media_type == kind and genre_id in names:
+                ranked.setdefault(genre_id, True)
+        for name in defaults:
+            ranked.setdefault(GENRE_IDS[kind][name], False)
+        for genre_id, personal in islice(ranked.items(), HOME_ROWS_PER_TYPE):
+            choices[kind, genre_id] = names[genre_id], personal
+    return choices
+
+
+def build_home_rows(lookups: RecommendationLookups, choices: dict[TitleKey, tuple[str, bool]], limit: int, *,
+                    providers: str = "", exclusions: CandidateExclusions | None = None,
+                    incomplete: bool = False) -> dict:
+    choices = choices.copy()
+    min_votes = STREAMING_FALLBACK_MIN_VOTES if providers else DISCOVER_MIN_VOTES
+    queries = {key: discover_query(*key, providers, min_votes=min_votes) for key in choices}
+    pages = lookups.fetch(queries.values(), reserve_time_fraction=FINAL_FALLBACK_TIME_FRACTION)
+    seen = set() if exclusions is None else exclusions.blocked.copy()
+    rows: dict[TitleKey, list[dict]] = {key: [] for key in choices}
+
+    # Give every genre a turn before allocating the next title to avoid
+    # draining a later row when the same title appears in multiple genres.
+    def fill(sources: dict[TitleKey, dict | None]) -> None:
+        candidates = {key: list(title_items(page, key[0])) for key, page in sources.items()}
+        if exclusions is not None:
+            exclusions.check(key for items in candidates.values() for key, _ in items)
+            seen.update(exclusions.blocked)
+        remaining = {key: iter(items) for key, items in candidates.items()}
+        for _ in range(limit):
+            for key, items in remaining.items():
+                if len(rows[key]) >= limit:
+                    continue
+                for title, item in items:
+                    if title in seen:
+                        continue
+                    seen.add(title)
+                    rows[key].append(summarize(item, title[0]))
+                    break
+
+    fill({key: pages[query] for key, query in queries.items()})
+    # Try a different popular genre when a preferred genre has no matches.
+    alternatives = {}
+    for media_type, defaults in HOME_GENRES.items():
+        empty = [key for key in rows if key[0] == media_type and not response_rows(pages[queries[key]])]
+        alternates = ((name, GENRE_IDS[media_type][name]) for name in defaults
+                      if (media_type, GENRE_IDS[media_type][name]) not in choices)
+        for current, (name, genre_id) in zip(empty, alternates):
+            alternate = (media_type, genre_id)
+            alternatives[alternate] = discover_query(*alternate, providers, min_votes=min_votes)
+            choices[alternate] = (name, False)
+            rows[alternate] = []
+            del rows[current]
+    alternative_pages = lookups.fetch(alternatives.values())
+    queries.update(alternatives)
+    pages.update(alternative_pages)
+    fill({key: alternative_pages[query] for key, query in alternatives.items()})
+
+    refill = {key: next_query for key, items in rows.items() if len(items) < limit
+              and (next_query := next_discover_page(queries[key], pages[queries[key]])) is not None}
+    next_pages = lookups.fetch(refill.values())
+    fill({key: next_pages[query] for key, query in refill.items()})
+
+    result_rows = [{"media_type": key[0], "genre_id": key[1], "genre": choices[key][0], "items": items}
+                   for key, items in rows.items() if items]
+    incomplete |= any(response_rows(page) is None for page in (*pages.values(), *next_pages.values()))
+    if not result_rows and incomplete:
+        raise APIError(503, "recommendations_unavailable", "Picks are unavailable right now. Try again.")
+    personal = sum(choices[key][1] for key, items in rows.items() if items)
+    basis = "popular" if personal == 0 else "genres" if personal == len(result_rows) else "mixed"
+    result = {"rows": result_rows, "basis": basis}
+    if incomplete:
+        result["availability_incomplete" if providers else "incomplete"] = True
+    return result
+
+
+@catalog_router.get("/home-picks")
+def public_home_picks() -> dict:
+    return build_home_rows(RecommendationLookups(), home_genre_choices([], Counter()), HOME_ROW_SIZE)
+
+
+def personalized_home_picks(settings: Settings, limit: int, streaming_only: bool, user: AuthenticatedUser,
+                            preferences: PostgresPreferenceStore, library: PostgresLibraryStore,
+                            lookups: RecommendationLookups) -> dict:
+    choices = preferences.get(user.id)
+    providers = ""
+    incomplete = False
+    if streaming_only:
+        provider_ids, incomplete = resolve_recommendation_services(choices["streaming_services"], lookups)
+        if not provider_ids:
+            if incomplete:
+                raise APIError(503, "recommendations_unavailable", "Streaming availability is unavailable right now. Try again.")
+            raise APIError(422, "no_streaming_services", "Choose streaming services in Account before filtering.")
+        providers = "|".join(map(str, sorted(provider_ids)))
+
+    library_titles = library.recommendation_titles(user.id)
+    favorite_titles, _ = favorite_signals(user, settings)
+    ratings = rating_signals(user, settings)
+    exclusions = CandidateExclusions(library, user.id,
+                                     excluded_titles(library_titles) | excluded_titles(favorite_titles) | excluded_titles(ratings))
+    manual = genre_requests(choices["favorite_genres"])
+    seeds, _ = select_title_seeds(favorite_titles, ratings, library_titles)
+    manual_counts = Counter(media_type for media_type, _, _ in manual)
+    needs_genres = {kind for kind in HOME_GENRES if manual_counts[kind] < HOME_ROWS_PER_TYPE}
+    queries = {seed.key: TMDBQuery(f"/{seed.key[0]}/{seed.key[1]}") for seed in seeds
+               if not seed.genre_ids and seed.key[0] in needs_genres}
+    details = lookups.fetch(queries.values(), reserve=HOME_ROWS_PER_TYPE * len(HOME_GENRES),
+                            reserve_time_fraction=0.75) if queries else {}
+    seeds = [replace(seed, genre_ids=frozenset(detail_genre_ids(details[queries[seed.key]])))
+             if seed.key in queries else seed for seed in seeds]
+    return build_home_rows(lookups, home_genre_choices(manual, title_genres(seeds)), limit, providers=providers,
+                           exclusions=exclusions, incomplete=incomplete)
+
+
 @router.get("/recommendations")
 def read_recommendations(settings: Config, limit: int = Query(default=12, ge=1, le=20),
                          streaming_only: bool = False,
                          user: AuthenticatedUser = Depends(current_user),
                          preferences: PostgresPreferenceStore = Depends(preference_store),
-                         library: PostgresLibraryStore = Depends(library_store)) -> dict:
+                         library: PostgresLibraryStore = Depends(library_store),
+                         view: Literal["home"] | None = None) -> dict:
     started = monotonic()
     lookups = RecommendationLookups()
     result = None
     status = 500
     result_cache_hit = False
     try:
-        cache_key = (streaming_only, limit)
+        cache_key = (streaming_only, limit, view)
         viewer_cache = None
         if settings.database_url:
             viewer_cache, result = recommendation_cache.read(user.id, cache_key)
@@ -944,9 +1074,11 @@ def read_recommendations(settings: Config, limit: int = Query(default=12, ge=1, 
                 result_cache_hit = True
                 status = 200
                 return result
-        result = build_recommendations(settings, limit, streaming_only, user, preferences, library, lookups)
+        build = personalized_home_picks if view == "home" else build_recommendations
+        result = build(settings, limit, streaming_only, user, preferences, library, lookups)
         if (viewer_cache is not None and not result.get("availability_incomplete")
-                and not lookups.movielens_unavailable and not lookups.errors and all(lookup is not None for lookup in lookups.results.values())):
+                and not result.get("incomplete") and not lookups.movielens_unavailable
+                and not lookups.errors and all(lookup is not None for lookup in lookups.results.values())):
             recommendation_cache.store(user.id, cache_key, viewer_cache, result)
         status = 200
         return result

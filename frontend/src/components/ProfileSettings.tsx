@@ -2,7 +2,7 @@ import SettingsSection from "./SettingsSection";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../data/api";
 import { profileSettingsSections, type ProfileSettingsSection } from "../data/navigation";
-import { saveProfile, type Profile } from "../data/social";
+import { initials, saveProfile, type Profile } from "../data/social";
 
 const sectionNames: Record<ProfileSettingsSection, string> = {
   profile: "Profile",
@@ -56,7 +56,8 @@ async function encodeProfilePicture(file: File): Promise<string> {
   }
 }
 
-export function ProfileEditor({ token, profile, onSaved, onPersisted }: {
+export function ProfileEditor({ token, profile, pictureUrl, onSaved, onPersisted }: {
+  pictureUrl?: string;
   token: string;
   profile: Profile;
   onSaved: () => void;
@@ -73,6 +74,15 @@ export function ProfileEditor({ token, profile, onSaved, onPersisted }: {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string>();
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+  function choosePicture(file?: File) {
+    setPreviewUrl(file && ["image/jpeg", "image/png", "image/webp"].includes(file.type)
+      && file.size <= 10 * 1024 * 1024 ? URL.createObjectURL(file) : undefined);
+    setPictureFile(file ?? null);
+  }
   const pictureInput = useRef<HTMLInputElement>(null);
   const textChanged = displayName !== saved.display_name || handle !== saved.handle || bio !== saved.bio;
   const privacyChanged = visibility !== saved.visibility;
@@ -106,7 +116,7 @@ export function ProfileEditor({ token, profile, onSaved, onPersisted }: {
         await api("/api/me/profile/picture", token, { method: "PUT", body: JSON.stringify({ jpeg }) });
         changed = true;
         if (mounted.current) {
-          setPictureFile(null);
+          choosePicture();
           if (pictureInput.current) pictureInput.current.value = "";
         }
       }
@@ -130,44 +140,58 @@ export function ProfileEditor({ token, profile, onSaved, onPersisted }: {
     }
   }
 
-  return <form className="profile-editor account-form" onSubmit={submit}>
-    <fieldset disabled={saving} onChange={() => { setError(""); setMessage(""); }}>
-      <div className="profile-field">
-        <label htmlFor="profile-picture">Profile picture</label>
-        <input ref={pictureInput} id="profile-picture" type="file" accept="image/jpeg,image/png,image/webp"
-          aria-describedby="profile-picture-hint" onChange={event => setPictureFile(event.target.files?.[0] ?? null)} />
-        <p id="profile-picture-hint" className="muted small">JPEG, PNG, or WebP up to 10 MB.</p>
-      </div>
-      <div className="profile-field">
-        <label htmlFor="profile-name">Display name</label>
-        <input id="profile-name" value={displayName} maxLength={60} required onChange={event => setDisplayName(event.target.value)} />
-      </div>
-      <div className="profile-field">
-        <label htmlFor="profile-handle">Handle</label>
-        <input id="profile-handle" value={handle} maxLength={30} required pattern="[A-Za-z0-9_.]{3,30}"
-          title="3–30 letters, numbers, dots or underscores" onChange={event => setHandle(event.target.value)} />
-      </div>
-      <div className="profile-field">
-        <label htmlFor="profile-bio">Bio</label>
-        <textarea id="profile-bio" value={bio} maxLength={280} rows={3} onChange={event => setBio(event.target.value)} />
-        <span className="character-count">{bio.length}/280</span>
-      </div>
-      <div className="profile-field">
-        <label htmlFor="profile-visibility">Profile privacy</label>
-        <select id="profile-visibility" value={visibility} aria-describedby="profile-visibility-hint"
-          onChange={event => setVisibility(event.target.value === "public" ? "public" : "private")}>
-          <option value="private">Private</option>
-          <option value="public">Public</option>
-        </select>
-        <p id="profile-visibility-hint" className="muted small">{visibility === "public"
-          ? "OdinStream members can see your bio and reviews. Switching to public approves pending follow requests."
-          : "Only approved followers can see your bio and reviews."}</p>
-      </div>
-    </fieldset>
-    {error && <p className="form-error" role="alert">{error}</p>}
-    {message && <p role="status">{message}</p>}
-    <button className="primary" type="submit" disabled={!(textChanged || privacyChanged || pictureFile)} aria-disabled={saving}>
-      {saving ? "Saving…" : "Save profile"}
-    </button>
-  </form>;
+  const photo = pictureFile ? previewUrl : pictureUrl;
+  return <div className="profile-workspace">
+    <form className="profile-editor account-form" onSubmit={submit}>
+      <h2>Edit profile</h2>
+      <fieldset disabled={saving} onChange={() => { setError(""); setMessage(""); }}>
+        <div className="profile-field">
+          <label htmlFor="profile-picture">Profile picture</label>
+          <input ref={pictureInput} id="profile-picture" type="file" accept="image/jpeg,image/png,image/webp"
+            aria-describedby="profile-picture-hint" onChange={event => choosePicture(event.target.files?.[0])} />
+          <p id="profile-picture-hint" className="muted small">JPEG, PNG, or WebP up to 10 MB.</p>
+        </div>
+        <div className="profile-field">
+          <label htmlFor="profile-name">Display name</label>
+          <input id="profile-name" value={displayName} maxLength={60} required onChange={event => setDisplayName(event.target.value)} />
+        </div>
+        <div className="profile-field">
+          <label htmlFor="profile-handle">Handle</label>
+          <input id="profile-handle" value={handle} maxLength={30} required pattern="[A-Za-z0-9_.]{3,30}"
+            title="3–30 letters, numbers, dots or underscores" onChange={event => setHandle(event.target.value)} />
+        </div>
+        <div className="profile-field">
+          <label htmlFor="profile-bio">Bio</label>
+          <textarea id="profile-bio" value={bio} maxLength={280} rows={3} onChange={event => setBio(event.target.value)} />
+          <span className="character-count">{bio.length}/280</span>
+        </div>
+        <div className="profile-field">
+          <label htmlFor="profile-visibility">Profile privacy</label>
+          <select id="profile-visibility" value={visibility} aria-describedby="profile-visibility-hint"
+            onChange={event => setVisibility(event.target.value === "public" ? "public" : "private")}>
+            <option value="private">Private</option>
+            <option value="public">Public</option>
+          </select>
+          <p id="profile-visibility-hint" className="muted small">{visibility === "public"
+            ? "OdinStream members can see your bio and reviews. Switching to public approves pending follow requests."
+            : "Only approved followers can see your bio and reviews."}</p>
+        </div>
+      </fieldset>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {message && <p role="status">{message}</p>}
+      <button className="primary" type="submit" disabled={!(textChanged || privacyChanged || pictureFile)} aria-disabled={saving}>
+        {saving ? "Saving…" : "Save profile"}
+      </button>
+    </form>
+    <aside className="profile-preview" aria-label="Profile preview">
+      <h2>Profile preview</h2>
+      <span className="avatar large-avatar blue" aria-hidden="true">
+        {photo ? <img src={photo} alt="" /> : initials(displayName || handle || "?")}
+      </span>
+      <strong>{displayName}</strong>
+      <span className="muted">@{handle}</span>
+      {bio && <p>{bio}</p>}
+      <small>{visibility === "private" ? "Private · Approved followers only" : "Public · All members"}</small>
+    </aside>
+  </div>;
 }

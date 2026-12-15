@@ -4,15 +4,17 @@ from collections import OrderedDict
 from threading import Lock
 from time import monotonic
 
+CacheKey = tuple[bool, int, str | None]
+
 
 class RecommendationCache:
     def __init__(self, *, ttl: float = 180, max_viewers: int = 256):
         self._ttl = ttl
         self._max_viewers = max_viewers
         self._lock = Lock()
-        self._viewers: OrderedDict[str, dict[tuple[bool, int], tuple[float, dict]]] = OrderedDict()
+        self._viewers: OrderedDict[str, dict[CacheKey, tuple[float, dict]]] = OrderedDict()
 
-    def read(self, viewer_id: str, key: tuple[bool, int]) -> tuple[dict, dict | None]:
+    def read(self, viewer_id: str, key: CacheKey) -> tuple[dict, dict | None]:
         with self._lock:
             viewer = self._viewers.setdefault(viewer_id, {})
             self._viewers.move_to_end(viewer_id)
@@ -26,7 +28,7 @@ class RecommendationCache:
                 del viewer[key]
             return viewer, None
 
-    def store(self, viewer_id: str, key: tuple[bool, int], viewer: dict, result: dict) -> None:
+    def store(self, viewer_id: str, key: CacheKey, viewer: dict, result: dict) -> None:
         with self._lock:
             # A request started before a write or eviction may finish afterward.
             if self._viewers.get(viewer_id) is viewer and key not in viewer:

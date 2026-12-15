@@ -225,11 +225,12 @@ class CatalogTest(unittest.TestCase):
         for vote_average, vote_count, expected in ((8.31, 12, 8.31), (0, 0, None), ("8.31", 12, None)):
             with self.subTest(vote_average=vote_average, vote_count=vote_count):
                 data = {"id": 1, "title": "A", "watch/providers": {"results": {}},
-                        "vote_average": vote_average, "vote_count": vote_count}
+                        "vote_average": vote_average, "vote_count": vote_count, "backdrop_path": "/scene.jpg"}
                 with patch("app.catalog.tmdb_get", return_value=data):
                     response = self.client.get("/api/catalog/movie/1")
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json()["tmdb_vote_average"], expected)
+                self.assertEqual(response.json()["backdrop_path"], "/scene.jpg")
 
     def test_movie_theatrical_status_follows_the_selected_country(self):
         today = date.today()
@@ -613,7 +614,7 @@ class CatalogTest(unittest.TestCase):
 
     def test_season_route(self):
         data = {"name": "Season 1", "episodes": [
-            {"episode_number": 1, "name": "Pilot",
+            {"episode_number": 1, "name": "Pilot", "still_path": "/pilot.jpg",
              "crew": [{"id": 7, "name": "Director", "job": "Director"}]},
             {"episode_number": 2, "name": "Second"},
         ]}
@@ -621,6 +622,8 @@ class CatalogTest(unittest.TestCase):
             response = self.client.get("/api/catalog/tv/1/seasons/1")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["episodes"][0]["name"], "Pilot")
+        self.assertEqual(response.json()["episodes"][0]["still_path"], "/pilot.jpg")
+        self.assertIsNone(response.json()["episodes"][1]["still_path"])
         self.assertEqual(response.json()["episodes"][0]["directors"], [
             {"id": 7, "name": "Director", "profile_path": None},
         ])

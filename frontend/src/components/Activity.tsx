@@ -1,5 +1,4 @@
 import Tabs from "./Tabs";
-import { UnseenShareBadge } from "./ShareInbox";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchFeed, setPostUpvote, type Review } from "../data/social";
 import ReviewList from "./ReviewList";
@@ -18,7 +17,6 @@ export default function Activity({
   people,
   reloadKey,
   cache,
-  inbox,
 }: {
   token: string;
   viewerId: string;
@@ -30,7 +28,6 @@ export default function Activity({
   people?: React.ReactNode;
   reloadKey: number;
   cache?: ReturnType<typeof createPageCache<Awaited<ReturnType<typeof fetchFeed>>>>;
-  inbox?: { active: boolean; count?: number; onOpen: () => void; content: React.ReactNode };
 }) {
   const [loaded, setLoaded] = useState<{ token: string; viewerId: string; scope: "public" | "following"; requestKey: string; items: Review[]; next_offset: number | null } | null>(() => {
     const page = cache?.peek();
@@ -56,10 +53,8 @@ export default function Activity({
   const nextOffset = visible?.next_offset ?? null;
   const pending = visible?.requestKey !== requestKey;
   const displayedScope = visible?.scope ?? scope;
-  const inboxOpen = Boolean(inbox?.active);
 
   useEffect(() => {
-    if (inboxOpen) return;
     let active = true;
     generation.current += 1;
     morePending.current = false;
@@ -77,12 +72,12 @@ export default function Activity({
         });
         setLoaded({ ...page, items, token, viewerId, scope, requestKey });
       })
-      .catch((err) => active && setError(err instanceof Error ? err.message : "Activity could not be loaded."));
+      .catch((err) => active && setError(err instanceof Error ? err.message : "The feed could not be loaded."));
     return () => {
       active = false;
       generation.current += 1;
     };
-  }, [cache, token, viewerId, scope, requestKey, inboxOpen]);
+  }, [cache, token, viewerId, scope, requestKey]);
 
   async function loadMore() {
     if (nextOffset === null || pending || morePending.current) return;
@@ -110,23 +105,21 @@ export default function Activity({
 
   return (
     <>
-      <Tabs<"following" | "public" | "inbox"> className="feed-tabs" label="Activity views"
-        active={inboxOpen ? "inbox" : displayedScope}
-        onChange={id => id === "inbox" ? inbox?.onOpen() : onScope(id)}
+      <Tabs<"following" | "public"> className="activity-scopes" label="Feed views"
+        active={displayedScope}
+        onChange={onScope}
         options={[
           { id: "following", label: "Following" },
           { id: "public", label: "Everyone" },
-          ...(inbox ? [{ id: "inbox" as const, label: <>Inbox <UnseenShareBadge count={inbox.count ?? 0} /></> }] : []),
         ]} />
-      {inboxOpen ? inbox?.content : <>
       {people && <details className="find-people-panel" open={displayedScope === "following" && posts?.length === 0}>
         <summary>Find people to follow</summary>
         {people}
       </details>}
-      <div aria-busy={pending && !error} aria-label="Activity reviews">
+      <div aria-busy={pending && !error} aria-label="Feed reviews">
       {error ? (
         <section className="empty">
-          <h2>Activity is unavailable.</h2>
+          <h2>The feed is unavailable.</h2>
           <p>{error}</p>
           <button className="primary" onClick={() => setAttempt((value) => value + 1)}>
             Try again
@@ -173,7 +166,6 @@ export default function Activity({
         {loadingMore ? "Loading reviews…" : nextOffset === null ? "All reviews loaded" : moreError ? "Retry loading reviews" : "Load more reviews"}
       </button>}
       </div>
-      </>}
     </>
   );
 }

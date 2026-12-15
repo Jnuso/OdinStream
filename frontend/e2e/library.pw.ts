@@ -216,6 +216,39 @@ test("enlarges another member's profile photo and returns focus on close", async
   await expect(trigger).toBeFocused();
 });
 
+test("finds users from the top search bar and opens their profile", async ({ page }) => {
+  const maya = { id: "33333333-3333-4333-8333-333333333333", display_name: "Maya Chen", handle: "odin.demo.maya", bio: "",
+    visibility: "public", post_count: 2, follower_count: 1, following_count: 1, viewer_follows: true, can_view_posts: true };
+  await page.route("**/auth/v1/**", route => route.fulfill({ json: {
+    access_token: accessToken, refresh_token: "fixture-refresh", expires_in: 3600, token_type: "bearer", user,
+  } }));
+  await page.route("**/api/**", route => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === "/api/me/setup") return route.fulfill({ json: { setup_complete: true } });
+    if (pathname === "/api/me/profile") return route.fulfill({ json: { id: user.id, display_name: "Fixture Viewer" } });
+    if (pathname === "/api/profiles" && searchParams.get("q") === "maya") return route.fulfill({ json: { items: [maya] } });
+    if (pathname === `/api/profiles/${maya.id}`) return route.fulfill({ json: maya });
+    if (pathname === "/api/catalog/search") return route.fulfill({ json: { items: [movie], page: 1, total_pages: 1 } });
+    return route.fulfill({ json: { items: [], unseen_count: 0, page: 1, total_pages: 1 } });
+  });
+
+  await signIn(page);
+  const search = page.getByRole("searchbox", { name: "Search catalog" });
+  await expect(search).toHaveAttribute("placeholder", "Search titles, cast & crew, users");
+  await search.fill("maya");
+  await search.press("Enter");
+  const users = page.getByRole("region", { name: "Users" });
+  await expect(users.getByRole("link", { name: /Maya Chen/ })).toContainText("@odin.demo.maya · Following");
+  await expect(page.getByText("The Matrix")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("user-search.png") });
+  await page.getByRole("button", { name: "Users", exact: true }).click();
+  await expect(page).toHaveURL(/#\/search\?q=maya&type=user$/);
+  await expect(page.getByText("The Matrix")).toHaveCount(0);
+  await users.getByRole("link", { name: /Maya Chen/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#/profile/${maya.id}$`));
+  await expect(page.getByRole("heading", { name: "Maya Chen" })).toBeVisible();
+});
+
 for (const saveFailure of [null, 429, 503]) {
   test(`saves a movie and reloads the watchlist status (${saveFailure ?? "first attempt"})`, async ({ page }) => {
     const entry = { id: "fixture-entry", media_type: "movie", tmdb_id: 603, status: "watchlist" };
@@ -274,3 +307,100 @@ for (const saveFailure of [null, 429, 503]) {
     await expect(page.getByRole("combobox", { name: "Viewing status" })).toHaveValue("watchlist");
   });
 }
+
+test("shows episode artwork and season progress, then previews unsaved profile edits", async ({ page }) => {
+  await page.route("**/auth/v1/**", route => route.fulfill({ json: {
+    access_token: accessToken, refresh_token: "fixture-refresh", expires_in: 3600, token_type: "bearer", user,
+  } }));
+  await page.route("https://image.tmdb.org/**", route => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="780" height="440"><rect width="100%" height="100%" fill="#234567"/></svg>',
+  }));
+  await page.route("**/api/**", route => {
+    const { pathname } = new URL(route.request().url());
+    const json = (data: unknown) => route.fulfill({ json: data });
+    if (pathname === "/api/me/setup") return json({ setup_complete: true });
+    if (pathname === "/api/me/profile") return json({
+      id: user.id, display_name: "Fixture Viewer", handle: "viewer", bio: "", visibility: "public",
+      post_count: 0, follower_count: 0, following_count: 0,
+    });
+    if (pathname === "/api/me/saved-titles") return json({ items: [
+      { id: "show", tmdb_id: 42, media_type: "tv", status: "watching" },
+    ] });
+    if (pathname === "/api/catalog/tv/42") return json({
+      name: "Severance", backdrop_path: "/backdrop.jpg", seasons: [{ season_number: 1, name: "Season 1", episode_count: 2 }],
+    });
+    if (pathname === "/api/me/saved-titles/show/episodes") {
+      const first = { season_number: 1, episode_number: 1 };
+      return json({ items: [first], last_watched: first });
+    }
+    if (pathname === "/api/catalog/tv/42/seasons/1") return json({ episodes: [
+      { episode_number: 1, name: "Pilot" }, { episode_number: 2, name: "Half Loop", still_path: "/still.jpg" },
+    ] });
+    return json({ items: [], unseen_count: 0 });
+  });
+  await signIn(page);
+  const card = page.getByRole("article", { name: "Severance" });
+  await expect(card.locator("img")).toHaveAttribute("src", /\/still\.jpg$/);
+  await expect(card.getByRole("progressbar")).toHaveAttribute("value", "1");
+  await expect(card.getByRole("progressbar")).toHaveAttribute("max", "2");
+  await expect(card.getByRole("button", { name: "Mark next episode watched" })).toBeVisible();
+  await page.goto("/#/library/watching");
+  const entry = page.locator(".library-entry").first();
+  await expect(entry.getByText("Next: S1 E2 · Half Loop")).toBeVisible();
+  const progress = await entry.getByRole("progressbar").boundingBox();
+  const action = await entry.getByRole("button", { name: "Mark watched" }).boundingBox();
+  expect(action!.y).toBeGreaterThanOrEqual(progress!.y + progress!.height);
+  await page.goto("/#/profile/me/settings/profile");
+  await page.getByLabel("Display name").fill("Updated viewer");
+  await page.getByLabel("Bio", { exact: true }).fill("Friday movie nights");
+  await page.getByLabel("Profile privacy").selectOption("private");
+  if (page.viewportSize()!.width >= 1170) {
+    const preview = page.getByRole("complementary", { name: "Profile preview" });
+    await expect(preview).toContainText("Updated viewer");
+    await expect(preview).toContainText("Friday movie nights");
+    await expect(preview).toContainText("Approved followers only");
+    const first = await page.locator("#profile-settings-profile summary").boundingBox();
+    const last = await page.locator("#profile-settings-account summary").boundingBox();
+    expect(last!.y - first!.y).toBeLessThan(300);
+  }
+  await expect(page.getByRole("button", { name: "Save profile" })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("keeps View stats stationary while favorites load", async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 319, height: 480 });
+  const favorites = Promise.withResolvers<void>();
+  await page.route("**/auth/v1/**", route => route.fulfill({ json: {
+    access_token: accessToken, refresh_token: "fixture-refresh", expires_in: 3600, token_type: "bearer", user,
+  } }));
+  await page.route("**/api/**", async route => {
+    const { pathname } = new URL(route.request().url());
+    const json = (data: unknown) => route.fulfill({ json: data });
+    if (pathname === "/api/me/setup") return json({ setup_complete: true });
+    if (pathname === "/api/me/profile") return json({
+      id: user.id, display_name: "Fixture Viewer", handle: "viewer", bio: "", visibility: "public",
+      post_count: 0, follower_count: 0, following_count: 0,
+    });
+    if (pathname === "/api/me/favorite-titles") {
+      await favorites.promise;
+      return json({ items: [movie] });
+    }
+    if (pathname === "/api/me/stats") return json({
+      titles: 0, movies: 0, shows: 0, ratings: [], next_offset: null,
+      catalog: { minutes: 0, runtime_titles: 0, genre_titles: 0, genres: [] },
+    });
+    return json({ items: [], unseen_count: 0 });
+  });
+  await signIn(page);
+  await page.goto("/#/profile/me");
+  const stats = page.getByRole("button", { name: "View stats" });
+  await expect(page.getByText("Loading favorites…")).toBeVisible();
+  await expect(page.getByText("Movies watched")).toBeVisible();
+  const before = await stats.boundingBox();
+  favorites.resolve();
+  await expect(page.getByText("The Matrix", { exact: true }).first()).toBeVisible();
+  expect((await stats.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+  await stats.click();
+  await expect(page.getByRole("heading", { name: "Viewing stats" })).toBeVisible();
+});

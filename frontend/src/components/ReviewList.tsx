@@ -86,7 +86,7 @@ function ViewerPosts({
         <Modal label="Delete review" onClose={() => setDeleting(null)} closeDisabled={busy}>
           <h2>Delete this review?</h2>
           <p className="muted">
-            Your review for {deleting.title_name}{deleting.episode && ` · ${episodeLabel(deleting.episode)}`} will be removed from your profile and Activity.
+            Your review for {deleting.title_name}{deleting.episode && ` · ${episodeLabel(deleting.episode)}`} will be removed from your profile and the Feed.
           </p>
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="confirmation-actions">

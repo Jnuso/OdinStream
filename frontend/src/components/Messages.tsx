@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { api } from "../data/api";
 import { cachedCatalog, seasonPath, titleDetailsPath } from "../data/catalogCache";
 import {
@@ -16,12 +16,13 @@ import "./Messages.css";
 const THREAD_POLL_MS = 8000;
 const LIST_POLL_MS = 20000;
 
-export default function Messages({ token, viewerId, friendId, attach, onRead }: {
+export default function Messages({ token, viewerId, friendId, attach, onRead, earlierRecommendations }: {
   token: string;
   viewerId: string;
   friendId?: string;
   attach?: MessageAttachRef;
   onRead: () => void;
+  earlierRecommendations?: ReactNode;
 }) {
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [listError, setListError] = useState("");
@@ -44,12 +45,11 @@ export default function Messages({ token, viewerId, friendId, attach, onRead }: 
   const refreshList = useCallback(() => setListVersion(version => version + 1), []);
   const openFriend = (id: string) => {
     setPicking(false);
-    navigateRoute({ name: "messages", friend: id, attach });
+    navigateRoute({ name: "community", tab: "messages", friend: id, attach });
   };
   const choosingForAttachment = !!attach && !friendId;
 
-  return <section className="messages-page">
-    <div className="page-heading"><h1>Messages</h1></div>
+  return <section className="messages-page" aria-label="Messages">
     <div className={`messages-layout ${friendId ? "thread-open" : ""}`}>
       <aside className="conversation-list" aria-label="Conversations">
         <div className="conversation-list-header">
@@ -71,7 +71,7 @@ export default function Messages({ token, viewerId, friendId, attach, onRead }: 
         </p>}
         {conversations && conversations.length > 0 && <ul>
           {conversations.map(conversation => <li key={conversation.friend.id}>
-            <RouteLink to={{ name: "messages", friend: conversation.friend.id }}
+            <RouteLink to={{ name: "community", tab: "messages", friend: conversation.friend.id }}
               className={`conversation-row ${conversation.friend.id === friendId ? "active" : ""}`}
               aria-current={conversation.friend.id === friendId ? "page" : undefined}>
               <Avatar friend={conversation.friend} />
@@ -84,6 +84,7 @@ export default function Messages({ token, viewerId, friendId, attach, onRead }: 
             </RouteLink>
           </li>)}
         </ul>}
+        {!choosingForAttachment && earlierRecommendations}
       </aside>
       {friendId ? <ThreadView key={`${viewerId}:${friendId}`} token={token} friendId={friendId}
         initialAttachment={pendingAttachment} onActivity={() => { refreshList(); onRead(); }} />
@@ -171,7 +172,7 @@ function ThreadView({ token, friendId, initialAttachment, onActivity }: {
   const name = friend?.display_name ?? "Chat";
   return <section className="thread" aria-label={friend ? `Chat with ${name}` : "Chat"}>
     <header className="thread-header">
-      <RouteLink className="thread-back text-button" to={{ name: "messages" }} aria-label="Back to chats">‹ Chats</RouteLink>
+      <RouteLink className="thread-back text-button" to={{ name: "community", tab: "messages" }} aria-label="Back to chats">‹ Chats</RouteLink>
       {friend && <RouteLink className="thread-person" to={{ name: "profile", id: friend.id, section: "overview" }}>
         <Avatar friend={friend} />
         <span><strong>{friend.display_name}</strong> <span className="muted">@{friend.handle}</span></span>
@@ -230,7 +231,7 @@ function Composer({ token, friendId, friendName, initialAttachment, onSent }: {
       const message = await sendMessage(token, friendId, text, attachment);
       setText("");
       setAttachment(null);
-      if (initialAttachment) navigateRoute({ name: "messages", friend: friendId }, true);
+      if (initialAttachment) navigateRoute({ name: "community", tab: "messages", friend: friendId }, true);
       onSent(message);
       field.current?.focus();
     } catch (err) {

@@ -104,6 +104,12 @@ export async function fetchSuggestedProfiles(token: string): Promise<Profile[]> 
   return (await api<{ items: Profile[] }>("/api/profiles?limit=5", token)).items;
 }
 
+export async function searchProfiles(token: string, query: string, limit = 20,
+  signal?: AbortSignal): Promise<Profile[]> {
+  const params = new URLSearchParams({ q: query, limit: String(limit) });
+  return (await api<{ items: Profile[] }>(`/api/profiles?${params}`, token, { signal })).items;
+}
+
 export async function fetchMyProfile(token: string): Promise<Profile> {
   return api<Profile>("/api/me/profile", token);
 }
@@ -160,11 +166,26 @@ export async function setFollow(token: string, profileId: string, follow: boolea
   await api<void>(`/api/profiles/${profileId}/follow`, token, { method: follow ? "PUT" : "DELETE" });
 }
 
-type RecommendationPage = { items: Recommendation[]; basis: string; availability_incomplete?: true };
+export type RecommendationRow = {
+  media_type: MediaType;
+  genre_id: number;
+  genre: string;
+  items: TitleSummary[];
+};
+
+type RecommendationPage = {
+  items?: Recommendation[];
+  rows?: RecommendationRow[];
+  basis: string;
+  availability_incomplete?: true;
+  incomplete?: true;
+};
+
+export const publicHomePicks = createPageCache(() => api<RecommendationPage>("/api/catalog/home-picks"));
 
 export async function fetchRecommendations(token: string, streamingOnly = false): Promise<RecommendationPage> {
-  const query = streamingOnly ? "?streaming_only=true" : "";
-  return api<RecommendationPage>(`/api/me/recommendations${query}`, token);
+  const streaming = streamingOnly ? "&streaming_only=true" : "";
+  return api<RecommendationPage>(`/api/me/recommendations?view=home${streaming}`, token);
 }
 
 export function createRecommendationCaches(token: string) {

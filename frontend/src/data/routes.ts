@@ -3,7 +3,7 @@ import type { MediaType } from "./social";
 
 export const settingsSections = ["profile", "taste", "people", "data", "account"] as const;
 export type SettingsSection = typeof settingsSections[number];
-export type SearchFilter = MediaType | "person";
+export type SearchFilter = MediaType | "person" | "user";
 export type CreditRole = "acting" | "director" | "creator";
 /** A title to attach in Messages: a movie or show, optionally one episode. */
 export type MessageAttachRef = { mediaType: MediaType; id: number; season?: number; episode?: number };
@@ -13,8 +13,8 @@ export type Route =
   | { name: "account"; profile?: string }
   | { name: "library"; status?: LibraryFilter; media?: LibraryMedia; hidden?: boolean }
   | { name: "search"; query: string; filter?: SearchFilter; page?: number }
-  | { name: "activity"; tab: "following" | "everyone" | "inbox" }
-  | { name: "messages"; friend?: string; attach?: MessageAttachRef }
+  | { name: "community"; tab: "following" | "everyone" }
+  | { name: "community"; tab: "messages"; friend?: string; attach?: MessageAttachRef }
   | { name: "title"; mediaType: MediaType; id: number; section?: "progress"; sharedProfile?: string }
   | { name: "cast-crew"; id: number; role: CreditRole }
   | { name: "profile"; id: string; section: "overview" | "settings"; settingsSection?: SettingsSection };
@@ -35,11 +35,11 @@ export function routeToHash(route: Route): string {
       if (route.page && route.page > 1) params.set("page", String(route.page));
       return `#/search?${params}`;
     }
-    case "activity": return route.tab === "following" ? "#/activity" : `#/activity/${route.tab}`;
-    case "messages": {
+    case "community": {
+      if (route.tab !== "messages") return route.tab === "following" ? "#/community" : `#/community/${route.tab}`;
       const attach = route.attach ? [route.attach.mediaType, route.attach.id,
         ...(route.attach.season !== undefined && route.attach.episode !== undefined ? [route.attach.season, route.attach.episode] : [])].join(":") : "";
-      return `#/messages${route.friend ? `/${route.friend}` : ""}${attach ? `?attach=${attach}` : ""}`;
+      return `#/community/messages${route.friend ? `/${route.friend}` : ""}${attach ? `?attach=${attach}` : ""}`;
     }
     case "account": return `#/account${route.profile ? `?profile=${route.profile}` : ""}`;
     case "title": return `#/title/${route.mediaType}/${route.id}${route.section ? "/progress" : ""}${route.sharedProfile ? `?profile=${route.sharedProfile}` : ""}`;
@@ -84,21 +84,29 @@ export function hashToRoute(hash: string): Route {
         hidden: status === "watched" && (first === "dropped" || params.get("hidden") === "1") || undefined };
     }
     case "stats": return { name };
-    case "messages": return { name, friend: sharedProfileId(first), attach: messageAttach(params.get("attach")) };
+    case "messages": return { name: "community", tab: "messages", friend: sharedProfileId(first), attach: messageAttach(params.get("attach")) };
     case "account": return { name, profile: sharedProfileId(params.get("profile")) };
     case "search": {
       const query = params.get("q")?.trim().slice(0, 200) ?? "";
       const type = params.get("type");
       const page = Number(params.get("page"));
       return { name, query,
-        filter: type === "movie" || type === "tv" || type === "person" ? type : undefined,
+        filter: type === "movie" || type === "tv" || type === "person" || type === "user" ? type : undefined,
         page: Number.isInteger(page) && page > 1 && page <= 500 ? page : undefined };
+    }
+    case "community": {
+      if (first === "messages") {
+        return { name, tab: "messages", friend: sharedProfileId(second), attach: messageAttach(params.get("attach")) };
+      }
+      if (first === "shared-titles") return { name, tab: "messages" };
+      return { name, tab: first === "everyone" ? "everyone" : "following" };
     }
     case "feed":
     case "activity": {
       const view = first ?? params.get("feed");
-      const tab = view === "public" || view === "everyone" ? "everyone" : view === "inbox" ? "inbox" : "following";
-      return { name: "activity", tab };
+      if (view === "inbox") return { name: "community", tab: "messages" };
+      const tab = view === "public" || view === "everyone" ? "everyone" : "following";
+      return { name: "community", tab };
     }
     case "title": {
       const id = catalogId(second);

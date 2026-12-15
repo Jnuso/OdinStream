@@ -205,6 +205,10 @@ export default function Profile({
 
   return (
     <div className="profile-page">
+      {!showOverview && onSectionChange && <div className="page-heading settings-heading">
+        <h1>Settings</h1>
+        <button className="text-button" onClick={() => onSectionChange("overview")}>View profile →</button>
+      </div>}
       <section className="profile-header" aria-label={`${profile.display_name} profile`}>
         <div className="profile-intro">
           {!isSelf && pictureUrl ? <ImagePreview label={`profile photo for ${profile.display_name}`} src={pictureUrl}
@@ -228,7 +232,7 @@ export default function Profile({
               {followBusy ? "Saving…" : profile.viewer_follows ? "Unfollow" : profile.viewer_requested ? "Cancel request" : profile.visibility === "private" ? "Request to follow" : "Follow"}
             </button>
             {profile.viewer_follows && profile.follows_viewer && <RouteLink className="secondary"
-              to={{ name: "messages", friend: profile.id }}>Message</RouteLink>}
+              to={{ name: "community", tab: "messages", friend: profile.id }}>Message</RouteLink>}
             {onSafetyChanged && <ProfileSafetyActions key={`${viewerId}:${target}`} token={token} profileId={target}
               name={profile.display_name} onChanged={onSafetyChanged} onBlocked={() => onOpenProfile("me")} />}
           </div>}
@@ -281,7 +285,7 @@ export default function Profile({
           people: settings?.people,
           data: settings?.data,
           account: settings?.account,
-          profile: <ProfileEditor token={token} profile={profile} onSaved={() => {
+          profile: <ProfileEditor pictureUrl={pictureUrl} token={token} profile={profile} onSaved={() => {
             setAttempt(value => value + 1);
           }} onPersisted={() => {
             ownProfile?.summary.invalidate();

@@ -7,6 +7,11 @@ import { clearCatalogCache } from "../src/data/catalogCache";
 import { fetchFeed, type Post } from "../src/data/social";
 
 vi.mock("../src/data/social", async (original) => ({ ...await original<typeof import("../src/data/social")>(), fetchFeed: vi.fn() }));
+HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+function sendReport() {
+  fireEvent.click(screen.getByRole("button", { name: "Send report" }));
+}
 const fetchMock = vi.mocked(fetchFeed);
 afterEach(() => { cleanup(); clearCatalogCache(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 const props = { token: "token", viewerId: "me", scope: "following" as const, onScope: vi.fn(), onOpenProfile: vi.fn(), onOpenTitle: vi.fn(), onEdit: vi.fn(), reloadKey: 0 };
@@ -125,6 +130,13 @@ it("reports another viewer's post and confirms the submission", async () => {
   const reportButton = foreignPost.getByRole("button", { name: "Report review" });
   reportButton.focus();
   fireEvent.click(reportButton);
+  const cancel = screen.getByRole("button", { name: "Cancel" });
+  expect(document.activeElement).toBe(cancel);
+  fireEvent.click(cancel);
+  expect(report).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(reportButton);
+  fireEvent.click(reportButton);
+  sendReport();
   await foreignPost.findByRole("button", { name: "Report sent" });
   expect(foreignPost.getByRole("status").textContent).toBe("Report sent");
   expect(document.activeElement).toBe(reportButton);
@@ -148,9 +160,11 @@ it("can retry a failed report from the same focused button", async () => {
   const button = await screen.findByRole("button", { name: "Report review" });
   button.focus();
   fireEvent.click(button);
+  sendReport();
   const retry = await screen.findByRole("button", { name: "Retry report" });
   expect(document.activeElement).toBe(retry);
   fireEvent.click(retry);
+  sendReport();
   await screen.findByRole("button", { name: "Report sent" });
   expect(screen.queryByRole("alert")).toBeNull();
   expect(report).toHaveBeenCalledTimes(2);
@@ -166,7 +180,9 @@ it("submits only one report while synchronous clicks are pending", async () => {
   render(<Activity {...props} />);
   const button = await screen.findByRole("button", { name: "Report review" });
   button.focus();
-  act(() => { button.click(); button.click(); });
+  fireEvent.click(button);
+  const confirm = screen.getByRole("button", { name: "Send report" });
+  act(() => { confirm.click(); confirm.click(); });
   expect(report).toHaveBeenCalledOnce();
   expect(screen.getByRole("button", { name: "Sending report…" })).toBe(button);
   expect(document.activeElement).toBe(button);

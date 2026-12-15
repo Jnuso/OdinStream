@@ -109,6 +109,9 @@ export default function Setup({ token, onComplete, onSignOut }: {
 
   return <AccountLayout>
     <header className="setup-heading">
+      <div className="setup-track" aria-hidden="true">
+        {setupSteps.map((item, index) => <span key={item.title} className={index < step ? "complete" : undefined} />)}
+      </div>
       <p className="setup-progress">Step {step} of {setupSteps.length}</p>
       <h1 ref={heading} tabIndex={-1}>{setupSteps[step - 1].title}</h1>
       <p>{setupSteps[step - 1].description}</p>

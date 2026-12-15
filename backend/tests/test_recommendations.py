@@ -93,6 +93,76 @@ class RecommendationTest(unittest.TestCase):
         with patch("app.recommendations.tmdb_get", side_effect=lambda path, params=None, **_: results(path)):
             return self.client.get("/api/me/recommendations", params={"limit": limit}, headers=self.headers())
 
+    def test_public_home_picks_fill_six_distinct_genre_rows(self):
+        def discover(path, params, **_):
+            genre_id = params["with_genres"]
+            page = params.get("page", 1)
+            start = 1000 * genre_id + 100 * page
+            return {**discover_result([1, *range(start, start + 7)], path.rsplit("/", 1)[1]),
+                    "page": page, "total_pages": 2}
+
+        with patch("app.recommendations.tmdb_get", side_effect=discover) as tmdb:
+            response = self.client.get("/api/catalog/home-picks")
+
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["basis"], "popular")
+        self.assertEqual(len(result["rows"]), 6)
+        for media_type in ("movie", "tv"):
+            rows = [row for row in result["rows"] if row["media_type"] == media_type]
+            self.assertEqual(len({row["genre_id"] for row in rows}), 3)
+            self.assertTrue(all(len(row["items"]) == 12 for row in rows))
+            self.assertEqual(len({item["id"] for row in rows for item in row["items"]}), 36)
+        self.assertEqual(tmdb.call_count, 12)
+
+    def test_home_picks_use_taste_and_viewing_history_and_filter_saved_services(self):
+        app.dependency_overrides[preference_store] = lambda: FakePreferences(["Horror"], ["Netflix"])
+        app.dependency_overrides[library_store] = lambda: FakeLibrary([{"media_type": "tv", "tmdb_id": 90, "status": "completed"}],
+                                                                    history_exclusions={("movie", 1)})
+
+        def catalog(path, params, **_):
+            if path == "/tv/90":
+                return {"genres": [{"id": 9648}]}
+            self.assertEqual(params["with_watch_providers"], "8")
+            self.assertEqual(params["with_watch_monetization_types"], "flatrate")
+            self.assertEqual(params["watch_region"], "US")
+            start = 100 * params["with_genres"]
+            return discover_result([1, 90, *range(start, start + 15)], path.rsplit("/", 1)[1])
+
+        with patch("app.recommendations.tmdb_get", side_effect=catalog):
+            response = self.client.get("/api/me/recommendations",
+                                       params={"view": "home", "streaming_only": True}, headers=self.headers())
+
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["basis"], "mixed")
+        rows = result["rows"]
+        self.assertEqual([row["genre"] for row in rows if row["media_type"] == "movie"][0], "Horror")
+        self.assertEqual([row["genre"] for row in rows if row["media_type"] == "tv"][0], "Mystery")
+        keys = {(item["media_type"], item["id"]) for row in rows for item in row["items"]}
+        self.assertNotIn(("movie", 1), keys)
+        self.assertNotIn(("tv", 90), keys)
+
+    def test_home_picks_use_popular_genres_for_a_new_account_and_replace_an_empty_genre(self):
+        app.dependency_overrides[preference_store] = lambda: FakePreferences([])
+        app.dependency_overrides[library_store] = lambda: FakeLibrary([])
+
+        def catalog(path, params, **_):
+            genre_id = params["with_genres"]
+            ids = [] if genre_id == 28 else range(genre_id * 100, genre_id * 100 + 15)
+            return discover_result(ids, path.rsplit("/", 1)[1])
+
+        with patch("app.recommendations.tmdb_get", side_effect=catalog):
+            response = self.client.get("/api/me/recommendations", params={"view": "home"}, headers=self.headers())
+
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["basis"], "popular")
+        self.assertEqual([row["genre"] for row in result["rows"] if row["media_type"] == "movie"],
+                         ["Comedy", "Drama", "Animation"])
+        self.assertEqual(len(result["rows"]), 6)
+        self.assertTrue(all(len(row["items"]) == 12 for row in result["rows"]))
+
     def test_result_cache_is_private_and_invalidated_after_preferences_change(self):
         self.settings = replace(self.settings, database_url="fixture")
         preferences = Mock()

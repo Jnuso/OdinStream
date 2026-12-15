@@ -32,15 +32,18 @@ beforeEach(() => {
 afterEach(() => { cleanup(); clearCatalogCache(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it("round-trips message routes with an optional title or episode to attach", () => {
-  expect(hashToRoute("#/messages")).toEqual({ name: "messages", friend: undefined, attach: undefined });
+  expect(hashToRoute("#/messages")).toEqual({ name: "community", tab: "messages", friend: undefined, attach: undefined });
   expect(hashToRoute(`#/messages/${BEN}`)).toMatchObject({ friend: BEN });
-  expect(hashToRoute("#/messages?attach=tv:1396:2:3").attach).toEqual({ mediaType: "tv", id: 1396, season: 2, episode: 3 });
-  expect(hashToRoute("#/messages?attach=movie:42").attach).toEqual({ mediaType: "movie", id: 42 });
-  expect(hashToRoute("#/messages?attach=movie:42:1:1").attach).toEqual({ mediaType: "movie", id: 42 });
-  expect(hashToRoute("#/messages?attach=person:1").attach).toBeUndefined();
-  expect(hashToRoute("#/messages/not-a-user").friend).toBeUndefined();
-  expect(routeToHash({ name: "messages", friend: BEN, attach: { mediaType: "tv", id: 1396, season: 2, episode: 3 } }))
-    .toBe(`#/messages/${BEN}?attach=tv:1396:2:3`);
+  const thread = `/messages/${BEN}?attach=tv:1396:2:3`;
+  expect(routeToHash(hashToRoute(`#${thread}`))).toBe(`#/community${thread}`);
+  expect(routeToHash(hashToRoute(`#/community${thread}`))).toBe(`#/community${thread}`);
+  expect(hashToRoute("#/messages?attach=tv:1396:2:3")).toMatchObject({ attach: { mediaType: "tv", id: 1396, season: 2, episode: 3 } });
+  expect(hashToRoute("#/messages?attach=movie:42")).toMatchObject({ attach: { mediaType: "movie", id: 42 } });
+  expect(hashToRoute("#/messages?attach=movie:42:1:1")).toMatchObject({ attach: { mediaType: "movie", id: 42 } });
+  expect(hashToRoute("#/messages?attach=person:1")).toMatchObject({ attach: undefined });
+  expect(hashToRoute("#/messages/not-a-user")).toMatchObject({ friend: undefined });
+  expect(routeToHash({ name: "community", tab: "messages", friend: BEN, attach: { mediaType: "tv", id: 1396, season: 2, episode: 3 } }))
+    .toBe(`#/community/messages/${BEN}?attach=tv:1396:2:3`);
 });
 
 it("lists chats with previews and unread counts", async () => {
@@ -54,7 +57,7 @@ it("lists chats with previews and unread counts", async () => {
   const row = await screen.findByRole("link", { name: /Ben/ });
   expect(row.textContent).toContain("Sent Breaking Bad S2 E3 · Bit by a Dead Bee");
   expect(within(row).getByLabelText("2 unread")).toBeTruthy();
-  expect(row.getAttribute("href")).toBe(`#/messages/${BEN}`);
+  expect(row.getAttribute("href")).toBe(`#/community/messages/${BEN}`);
 });
 
 it("shows a thread oldest first, marks new messages read, and links attached episodes", async () => {
@@ -169,7 +172,7 @@ it("asks which friend should get a title opened from a title page", async () => 
   render(<Messages token="token" viewerId={ME} attach={{ mediaType: "movie", id: 42 }} onRead={() => {}} />);
   expect((await screen.findByText(/Choose a friend to send/)).textContent).toContain("Arrival");
   fireEvent.click(await screen.findByRole("button", { name: /Ben/ }));
-  expect(window.location.hash).toBe(`#/messages/${BEN}?attach=movie:42`);
+  expect(window.location.hash).toBe(`#/community/messages/${BEN}?attach=movie:42`);
 });
 
 it("loads earlier messages with the cursor", async () => {
