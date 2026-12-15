@@ -85,7 +85,8 @@ it("imports a ZIP from the empty Library, confirms a remake, fixes a missing fil
 
   await within(dialog).findByRole("button", { name: "1 need review" }, { timeout: 5000 });
   const matchResults = within(dialog).getByRole("list", { name: "Match results" });
-  expect(within(matchResults).getByRole("button", { name: "3 matched" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(matchResults).getByRole("button", { name: "All (3)" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(matchResults).getByText("1 matched")).toBeTruthy();
   expect(matchResults.getAttribute("aria-live")).toBe("polite");
   expect(matchResults.getAttribute("aria-atomic")).toBe("true");
   expect(within(dialog).getByText("1 need review")).toBeTruthy();
@@ -104,7 +105,7 @@ it("imports a ZIP from the empty Library, confirms a remake, fixes a missing fil
   expect(within(matches).getByText(candidates[0].overview)).toBeTruthy();
   expect(within(matches).getByText(candidates[1].overview)).toBeTruthy();
   fireEvent.click(within(matches).getByRole("radio", { name: "The Gift (2000) · TMDB 91" }));
-  expect(within(dialog).getByText("3 matched")).toBeTruthy();
+  expect(within(dialog).getByText("2 matched")).toBeTruthy();
   expect(within(dialog).getByText("0 need review")).toBeTruthy();
   const missingRow = within(dialog).getByRole("checkbox", { name: "Include Unknown Film" }).closest("li")!;
   const searchTrigger = within(missingRow).getByRole("button", { name: "Search for a movie" });
