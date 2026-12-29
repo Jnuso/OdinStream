@@ -1,26 +1,31 @@
+import { lazy } from "react";
+import { screens } from "./data/routeModules";
 import { useAppContext } from "./AppContext";
 import { goBack, navigateRoute, type ProfileSection, type ProfileSettingsSection } from "./data/navigation";
 import type { Route } from "./data/routes";
-import { AccountFavorites, AccountPreferences } from "./components/Account";
 import HomePage from "./pages/HomePage";
 import DiscoverPage from "./pages/DiscoverPage";
 import SearchPage from "./pages/SearchPage";
-import CatalogSearch from "./components/CatalogSearch";
-import CastCrewPage from "./pages/CastCrewPage";
-import Activity from "./components/Activity";
-import FindPeople from "./components/FindPeople";
-import LibraryPage from "./pages/LibraryPage";
-import StatisticsPage from "./pages/StatisticsPage";
-import ProfileScreen from "./components/Profile";
-import { ProfileFavorites, ProfileWatchSummary } from "./components/ProfileOverview";
-import ProfileSafetySettings from "./components/ProfileSafety";
-import TitlePage from "./pages/TitlePage";
 import RouteLink from "./components/RouteLink";
 import FollowRequests, { RequestBadge } from "./components/FollowRequests";
 import ShareInbox, { InboxTeaser } from "./components/ShareInbox";
-import Messages from "./components/Messages";
 import NotificationBadge from "./components/NotificationBadge";
 import Tabs from "./components/Tabs";
+
+const LibraryPage = lazy(screens.library);
+const TitlePage = lazy(screens.title);
+const CastCrewPage = lazy(screens["cast-crew"]);
+const Activity = lazy(screens.community);
+const Messages = lazy(screens.messages);
+const ProfileScreen = lazy(screens.profile);
+const StatisticsPage = lazy(screens.stats);
+const CatalogSearch = lazy(screens.members);
+const FindPeople = lazy(() => import("./components/FindPeople"));
+const ProfileSafetySettings = lazy(() => import("./components/ProfileSafety"));
+const AccountFavorites = lazy(() => screens.account().then(module => ({ default: module.AccountFavorites })));
+const AccountPreferences = lazy(() => screens.account().then(module => ({ default: module.AccountPreferences })));
+const ProfileFavorites = lazy(() => import("./components/ProfileOverview").then(module => ({ default: module.ProfileFavorites })));
+const ProfileWatchSummary = lazy(() => import("./components/ProfileOverview").then(module => ({ default: module.ProfileWatchSummary })));
 
 function openProfile(id: string, section: ProfileSection = "overview", settingsSection?: ProfileSettingsSection) {
   navigateRoute({ name: "profile", id, section, settingsSection });

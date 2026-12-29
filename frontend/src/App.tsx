@@ -1,6 +1,6 @@
 import { AppContext } from "./AppContext";
 import AppRoutes from "./AppRoutes";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { supabase } from "./data/auth";
 import { navigateRoute, useRoute } from "./data/navigation";
 import { useAppSession } from "./data/useAppSession";
@@ -9,17 +9,20 @@ import type { Review, ReviewEpisode, Profile, TitleSummary } from "./data/social
 import { useFollowRequests } from "./data/useFollowRequests";
 import { useUnseenShares } from "./data/useUnseenShares";
 import { useUnreadMessages } from "./data/messages";
+import { screens } from "./data/routeModules";
+import Skeleton from "./components/Skeleton";
 import AppShell from "./components/AppShell";
-import Account from "./components/Account";
-import Setup from "./components/Setup";
 import { AccountStatus } from "./components/AccountLayout";
-import LibraryImport from "./components/LibraryImport";
-import ReviewComposer from "./components/ReviewComposer";
 import { ServicesFilterProvider } from "./components/ServicesFilter";
 import TrackingProvider from "./components/TrackingProvider";
 import "./DesignSystem.css";
 import "./Desktop.css";
 import "./Personal.css";
+
+const Account = lazy(screens.account);
+const Setup = lazy(() => import("./components/Setup"));
+const LibraryImport = lazy(() => import("./components/LibraryImport"));
+const ReviewComposer = lazy(() => import("./components/ReviewComposer"));
 
 export default function App() {
   const { route } = useRoute();
@@ -80,10 +83,10 @@ export default function App() {
   if (token && !recovery) {
     if (setupStatus === "checking") return <AccountStatus key="setup" waking />;
     if (setupStatus === "error") return <AccountStatus error onRetry={auth.retrySetup} onSignOut={() => void signOut("local")} />;
-    if (setupStatus === "needed") return <Setup key={viewerId} token={token} onComplete={() => {
+    if (setupStatus === "needed") return <Suspense fallback={<AccountStatus />}><Setup key={viewerId} token={token} onComplete={() => {
       auth.finishSetup();
       if (!returnProfile && route.name !== "title") navigateRoute({ name: "home" });
-    }} onSignOut={() => void signOut("local")} />;
+    }} onSignOut={() => void signOut("local")} /></Suspense>;
   }
 
   const account = (embedded = false) => <Account key={`account-${viewerId || "guest"}`} session={session} recovery={recovery} callbackError={auth.authError}
@@ -111,22 +114,26 @@ export default function App() {
               category={route.name === "search" ? route.filter : undefined}
               requestCount={requests.items.length} hasMore={requests.hasMore} unseenShares={unseenShares.count} unreadMessages={unreadMessages}
               onSearch={query => navigateRoute({ name: "search", query })} onSignOut={() => void signOut()}>
-              <AppRoutes route={route} />
+              <Suspense fallback={<Skeleton variant="rows" label="Loading page…" />}>
+                <AppRoutes route={route} />
+              </Suspense>
             </AppShell>
           </TrackingProvider>
         </AppContext>
       </ServicesFilterProvider>
-    {signedIn && !recovery && token && importOwner === viewerId && <LibraryImport key={`import-${viewerId}`} token={token}
-      onClose={() => setImportOwner(null)} onSaved={caches.refreshLibrary}
-      onLibrary={() => { setImportOwner(null); navigateRoute({ name: "library" }); }} />}
-    {composer && token && <ReviewComposer token={token}
-      post={"post" in composer ? composer.post : undefined} initialTitle={"title" in composer ? composer.title : undefined}
-      initialEpisode={"title" in composer ? composer.episode : undefined}
-      onClose={() => setComposer(null)} onSaved={message => {
-        setComposer(null);
-        setNotice(message);
-        caches.refreshReviews();
-      }} />}
+    <Suspense fallback={<div className="tracking-toast" role="status">Opening…</div>}>
+      {signedIn && !recovery && token && importOwner === viewerId && <LibraryImport key={`import-${viewerId}`} token={token}
+        onClose={() => setImportOwner(null)} onSaved={caches.refreshLibrary}
+        onLibrary={() => { setImportOwner(null); navigateRoute({ name: "library" }); }} />}
+      {composer && token && <ReviewComposer token={token}
+        post={"post" in composer ? composer.post : undefined} initialTitle={"title" in composer ? composer.title : undefined}
+        initialEpisode={"title" in composer ? composer.episode : undefined}
+        onClose={() => setComposer(null)} onSaved={message => {
+          setComposer(null);
+          setNotice(message);
+          caches.refreshReviews();
+        }} />}
+    </Suspense>
     <div className={`toast ${notice ? "visible" : ""}`} role="status">{notice}</div>
   </>;
 }

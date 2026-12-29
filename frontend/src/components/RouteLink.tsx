@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ComponentProps } from "react";
 import { prefetchPerson, prefetchTitle } from "../data/catalogCache";
 import { navigateRoute } from "../data/navigation";
+import { prefetchScreen } from "../data/routeModules";
 import { routeToHash, type Route } from "../data/routes";
 
 export default function RouteLink({ to, onClick, onFocus, onBlur, onPointerEnter, onPointerLeave, ...props }:
@@ -18,8 +19,10 @@ export default function RouteLink({ to, onClick, onFocus, onBlur, onPointerEnter
   function prefetch() {
     if (pending.current || hash === window.location.hash || props.download ||
       (props.target && props.target !== "_self") || props["aria-disabled"] === true || props["aria-disabled"] === "true") return;
-    if (to.name === "title") pending.current = prefetchTitle(to.mediaType, to.id, 100);
-    if (to.name === "cast-crew") pending.current = prefetchPerson(to.id, to.role, 100);
+    const cancelData = to.name === "title" ? prefetchTitle(to.mediaType, to.id, 100)
+      : to.name === "cast-crew" ? prefetchPerson(to.id, to.role, 100) : undefined;
+    const cancelScreen = props["aria-haspopup"] === "dialog" ? undefined : prefetchScreen(to);
+    if (cancelData || cancelScreen) pending.current = () => { cancelData?.(); cancelScreen?.(); };
   }
   return <a {...props} href={hash} onFocus={event => {
     onFocus?.(event);

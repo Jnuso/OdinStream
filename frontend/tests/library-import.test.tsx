@@ -81,7 +81,7 @@ it("imports a ZIP from the empty Library, confirms a remake, fixes a missing fil
   render(<App />);
   act(() => auth.changed!("SIGNED_IN", session));
   await openImportFromLibrary();
-  const dialog = screen.getByRole("dialog", { name: "Import your library" });
+  const dialog = await screen.findByRole("dialog", { name: "Import your library" });
   const zip = new NodeFile([readFileSync(new NodeURL("./fixtures/letterboxd.zip", import.meta.url))], "letterboxd.zip");
   fireEvent.change(within(dialog).getByLabelText("Letterboxd export"), { target: { files: [zip] } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Find matches" }));
@@ -151,7 +151,7 @@ it("opens the importer from the signed-in profile settings", async () => {
   render(<App />);
   act(() => auth.changed!("SIGNED_IN", session));
   fireEvent.click(await screen.findByRole("button", { name: "Import library" }));
-  expect(screen.getByRole("dialog", { name: "Import your library" })).toBeTruthy();
+  expect(await screen.findByRole("dialog", { name: "Import your library" })).toBeTruthy();
 });
 
 it.each([false, true])("imports Trakt titles from the preview with edits enabled: %s", async (editPreview) => {
@@ -179,7 +179,7 @@ it.each([false, true])("imports Trakt titles from the preview with edits enabled
   render(<App />);
   act(() => auth.changed!("SIGNED_IN", session));
   await openImportFromLibrary();
-  const dialog = within(screen.getByRole("dialog", { name: "Import your library" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Import your library" }));
   fireEvent.change(dialog.getByLabelText("Import source"), { target: { value: "trakt" } });
   const history = new NodeFile(["watched_at,type,title,year,tmdb_id,season_number,episode_number,episode_tmdb_id\n",
     "2026-12-01,movie,Current film,2020,10,,,\n2026-11-30T20:00:00Z,episode,A show,2021,11,1,2,99\n"], "history.csv");

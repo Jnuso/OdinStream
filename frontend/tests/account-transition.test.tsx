@@ -36,7 +36,7 @@ it("shows a branded status while the verification session and setup status load"
   act(() => mocks.authChanged!("SIGNED_IN", session));
   expect(screen.getByRole("status").textContent).toContain("Getting your account ready");
   await act(async () => resolveSetup({ setup_complete: false }));
-  expect(screen.getByRole("heading", { name: "Set up your profile" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Set up your profile" })).toBeTruthy();
   expect(screen.queryByText("Checking account setup…")).toBeNull();
 });
 
@@ -55,8 +55,9 @@ it("lets a failed setup check retry and resume onboarding", async () => {
   expect(screen.getByRole("heading", { name: "Waking up the server…" })).toBeTruthy();
   await act(async () => failSetup(new Error("Offline")));
   expect(screen.getByRole("heading", { name: "We couldn’t open your account" })).toBeTruthy();
+  vi.useRealTimers();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
-  expect(screen.getByRole("heading", { name: "Set up your profile" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Set up your profile" })).toBeTruthy();
   expect(mocks.api).toHaveBeenCalledTimes(2);
 });
 
@@ -102,7 +103,7 @@ it("keeps the new account's onboarding when the old account's save finishes", as
   const username = await screen.findByLabelText("Username (required)");
   expect((username as HTMLInputElement).value).toBe("");
   await act(async () => finishFirst({ setup_complete: true }));
-  expect(screen.getByRole("heading", { name: "Set up your profile" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Set up your profile" })).toBeTruthy();
   expect((screen.getByLabelText("Username (required)") as HTMLInputElement).value).toBe("");
 });
 

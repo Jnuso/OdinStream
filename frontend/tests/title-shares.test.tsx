@@ -402,7 +402,7 @@ it("keeps earlier recommendations accessible in Messages and preserves their act
   expect(mainNav.queryByRole("link", { name: "Messages" })).toBeNull();
   fireEvent.click(screen.getByRole("link", { name: "Open Messages" }));
   expect(community.getAttribute("aria-current")).toBe("page");
-  const views = within(screen.getByRole("group", { name: "Community views" }));
+  const views = within(await screen.findByRole("group", { name: "Community views" }));
   expect(views.getByRole("button", { name: "Feed" })).toBeTruthy();
   expect(views.getByRole("button", { name: /Messages.*2 unread messages.*1 unseen recommendation/, pressed: true })).toBeTruthy();
   expect(views.queryByRole("button", { name: /^Shared titles/ })).toBeNull();
