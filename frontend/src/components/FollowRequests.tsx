@@ -39,7 +39,11 @@ export default function FollowRequests({ model, onOpenProfile, showEmpty = false
     {model.error && <div className="request-error"><p className="form-error" role="alert">{model.error}</p><button className="text-button" onClick={() => void model.refresh()}>Retry</button></div>}
     <>
       <div className="follow-request-list">{model.items.map(request => <div className="follow-request-row" key={request.user_id}>
-        <button className="author-link" onClick={() => onOpenProfile(request.user_id)}><span className={`avatar ${avatarColor(request.user_id)}`}>{initials(request.display_name)}</span><span><strong>{request.display_name}</strong><small>@{request.handle}</small></span></button>
+        <button className="author-link" aria-label={`${request.display_name} @${request.handle}`}
+          onClick={() => onOpenProfile(request.user_id)}>
+          <span aria-hidden="true" className={`avatar ${avatarColor(request.user_id)}`}>{initials(request.display_name)}</span>
+          <span><strong>{request.display_name}</strong><small>@{request.handle}</small></span>
+        </button>
         <div className="request-actions" aria-busy={model.busy === request.user_id}>
           <button className="primary" aria-label={`Approve ${request.display_name}`} aria-disabled={!!model.busy || model.loadingMore} onClick={event => resolve(request.user_id, "approve", event.currentTarget)}>Approve</button>
           <button className="secondary" aria-label={`Decline ${request.display_name}`} aria-disabled={!!model.busy || model.loadingMore} onClick={event => resolve(request.user_id, "decline", event.currentTarget)}>Decline</button>

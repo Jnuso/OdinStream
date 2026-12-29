@@ -176,8 +176,9 @@ export default function ProfileSafetySettings({ token, onChanged }: { token: str
     {items?.length === 0 && <p className="muted">You haven’t blocked or muted anyone.</p>}
     {!!items?.length && <ul className="profile-safety-list">{items.map(item => <li key={`${item.target_id}:${item.kind}`}>
       <span>{item.display_name} <span className="muted">@{item.handle}</span></span>
-      <button type="button" className="secondary" disabled={busy} onClick={event => void remove(item, event.currentTarget)}>
-        {item.kind === "block" ? "Unblock" : "Unmute"}<span className="sr-only"> {item.display_name}</span>
+      <button type="button" className="secondary" disabled={busy} onClick={event => void remove(item, event.currentTarget)}
+        aria-label={`${item.kind === "block" ? "Unblock" : "Unmute"} ${item.display_name}`}>
+        {item.kind === "block" ? "Unblock" : "Unmute"}
       </button>
     </li>)}</ul>}
   </section>;

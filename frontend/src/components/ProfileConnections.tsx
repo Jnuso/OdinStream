@@ -58,7 +58,8 @@ export default function ProfileConnections({ token, profileId, direction, onClos
         <ul className="profile-connections-list">
           {accounts.map((account) => (
             <li key={account.user_id}>
-              <button className="author-link" type="button" onClick={() => onOpenProfile(account.user_id)}>
+              <button className="author-link" type="button" aria-label={`${account.display_name} @${account.handle}`}
+                onClick={() => onOpenProfile(account.user_id)}>
                 <span className={`avatar ${avatarColor(account.user_id)}`} aria-hidden="true">
                   {initials(account.display_name)}
                 </span>
