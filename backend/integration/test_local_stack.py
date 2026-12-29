@@ -29,6 +29,9 @@ from PIL import Image
 
 from app.db import close_pools, get_pool, user_connection
 from app.main import app
+from app.social import PostgresSocialStore
+from app.recommendations import favorite_signals
+from app.auth import AuthenticatedUser
 from app.settings import Settings, get_settings
 from scripts.seed_demo import local_settings
 
@@ -312,6 +315,97 @@ class LocalStackTest(unittest.TestCase):
             item = next(item for item in feed.json()["items"] if item["id"] == post_id)
             self.assertEqual(item["upvote_count"], expected["upvote_count"])
             self.assertFalse(item["viewer_upvoted"])
+
+    def test_private_history_rewatch_undo_and_statistics(self):
+        owner, _, own = self.viewer("public")
+        _, _, other = self.viewer("private")
+        movie = {"media_type": "movie", "tmdb_id": 603}
+        episode = {"media_type": "tv", "tmdb_id": 1396, "season_number": 1, "episode_number": 2}
+
+        def facts(path, *args, **kwargs):
+            return {**catalog_fixture(path, *args, **kwargs), "runtime": 120, "episode_run_time": [45],
+                    "last_episode_to_air": {"season_number": 1, "episode_number": 2},
+                    "genres": [{"name": "Drama"}],
+                    "credits": {"cast": [{"id": 2, "name": "Actor"}]}}
+
+        def log(data):
+            response = self.client.post("/api/me/watches", headers=own, json=data)
+            self.assertEqual(response.status_code, 201, response.text)
+            return response.json()
+
+        def index():
+            result = self.client.get("/api/me/collection", headers=own)
+            self.assertEqual(result.status_code, 200, result.text)
+            return {item["id"]: item for item in result.json()["items"]}
+
+        with patch("app.tracking.tmdb_get", side_effect=facts):
+            queue = "/api/me/watchlist/movie/603"
+            self.assertEqual(self.client.put(queue, headers=own).status_code, 200)
+            first = {**movie, "id": str(uuid4()), "rating": 8.3, "note": "Private thoughts"}
+            self.assertEqual(log(first), log(first))
+            self.assertIsNone(index()[603]["queued_at"])
+            self.assertEqual(self.client.put(queue, headers=own).status_code, 200)
+            repeat = log({**movie, "id": str(uuid4())})
+            self.assertEqual(index()[603]["plays"], 2)
+            self.assertEqual(index()[603]["rating"], 8.3)
+            self.assertEqual(self.client.delete("/api/me/watches/" + repeat["id"] + "?undo=true",
+                                                headers=own).status_code, 204)
+            self.assertTrue(index()[603]["queued_at"])
+            self.assertEqual(self.client.delete(queue, headers=own).status_code, 204)
+            self.assertEqual(index()[603]["plays"], 1)
+            first_episode = log({**episode, "id": str(uuid4()), "rating": 7})
+            self.assertTrue(index()[1396]["caught_up"])
+            single = "/api/me/collection?media_type=tv&tmdb_id=1396"
+            self.assertEqual(self.client.get(single, headers=own).json()["items"], [index()[1396]])
+            self.assertEqual(self.client.get(single, headers=other).json()["items"], [])
+            self.assertEqual(self.client.get(single.replace("tv", "movie"), headers=own).json()["items"], [])
+            self.assertEqual(self.client.get("/api/me/collection?tmdb_id=1396", headers=own).status_code, 422)
+            log({**episode, "id": str(uuid4()), "rating": 9.6})
+            log({**episode, "id": str(uuid4()), "episode_number": 1, "rating": 8.0})
+            self.assertEqual(index()[1396]["rating"], 8.8)
+            self.assertEqual(index()[1396]["episode_number"], 1)
+            self.assertFalse(index()[1396]["caught_up"])
+            self.assertEqual(index()[1396]["season_watched"], 2)
+            direct = "/api/me/show-ratings/1396"
+            for invalid in [0, 10.1, 7.75, True, None, "9"]:
+                self.assertEqual(self.client.put(direct, headers=own, json={"rating": invalid}).status_code, 422)
+            self.assertEqual(self.client.put(direct, headers=own, json={"rating": 3.5}).status_code, 204)
+            self.assertEqual(self.client.delete(direct, headers=other).status_code, 204)
+            self.assertEqual(self.client.get("/api/me/collection", headers=other).json()["items"], [])
+            series = index()[1396]
+            self.assertEqual((series["plays"], series["rating"], series["episode_average"],
+                              series["rated_episodes"], series["rating_source"]), (3, 3.5, 8.8, 2, "show"))
+            ratings = PostgresSocialStore(self.runtime_url).own_ratings(owner, 20)
+            self.assertEqual({item["tmdb_id"]: float(item["rating"]) for item in ratings}, {603: 4.15, 1396: 1.75})
+            self.assertEqual(self.client.delete(direct, headers=own).status_code, 204)
+            self.assertEqual(index()[1396]["rating"], 8.8)
+            ratings = PostgresSocialStore(self.runtime_url).own_ratings(owner, 20)
+            self.assertEqual({item["tmdb_id"]: float(item["rating"]) for item in ratings}, {603: 4.15, 1396: 4.4})
+            self.assertEqual(favorite_signals(AuthenticatedUser(owner, None),
+                                             app.dependency_overrides[get_settings]()), ([], []))
+            self.assertEqual(self.client.get("/api/me/collection", headers=other).json()["items"], [])
+            self.assertEqual(self.client.get("/api/me/watches", headers=other).json()["items"], [])
+            self.assertEqual(self.client.get("/api/feed?scope=public", headers=other).json()["items"], [])
+            path = "/api/me/watches/" + first_episode["id"]
+            self.assertEqual(self.client.patch(path, headers=other, json={"rating": 1}).status_code, 404)
+            self.assertEqual(self.client.delete(path, headers=other).status_code, 404)
+            timeline = self.client.get("/api/me/watches?q=Breaking&limit=2", headers=own).json()
+            self.assertEqual(timeline["next_offset"], 2)
+            self.assertEqual([row["rewatch"] for row in timeline["items"]], [False, True])
+            stats = self.client.get("/api/me/statistics?tz=America/New_York", headers=own)
+            self.assertEqual(stats.status_code, 200, stats.text)
+            totals = stats.json()
+            self.assertEqual((totals["period"], totals["minutes"], totals["rewatches"]), ("month", 255, 1))
+            self.assertEqual(totals["actors"][0]["plays"], 1)
+            self.assertEqual(totals["genres"][0]["plays"], 4)
+            self.assertEqual(self.client.get("/api/me/statistics", headers=other).json()["episodes"], 0)
+            self.assertEqual(self.client.patch(path, headers=own, json={"watched_at": None}).status_code, 200)
+            self.assertEqual(self.client.get("/api/me/statistics", headers=own).json()["unknown_dates"], 1)
+            self.assertEqual(self.client.delete(path, headers=own).status_code, 204)
+            saved = index()[1396]
+            self.assertEqual(saved["plays"], 2)
+            progress = self.client.get(f"/api/me/saved-titles/{saved['entry_id']}/episodes", headers=own)
+            self.assertEqual(len(progress.json()["items"]), 2)
 
     def test_persistence_privacy_shares_and_deletion_with_real_rls(self):
         owner, login, own = self.viewer("private")

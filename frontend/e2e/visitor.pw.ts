@@ -58,7 +58,7 @@ test("enlarges movie and show posters and cast portraits, then restores focus on
   }
 });
 
-test("searches by keyboard, opens a title, and browses its season", async ({ page }) => {
+test("searches by keyboard, opens a title, and browses its season", async ({ page, isMobile }) => {
   let titleRequests = 0;
   let episodeRequests = 0;
   await page.route("**/api/catalog/**", async route => {
@@ -80,19 +80,28 @@ test("searches by keyboard, opens a title, and browses its season", async ({ pag
   });
 
   await page.goto("/");
-  const search = page.getByRole("searchbox", { name: "Search catalog" });
+  if (isMobile) await page.getByRole("button", { name: "Search", exact: true }).click();
+  else await page.getByRole("searchbox", { name: "Search catalog" }).press("S");
+  const quick = page.getByRole("dialog", { name: "Quick search" });
+  const search = quick.getByRole("searchbox");
+  await expect(search).toBeFocused();
   await search.fill(show.name);
+  await expect(quick.getByRole("button", { name: /Severance/ })).toBeVisible();
   await search.press("Enter");
   await expect(page.getByText("1 result for “Severance”.")).toBeAttached();
+  const poster = page.getByRole("link", { name: "Preview Severance" });
+  await poster.press("Enter");
+  const preview = page.getByRole("dialog", { name: "Quick preview" });
+  await expect(preview.getByText(show.overview)).toBeVisible();
   await expect.poll(() => titleRequests).toBe(1);
-  await page.locator(".catalog-results").getByRole("link", { name: /^Severance/ }).press("Enter");
+  await preview.getByRole("link", { name: "Full show page" }).press("Enter");
 
   await expect(page).toHaveURL(/#\/title\/tv\/42$/);
   await expect(page.getByRole("heading", { name: show.name, exact: true })).toBeFocused();
   await expect(page.getByText("Example Stream", { exact: true })).toBeVisible();
   await expect(page.getByText("Availability data provided by JustWatch.")).toBeVisible();
   await expect.poll(() => episodeRequests).toBe(1);
-  await page.getByRole("button", { name: "Season 1 (1)" }).click();
+  await expect(page.getByRole("combobox", { name: "Season" })).toHaveValue("1");
   await expect(page.getByText("Good News About Hell")).toBeVisible();
   expect(titleRequests).toBe(1);
   expect(episodeRequests).toBe(1);
@@ -117,10 +126,10 @@ test("can retry partial search and copy a deep link after clipboard denial", asy
   await page.goto("/#/search?q=fixture");
   const retry = page.getByRole("button", { name: "Retry search results" });
   await expect(retry).toBeVisible();
-  await expect(page.getByText("No results found. Try another search.")).toHaveCount(0);
+  await expect(page.getByText("No matches. Try a different name or filter.")).toHaveCount(0);
   peopleAvailable = true;
   await retry.click();
-  await expect(page.getByText("No results found. Try another search.")).toBeVisible();
+  await expect(page.getByText("No matches. Try a different name or filter.")).toBeVisible();
 
   await page.goto("/#/title/tv/42");
   await expect(page.getByRole("link", { name: "Text a friend" })).toHaveAttribute("href", /^sms:.*body=/);
@@ -167,17 +176,16 @@ test("keeps the second season selected when an older request finishes late", asy
     return route.fulfill({ json: { items: [] } });
   });
 
-  await page.goto("/#/title/tv/42");
   const firstRequest = page.waitForRequest("**/seasons/1");
-  await page.getByRole("button", { name: "Season 1 (1)" }).click();
+  await page.goto("/#/title/tv/42");
   await firstRequest;
-  const secondSeason = page.getByRole("button", { name: "Season 2 (1)" });
-  await secondSeason.click();
+  const season = page.getByRole("combobox", { name: "Season" });
+  await season.selectOption("2");
   await expect(page.getByText("Current response")).toBeVisible();
   const firstResponse = page.waitForResponse("**/seasons/1");
   completeFirst();
   await (await firstResponse).finished();
-  await expect(secondSeason).toHaveAttribute("aria-expanded", "true");
+  await expect(season).toHaveValue("2");
   await expect(page.getByText("Current response")).toBeVisible();
   await expect(page.getByText("Old response")).toHaveCount(0);
 });

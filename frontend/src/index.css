@@ -32,18 +32,21 @@
 }
 
 :root {
-  --canvas: #1b1f29;
-  --surface: #252a36;
-  --surface-raised: #2f3544;
-  --line: #3e465a;
-  --ink: #f0f3f9;
-  --muted: #a9b3c7;
-  --accent: #326aff;
-  --accent-hover: #2a5ce8;
-  --accent-pressed: #2350d0;
+  --canvas: #111620;
+  --surface: #1d2432;
+  --surface-raised: #283244;
+  --line: #384457;
+  --ink: #f4f6fc;
+  --muted: #b1bdcf;
+  --accent: #295de4;
+  --accent-hover: #3266e8;
+  --accent-pressed: #214bc0;
   --on-accent: #fff;
-  --accent-text: #7fa2ff;
-  --focus: #7fa2ff;
+  --accent-text: #9fbcff;
+  --focus: #9fbcff;
+  --gold: #ffcb79;
+  --mint: #69e2bd;
+  --selected: #263853;
   --danger: #ff7a85;
   --success: #4ade80;
   --warning: #fbbf24;

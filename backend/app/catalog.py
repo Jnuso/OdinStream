@@ -6,7 +6,7 @@ import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
-from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeoutError, wait
 from dataclasses import dataclass
 from datetime import date
 from threading import Lock
@@ -19,6 +19,7 @@ from app.accounts import current_user, preference_store
 from app.auth import AuthenticatedUser
 from app.errors import APIError
 from app.preferences import STREAMING_SERVICES, PreferenceStore
+from app.tmdb_resilience import get_catalog_executor
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
@@ -283,7 +284,7 @@ def _request_tmdb(path: str, params: dict | None, token: str, timeout: float,
 
 
 def summarize(item: dict, media_type: str) -> dict:
-    return {
+    summary = {
         "id": item.get("id"),
         "media_type": media_type,
         "name": item.get("title") if media_type == "movie" else item.get("name"),
@@ -291,6 +292,18 @@ def summarize(item: dict, media_type: str) -> dict:
         "overview": item.get("overview") or "",
         "poster_path": item.get("poster_path"),
     }
+    # Lists already contain this data. Reuse it for cards and filter controls
+    # without fetching full details once for every poster.
+    if isinstance(item.get("backdrop_path"), str):
+        summary["backdrop_path"] = item["backdrop_path"]
+    if isinstance(item.get("genre_ids"), list):
+        summary["genre_ids"] = [value for value in item["genre_ids"] if type(value) is int]
+    rating, votes = item.get("vote_average"), item.get("vote_count")
+    if type(votes) is int and votes > 0 and type(rating) in (float, int) and 0 <= rating <= 10:
+        summary.update(tmdb_vote_average=rating, vote_count=votes)
+    if type(item.get("popularity")) in (int, float) and item["popularity"] >= 0:
+        summary["popularity"] = item["popularity"]
+    return summary
 
 
 def service_name_key(name: str) -> str:
@@ -420,7 +433,8 @@ def search(query: str = Query(min_length=1, max_length=200),
     data = tmdb_get(f"/search/{media_type or 'multi'}", {"query": query, "page": page, "include_adult": "false"})
     return {
         "items": [summarize(item, media_type or item["media_type"]) for item in data.get("results", [])
-                  if isinstance(item, dict) and (media_type or item.get("media_type") in ("movie", "tv"))],
+                  if isinstance(item, dict) and not item.get("adult")
+                  and (media_type or item.get("media_type") in ("movie", "tv"))],
         "page": data.get("page", page),
         "total_pages": data.get("total_pages", 0),
     }
@@ -466,21 +480,48 @@ def search_available(query: str = Query(min_length=1, max_length=200), page: int
 
 @router.get("/people/search")
 def search_people(query: str = Query(min_length=1, max_length=200),
-                  page: int = Query(default=1, ge=1, le=500)) -> dict:
+                  page: int = Query(default=1, ge=1, le=500),
+                  role: Literal["acting", "director"] | None = None) -> dict:
     query = query.strip()
     if not query:
         raise APIError(422, "invalid_query", "Enter a name to search.")
     data = tmdb_get("/search/person", {"query": query, "page": page, "include_adult": "false"})
     fields = ("id", "name", "profile_path", "known_for_department")
+    people = [p for p in optional_object_rows(data.get("results"))
+              if type(p.get("id")) is int and p["id"] > 0 and not p.get("adult")
+              and isinstance(p.get("name"), str) and p["name"].strip()]
+    department = "Acting" if role == "acting" else "Directing"
+    verified = set()
+    incomplete = False
+    if role:
+        # Check exact-name matches with a different primary role concurrently.
+        # Partial input must not fan out into a credit request per result.
+        exact = _search_key(query)
+        candidates = list(dict.fromkeys(p["id"] for p in people if p.get("known_for_department") != department
+                                        and _search_key(p["name"]) == exact))[:3]
+        if candidates:
+            pool = get_catalog_executor()
+            checks = {pool.submit(person_credits, person_id, role): person_id for person_id in candidates}
+            done, pending = wait(checks, timeout=2)
+            for task in pending:
+                task.cancel()
+                incomplete = True
+            for task in done:
+                try:
+                    if task.result()["items"]:
+                        verified.add(checks[task])
+                except APIError:
+                    incomplete = True
     items = []
-    for person in data.get("results", []):
-        if not isinstance(person, dict) or not person.get("id") or not person.get("name") or person.get("adult"):
+    for person in people:
+        if role and person.get("known_for_department") != department and person["id"] not in verified:
             continue
         titles = [title.get("title") or title.get("name") for title in person.get("known_for") or []
                   if isinstance(title, dict) and not title.get("adult")]
         items.append({**{field: person.get(field) for field in fields},
-                      "known_for": list(dict.fromkeys(title for title in titles if title))[:2]})
-    return {"items": items, "page": data.get("page", page), "total_pages": data.get("total_pages", 0)}
+                      "known_for": list(dict.fromkeys(title for title in titles if isinstance(title, str) and title))[:2]})
+    return {"items": items, "page": data.get("page", page), "total_pages": data.get("total_pages", 0),
+            **({"incomplete": True} if incomplete else {})}
 
 
 @router.get("/people/{person_id}")
@@ -500,7 +541,7 @@ def person_credits(person_id: int, role: Literal["acting", "creator", "director"
         raise APIError(422, "invalid_person", "Person IDs must be positive.")
     data = tmdb_get(f"/person/{person_id}/combined_credits")
     titles = {}
-    credits = data.get("cast" if role == "acting" else "crew") or []
+    credits = optional_object_rows(data.get("cast" if role == "acting" else "crew"))
     crew_jobs = {"creator": {"Creator", "Created By"}, "director": {"Director"}}
     for credit in credits:
         media_type = credit.get("media_type")
@@ -656,6 +697,7 @@ def title_details(media_type: MediaType, tmdb_id: int,
     credits = data.get(credits_key)
     credits = credits if isinstance(credits, dict) else {}
     next_episode = data.get("next_episode_to_air") if media_type == "tv" else None
+    last_episode = data.get("last_episode_to_air") if media_type == "tv" else None
     seasons = []
     for season in optional_object_rows(data.get("seasons")):
         number = season.get("season_number")
@@ -671,6 +713,9 @@ def title_details(media_type: MediaType, tmdb_id: int,
         "tmdb_vote_average": tmdb_vote_average,
         "series_status": data.get("status") if media_type == "tv" else None,
         "next_episode_air_date": next_episode.get("air_date") if isinstance(next_episode, dict) else None,
+        "last_episode_to_air": {key: last_episode[key] for key in ("season_number", "episode_number")}
+        if isinstance(last_episode, dict) and all(type(last_episode.get(key)) is int
+                                                for key in ("season_number", "episode_number")) else None,
         "runtime": data.get("runtime") if media_type == "movie" else None,
         "genres": [genre["name"] for genre in optional_object_rows(data.get("genres"))
                    if isinstance(genre.get("name"), str) and genre["name"]],
@@ -749,6 +794,7 @@ def season_details(tmdb_id: int, season_number: int) -> dict:
     for episode in verified_season_episodes(data, season_number):
         episodes.append({
             "episode_number": episode["episode_number"],
+            "runtime": episode.get("runtime") if type(episode.get("runtime")) is int else None,
             "still_path": episode.get("still_path"),
             "name": episode["name"] if isinstance(episode.get("name"), str) else None,
             "overview": episode["overview"] if isinstance(episode.get("overview"), str) else "",

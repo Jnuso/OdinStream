@@ -390,11 +390,20 @@ def favorite_signals(user: AuthenticatedUser, settings: Settings) -> tuple[list[
     with favorite_connection(settings, user) as conn:
         titles = conn.execute("""
             select f.media_type, f.tmdb_id, f.name, f.genre_ids from public.favorite_titles f
-            where f.user_id = %s and not exists (
-                select 1 from public.posts p where p.user_id = f.user_id and p.rating <= 2
-                and p.season_number is null
+            where f.user_id = %s and coalesce((
+                select d.rating from public.show_ratings d
+                where d.user_id=f.user_id and f.media_type='tv' and d.tmdb_id=f.tmdb_id
+            ), (
+                select avg(current_scores.rating) from (
+                    select distinct on (season_number, episode_number) w.rating
+                    from public.watch_events w where w.user_id=f.user_id and w.rating is not null
+                    and (w.media_type,w.tmdb_id)=(f.media_type,f.tmdb_id)
+                    order by season_number,episode_number,watch_order desc
+                ) current_scores
+            ), (
+                select p.rating*2 from public.posts p where p.user_id = f.user_id and p.season_number is null
                 and (p.media_type, p.tmdb_id) = (f.media_type, f.tmdb_id)
-            )
+            ),10)>4
             order by f.created_at desc, f.media_type, f.tmdb_id limit %s
         """, (user.id, MAX_FAVORITE_SEEDS)).fetchall()
         people = conn.execute("""
@@ -952,10 +961,10 @@ def home_genre_choices(manual: list[tuple[str, str, int]],
 
 def build_home_rows(lookups: RecommendationLookups, choices: dict[TitleKey, tuple[str, bool]], limit: int, *,
                     providers: str = "", exclusions: CandidateExclusions | None = None,
-                    incomplete: bool = False) -> dict:
+                    incomplete: bool = False, page: int = 1) -> dict:
     choices = choices.copy()
     min_votes = STREAMING_FALLBACK_MIN_VOTES if providers else DISCOVER_MIN_VOTES
-    queries = {key: discover_query(*key, providers, min_votes=min_votes) for key in choices}
+    queries = {key: discover_query(*key, providers, min_votes=min_votes, page=page) for key in choices}
     pages = lookups.fetch(queries.values(), reserve_time_fraction=FINAL_FALLBACK_TIME_FRACTION)
     seen = set() if exclusions is None else exclusions.blocked.copy()
     rows: dict[TitleKey, list[dict]] = {key: [] for key in choices}
@@ -1002,7 +1011,8 @@ def build_home_rows(lookups: RecommendationLookups, choices: dict[TitleKey, tupl
     next_pages = lookups.fetch(refill.values())
     fill({key: next_pages[query] for key, query in refill.items()})
 
-    result_rows = [{"media_type": key[0], "genre_id": key[1], "genre": choices[key][0], "items": items}
+    result_rows = [{"media_type": key[0], "genre_id": key[1], "genre": choices[key][0],
+                    "personal": choices[key][1], "items": items}
                    for key, items in rows.items() if items]
     incomplete |= any(response_rows(page) is None for page in (*pages.values(), *next_pages.values()))
     if not result_rows and incomplete:
@@ -1016,13 +1026,13 @@ def build_home_rows(lookups: RecommendationLookups, choices: dict[TitleKey, tupl
 
 
 @catalog_router.get("/home-picks")
-def public_home_picks() -> dict:
-    return build_home_rows(RecommendationLookups(), home_genre_choices([], Counter()), HOME_ROW_SIZE)
+def public_home_picks(page: int = Query(1, ge=1, le=8)) -> dict:
+    return build_home_rows(RecommendationLookups(), home_genre_choices([], Counter()), HOME_ROW_SIZE, page=page)
 
 
 def personalized_home_picks(settings: Settings, limit: int, streaming_only: bool, user: AuthenticatedUser,
                             preferences: PostgresPreferenceStore, library: PostgresLibraryStore,
-                            lookups: RecommendationLookups) -> dict:
+                            lookups: RecommendationLookups, *, page: int = 1) -> dict:
     choices = preferences.get(user.id)
     providers = ""
     incomplete = False
@@ -1049,8 +1059,15 @@ def personalized_home_picks(settings: Settings, limit: int, streaming_only: bool
                             reserve_time_fraction=0.75) if queries else {}
     seeds = [replace(seed, genre_ids=frozenset(detail_genre_ids(details[queries[seed.key]])))
              if seed.key in queries else seed for seed in seeds]
-    return build_home_rows(lookups, home_genre_choices(manual, title_genres(seeds)), limit, providers=providers,
-                           exclusions=exclusions, incomplete=incomplete)
+    inferred = title_genres(seeds)
+    # A 6/10 is a small genre preference, never a close-match seed. The
+    # recommendation engine internally uses the existing five-star scale.
+    for row in ratings:
+        genre = GENRE_IDS[row["media_type"]].get(row.get("genre"))
+        if genre and 3 <= row["rating"] < 4:
+            inferred.setdefault((row["media_type"], genre), 0.25)
+    return build_home_rows(lookups, home_genre_choices(manual, inferred), limit, providers=providers,
+                           exclusions=exclusions, incomplete=incomplete, page=page)
 
 
 @router.get("/recommendations")
@@ -1059,14 +1076,14 @@ def read_recommendations(settings: Config, limit: int = Query(default=12, ge=1, 
                          user: AuthenticatedUser = Depends(current_user),
                          preferences: PostgresPreferenceStore = Depends(preference_store),
                          library: PostgresLibraryStore = Depends(library_store),
-                         view: Literal["home"] | None = None) -> dict:
+                         view: Literal["home"] | None = None, page: int = Query(1, ge=1, le=8)) -> dict:
     started = monotonic()
     lookups = RecommendationLookups()
     result = None
     status = 500
     result_cache_hit = False
     try:
-        cache_key = (streaming_only, limit, view)
+        cache_key = (streaming_only, limit, f"home:{page}" if view == "home" and page > 1 else view)
         viewer_cache = None
         if settings.database_url:
             viewer_cache, result = recommendation_cache.read(user.id, cache_key)
@@ -1075,7 +1092,8 @@ def read_recommendations(settings: Config, limit: int = Query(default=12, ge=1, 
                 status = 200
                 return result
         build = personalized_home_picks if view == "home" else build_recommendations
-        result = build(settings, limit, streaming_only, user, preferences, library, lookups)
+        options = {"page": page} if view == "home" and page > 1 else {}
+        result = build(settings, limit, streaming_only, user, preferences, library, lookups, **options)
         if (viewer_cache is not None and not result.get("availability_incomplete")
                 and not result.get("incomplete") and not lookups.movielens_unavailable
                 and not lookups.errors and all(lookup is not None for lookup in lookups.results.values())):

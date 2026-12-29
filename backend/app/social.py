@@ -234,8 +234,34 @@ class PostgresSocialStore:
 
     def own_ratings(self, user_id: str, limit: int) -> list[dict]:
         return self._run(user_id, """
-            select media_type, tmdb_id, title_name, rating from public.posts
-            where user_id = %s and season_number is null order by updated_at desc, id desc limit %s
+            with opinions as (
+                select distinct on (media_type,tmdb_id,priority,season_number,episode_number)
+                       media_type,tmdb_id,title_name,rating,priority,updated_at,id,genre
+                from (
+                    select w.user_id,w.media_type,w.tmdb_id,m.name as title_name,w.rating/2 as rating,
+                           1 as priority,w.season_number,w.episode_number,w.logged_at as updated_at,
+                           w.watch_order, w.id, m.genre
+                    from public.watch_events w
+                    left join public.library_title_facts m using (user_id,media_type,tmdb_id)
+                    where w.rating is not null
+                    union all
+                    select user_id,media_type,tmdb_id,title_name,rating,0,season_number,episode_number,
+                           updated_at,0,id,null from public.posts where season_number is null
+                    union all
+                    select d.user_id,'tv',d.tmdb_id,m.name,d.rating/2,2,null,null,d.updated_at,0,null,m.genre
+                    from public.show_ratings d left join public.library_title_facts m
+                      on m.user_id=d.user_id and m.media_type='tv' and m.tmdb_id=d.tmdb_id
+                ) sources where user_id = %s
+                order by media_type,tmdb_id,priority,season_number,episode_number,watch_order desc
+            ), title_scores as (
+                select media_type,tmdb_id,max(title_name) as title_name, max(genre) as genre,
+                       coalesce(max(rating) filter (where priority=2),
+                                avg(rating) filter (where priority=1),avg(rating)) as rating,
+                       max(updated_at) as updated_at,max(id::text) as id
+                from opinions group by media_type,tmdb_id
+            )
+            select media_type, tmdb_id, title_name, rating, genre from title_scores
+            order by updated_at desc, id desc limit %s
         """, (user_id, limit), many=True)
 
     def report(self, user_id: str, post_id: UUID) -> None:

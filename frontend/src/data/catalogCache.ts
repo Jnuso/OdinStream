@@ -3,10 +3,11 @@ import { savedRegion } from "./region";
 import type { CreditRole } from "./routes";
 import type { MediaType } from "./social";
 
-// Only public catalog metadata belongs here. Account-owned state is always fetched fresh.
+// Only reusable public metadata belongs here. Viewer data lives in useAppCaches.
 const TTL_MS = 5 * 60 * 1000;
 const MAX_ENTRIES = 200;
-const cache = new Map<string, { expires: number; promise: Promise<unknown> }>();
+type Entry = { expires: number; promise: Promise<unknown>; value?: unknown };
+const cache = new Map<string, Entry>();
 const inFlight = new Set<Promise<unknown>>();
 const preloadedImages = new Map<string, HTMLImageElement>();
 let pausePrefetchUntil = 0;
@@ -24,8 +25,14 @@ export function seasonPath(id: number, season: number) {
   return `/api/catalog/tv/${id}/seasons/${season}`;
 }
 
-export function catalogImageUrl(path: string, size: "w185" | "w342" | "w780" | "h632") {
+export function catalogImageUrl(path: string, size: "w185" | "w342" | "w780" | "w1280" | "h632") {
   return `https://image.tmdb.org/t/p/${size}${path}`;
+}
+
+/** A prefetched title should be available on the very first render. */
+export function peekCatalog<T>(path: string): T | undefined {
+  const entry = cache.get(path);
+  return entry && entry.expires > Date.now() ? entry.value as T : undefined;
 }
 
 export function cachedCatalog<T>(path: string, speculative = false): Promise<T> {
@@ -37,10 +44,11 @@ export function cachedCatalog<T>(path: string, speculative = false): Promise<T> 
     return existing.promise as Promise<T>;
   }
   cache.delete(path);
-  const entry = { expires: Infinity, promise: Promise.resolve() as Promise<unknown> };
+  const entry: Entry = { expires: Infinity, promise: Promise.resolve() };
   const request = speculative ? api<T>(path, undefined, { priority: "low" }) : api<T>(path);
   entry.promise = request.then(data => {
     entry.expires = Date.now() + TTL_MS;
+    entry.value = data;
     return data;
   }, error => {
     if (cache.get(path) === entry) cache.delete(path);
@@ -66,7 +74,7 @@ export function canPrefetchCatalog() {
 // Start one likely destination after visible catalog work settles. Never queue a backlog of predictions.
 export function scheduleCatalogPrefetch(paths: readonly string[], {
   delay = 0, image,
-}: { delay?: number; image?: "poster_path" | "profile_path" } = {}) {
+}: { delay?: number; image?: "poster_path" | "profile_path" | "backdrop_path" } = {}) {
   let timer: number;
   let checks = 0;
   let active = true;
@@ -77,11 +85,11 @@ export function scheduleCatalogPrefetch(paths: readonly string[], {
       return;
     }
     paths.forEach((path, index) => {
-      void cachedCatalog<Partial<Record<"poster_path" | "profile_path", string | null>>>(path, true).then(data => {
+      void cachedCatalog<Partial<Record<"poster_path" | "profile_path" | "backdrop_path", string | null>>>(path, true).then(data => {
         if (!active || !image || index !== 0 || !canPrefetchCatalog()) return;
-        const imagePath = data[image];
+        const imagePath = data[image] || (image === "backdrop_path" ? data.poster_path : null);
         if (!imagePath || !/^\/[a-zA-Z0-9._-]+$/.test(imagePath)) return;
-        const url = catalogImageUrl(imagePath, "w342");
+        const url = catalogImageUrl(imagePath, image === "backdrop_path" ? "w780" : "w342");
         if (preloadedImages.has(url)) return;
         const preload = new Image();
         preload.fetchPriority = "low";
@@ -97,7 +105,7 @@ export function scheduleCatalogPrefetch(paths: readonly string[], {
 }
 
 export function prefetchTitle(mediaType: MediaType, id: number, delay?: number) {
-  return scheduleCatalogPrefetch([titleDetailsPath(mediaType, id)], { delay, image: "poster_path" });
+  return scheduleCatalogPrefetch([titleDetailsPath(mediaType, id)], { delay, image: "backdrop_path" });
 }
 
 export function prefetchPerson(id: number, role: CreditRole, delay?: number) {

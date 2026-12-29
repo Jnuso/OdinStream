@@ -38,10 +38,9 @@ afterEach(() => {
 });
 
 async function openImportFromLibrary() {
-  const trigger = await screen.findByLabelText("Library options", {}, { timeout: 5_000 });
-  trigger.closest("details")!.open = true;
-  expect(screen.getByRole("link", { name: "Viewing stats" }).getAttribute("href")).toBe("#/stats");
-  fireEvent.click(screen.getByRole("button", { name: "Import titles" }));
+  const trigger = await screen.findByRole("button", { name: "Import library" });
+  expect(screen.getByRole("link", { name: "Statistics" }).getAttribute("href")).toBe("#/stats");
+  fireEvent.click(trigger);
 }
 
 it("imports a ZIP from the empty Library, confirms a remake, fixes a missing film, and refreshes the Library", async () => {
@@ -53,6 +52,10 @@ it("imports a ZIP from the empty Library, confirms a remake, fixes a missing fil
     if (url.pathname.endsWith("/setup")) return Response.json({ setup_complete: true });
     if (url.pathname.endsWith("/profile")) return Response.json(profile);
     if (url.pathname.endsWith("/saved-titles")) return Response.json({ items: saved, next_offset: null });
+    if (url.pathname.endsWith("/collection")) return Response.json({
+      items: saved.map(item => ({ ...item, ...[watched, ...candidates].find(film => film.tmdb_id === item.tmdb_id),
+        id: item.tmdb_id, entry_id: item.id, media_type: "movie", plays: 1 })), next_offset: null,
+    });
     if (url.pathname.includes("/api/me/import/")) {
       const { rows } = JSON.parse(String(options?.body));
       calls.push({ path: url.pathname, rows, token: new Headers(options?.headers).get("Authorization") });
@@ -132,8 +135,8 @@ it("imports a ZIP from the empty Library, confirms a remake, fixes a missing fil
   ] });
   expect(within(dialog).getByRole("button", { name: "Download skipped films" })).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "View library" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Watched", exact: true }));
-  await screen.findByRole("link", { name: watched.name });
+  fireEvent.click(await screen.findByRole("link", { name: "Recently watched" }));
+  await screen.findByRole("link", { name: `Preview ${watched.name}` });
   expect(screen.queryByRole("dialog", { name: "Import your library" })).toBeNull();
 }, 10000);
 

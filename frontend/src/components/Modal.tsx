@@ -45,7 +45,7 @@ export default function Modal({
     initialFocus?.current?.focus();
     return () => {
       element?.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, [initialFocus]);
   return (

@@ -37,7 +37,11 @@ function writeHash(hash: string, replace: boolean, preserveScroll = false) {
   if (window.location.hash === hash) return;
   if (!replace) {
     saveScroll(window.location.hash || "#/home", document.documentElement.scrollTop, scrollEntry());
-    window.history.pushState({ odinPreviousRoute: true, odinScrollId: crypto.randomUUID() }, "", hash);
+    const from = hashToRoute(window.location.hash).name;
+    const section = ["home", "library", "discover", "community"].includes(from) ? from :
+      from === "stats" ? "library" : window.history.state?.odinSection;
+    window.history.pushState({ odinPreviousRoute: true, odinScrollId: crypto.randomUUID(),
+      odinFrom: from, odinSection: section }, "", hash);
     if (!preserveScroll) document.documentElement.scrollTop = 0;
     window.dispatchEvent(new HashChangeEvent("hashchange"));
     return;
@@ -124,4 +128,14 @@ export function useRoute() {
 export function goBack() {
   if (window.history.state?.odinPreviousRoute) window.history.back();
   else navigateRoute({ name: "home" }, true);
+}
+
+export function backLabel() {
+  const previous: Route["name"] | undefined = window.history.state?.odinFrom;
+  const labels: Partial<Record<Route["name"], string>> = {
+    home: "Home", library: "Library", discover: "Discover", community: "Community",
+    search: "results", "cast-crew": "credits", stats: "Statistics", profile: "profile",
+  };
+  const destination = previous && labels[previous];
+  return destination ? `Back to ${destination}` : "Back";
 }

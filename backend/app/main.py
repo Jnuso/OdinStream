@@ -10,11 +10,13 @@ import re
 from fastapi import FastAPI, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.account_deletion import router as account_deletion_router
 from app.accounts import router as accounts_router
+from app.collection import router as collection_router
 from app.catalog import (
     close_tmdb_client,
     filtered_router as filtered_catalog_router,
@@ -38,6 +40,8 @@ from app.security_middleware import (
 )
 from app.settings import get_settings
 from app.social import router as social_router
+from app.statistics import router as statistics_router
+from app.tracking import router as tracking_router
 from app.title_shares import router as title_shares_router
 from app.viewing_stats import router as viewing_stats_router
 from app.tmdb_resilience import check_database_ready, shutdown_catalog_executor
@@ -71,6 +75,7 @@ _rate_limit_enabled = os.environ.get("RATE_LIMIT_ENABLED", "true").strip().lower
     "off",
 )
 app.add_middleware(RateLimitMiddleware, enabled=_rate_limit_enabled)
+app.add_middleware(GZipMiddleware, minimum_size=1400, compresslevel=4)
 app.add_middleware(MaxBodySizeMiddleware, max_bytes=64 * 1024)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestLoggingMiddleware)
@@ -87,6 +92,9 @@ app.include_router(account_deletion_router)
 app.include_router(catalog_router)
 app.include_router(filtered_catalog_router)
 app.include_router(library_router)
+app.include_router(tracking_router)
+app.include_router(collection_router)
+app.include_router(statistics_router)
 app.include_router(imports_router)
 app.include_router(favorite_people_router)
 app.include_router(favorite_titles_router)
@@ -97,11 +105,25 @@ app.include_router(messages_router)
 app.include_router(viewing_stats_router)
 
 
+# Only anonymous, read-only catalog routes are reusable in an HTTP cache.
+# Search text, private filters, errors and incomplete recommendation pages stay out.
+PUBLIC_CATALOG = {
+    "/api/catalog/trending": set(),
+    "/api/catalog/{media_type}/{tmdb_id}": {"region"},
+    "/api/catalog/tv/{tmdb_id}/seasons/{season_number}": set(),
+    "/api/catalog/people/{person_id}": set(),
+    "/api/catalog/people/{person_id}/credits": {"role"},
+    "/api/catalog/streaming-services": {"view"},
+    "/api/catalog/streaming-services/popular": set(),
+}
+
+
 @app.middleware("http")
-async def private_account_responses(request, call_next):
+async def response_cache_policy(request, call_next):
     response = await call_next(request)
     raw_path = request.scope.get("path", "")
-    if 200 <= response.status_code < 300 and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+    if (200 <= response.status_code < 300 and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+            and raw_path != "/api/me/collection/metadata"):
         viewer_id = getattr(request.state, "authenticated_user_id", None)
         if viewer_id is not None:
             recommendation_cache.invalidate(viewer_id)
@@ -111,6 +133,13 @@ async def private_account_responses(request, call_next):
         or request.headers.get("authorization")
     ):
         response.headers["Cache-Control"] = "private, no-store"
+    elif raw_path.startswith("/api/catalog/"):
+        route = getattr(request.scope.get("route"), "path", None)
+        if (request.method == "GET" and response.status_code == 200 and route in PUBLIC_CATALOG
+                and set(request.query_params) <= PUBLIC_CATALOG[route]):
+            response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=300"
+        else:
+            response.headers["Cache-Control"] = "no-store"
     return response
 
 

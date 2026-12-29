@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "@supabase/supabase-js";
 import App from "../src/App";
@@ -258,6 +258,7 @@ it.each([
   const credits = await screen.findAllByRole("link", { name: /Another title/ });
   expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith(`/people/8/credits?role=${role}`))).toBe(true);
   fireEvent.click(credits[0]);
+  fireEvent.click(await screen.findByRole("link", { name: /Full show page/ }));
   expect(window.location.hash).toBe("#/title/tv/43");
 });
 
@@ -274,7 +275,11 @@ it("opens an actor's other credits and navigates to a credited title", async () 
   await act(async () => auth.changed!("INITIAL_SESSION", null));
   fireEvent.click(await screen.findByRole("link", { name: /Adam Scott/ }));
   await screen.findByRole("region", { name: "Adam Scott acting credits" });
-  fireEvent.click(await screen.findByRole("link", { name: /A movie.*2022.*Alex/ }));
+  const card = within(await screen.findByRole("article", { name: "A movie" }));
+  expect(card.getByText(/Movie.*2022/)).toBeTruthy();
+  expect(card.getByText("Alex")).toBeTruthy();
+  fireEvent.click(card.getByRole("link", { name: "Preview A movie" }));
+  fireEvent.click(await screen.findByRole("link", { name: /Full movie page/ }));
   expect(window.location.hash).toBe(`#/title/movie/${title.id}`);
   expect(screen.queryByRole("region", { name: "Adam Scott acting credits" })).toBeNull();
 });
@@ -354,7 +359,7 @@ it("loads Continue watching on Home and waits to fetch Activity until it opens",
   const order: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const path = new URL(String(input), "http://localhost").pathname;
-    if (path === "/api/me/saved-titles") { order.push("library"); return library; }
+    if (path === "/api/me/collection") { order.push("library"); return library; }
     if (path === "/api/feed") { order.push("feed"); return feed; }
     if (path === `/api/profiles/${id}/posts`) order.push("profile");
     if (path.endsWith("/setup")) return Response.json({ setup_complete: true });
@@ -410,8 +415,8 @@ it("recovers a Up next card after its show details request fails", async () => {
     const path = new URL(String(input), "http://localhost").pathname;
     if (path === "/api/me/setup") return Response.json({ setup_complete: true });
     if (path === "/api/me/profile") return Response.json(profile);
-    if (path === "/api/me/saved-titles") return Response.json({
-      items: [{ id: "saved-show", media_type: "tv", tmdb_id: 42, status: "watching" }],
+    if (path === "/api/me/collection") return Response.json({
+      items: [{ entry_id: "saved-show", media_type: "tv", id: 42, status: "watching" }],
     });
     if (path === "/api/me/saved-titles/saved-show/episodes") return Response.json({ items: [], last_watched: null });
     if (path === "/api/catalog/tv/42") {
@@ -424,9 +429,9 @@ it("recovers a Up next card after its show details request fails", async () => {
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
   fireEvent.click(await screen.findByRole("button", { name: "Retry show details" }));
-  await screen.findByText("Next: S1 E1 · Pilot");
+  await screen.findByText("S1 E1 · Pilot");
   expect(screen.getByRole("article", { name: "Severance" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Mark next episode watched" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Mark watched · Severance · S1 E1" })).toBeTruthy();
   expect(titleReads).toBe(2);
 });
 
@@ -443,6 +448,7 @@ it("defaults Home to saved services, preserves the viewer's choice, and refreshe
       return Response.json(preferences);
     }
     if (url.pathname === "/api/me/recommendations") {
+      if (url.searchParams.get("limit")) return Response.json({ items: [] });
       expect(url.searchParams.get("view")).toBe("home");
       const mode = url.searchParams.get("streaming_only") === "true" ? "Streaming" : "Unfiltered";
       const result = `${mode} ${preferences.streaming_services.includes("Max") ? "updated" : "original"}`;
@@ -454,17 +460,17 @@ it("defaults Home to saved services, preserves the viewer's choice, and refreshe
     return Response.json({ items: [], next_offset: null });
   }));
 
-  window.history.replaceState(null, "", "/#/discover");
+  window.history.replaceState(null, "", "/#/home");
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
-  await screen.findByText("Streaming original");
+  await screen.findByRole("link", { name: "Preview Streaming original" });
   fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: true }));
-  await screen.findByText("Unfiltered original");
+  await screen.findByRole("link", { name: "Preview Unfiltered original" });
 
   await visit("profile/me/tastes");
   await screen.findByRole("button", { name: "Save taste" });
   await visit("home");
-  await screen.findByText("Unfiltered original");
+  await screen.findByRole("link", { name: "Preview Unfiltered original" });
   expect(requests).toEqual(["Streaming original", "Unfiltered original"]);
 
   await visit("profile/me/settings/recommendations");
@@ -472,9 +478,9 @@ it("defaults Home to saved services, preserves the viewer's choice, and refreshe
   fireEvent.click(screen.getByRole("button", { name: "Save taste" }));
   await screen.findByText("Taste saved.");
   await visit("home");
-  await screen.findByText("Unfiltered updated");
+  await screen.findByRole("link", { name: "Preview Unfiltered updated" });
   fireEvent.click(screen.getByRole("button", { name: "On my services", pressed: false }));
-  await screen.findByText("Streaming updated");
+  await screen.findByRole("link", { name: "Preview Streaming updated" });
   expect(requests).toEqual(["Streaming original", "Unfiltered original", "Unfiltered updated", "Streaming updated"]);
 });
 
@@ -497,7 +503,9 @@ it("shares the services filter between Picks and Search and restores it after re
   const view = render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", session));
   await screen.findByRole("link", { name: /Streaming result/ });
-  fireEvent.click(screen.getByRole("button", { name: /Filter by my streaming services/, pressed: true }));
+  fireEvent.click(screen.getByRole("button", { name: /Filters \(1\)/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "On my services", checked: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
   await screen.findByRole("link", { name: /All services result/ });
 
   await visit("home");
@@ -522,7 +530,7 @@ it("reuses fresh Picks results after following another account", async () => {
       return new Response(null, { status: 204 });
     }
     if (path === "/api/me/recommendations") {
-      recommendationRequests += 1;
+      if (String(input).includes("view=home")) recommendationRequests += 1;
       return Response.json({ basis: "popular", items: [title] });
     }
     return Response.json({ items: [], next_offset: null });
@@ -531,12 +539,12 @@ it("reuses fresh Picks results after following another account", async () => {
   window.history.replaceState(null, "", "/#/discover");
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
-  await screen.findByText("Severance");
+  await screen.findByRole("heading", { name: "Severance" });
   await visit(`profile/${other.id}`);
   fireEvent.click(await screen.findByRole("button", { name: "Follow", exact: true }));
   await screen.findByRole("button", { name: "Unfollow" });
   await visit("discover");
-  await screen.findByText("Severance");
+  await screen.findByRole("heading", { name: "Severance" });
   expect(recommendationRequests).toBe(1);
 });
 
@@ -555,7 +563,7 @@ it.each(["feed", "profile/me"])("refreshes Picks after deleting a review from %s
       return new Response(null, { status: 204 });
     }
     if (path === "/api/me/recommendations") {
-      recommendationRequests += 1;
+      if (String(input).includes("view=home")) recommendationRequests += 1;
       return Response.json({ basis: "popular", items: deleted ? [title] : [{ ...title, id: 43, name: "Another show" }] });
     }
     return Response.json({ items: [], next_offset: null });
@@ -564,21 +572,21 @@ it.each(["feed", "profile/me"])("refreshes Picks after deleting a review from %s
   window.history.replaceState(null, "", "/#/discover");
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
-  await screen.findByText("Another show");
+  await screen.findByRole("heading", { name: "Another show" });
   await visit(route);
   fireEvent.click(await screen.findByText("Review actions"));
   fireEvent.click(await screen.findByRole("button", { name: "Delete", exact: true }));
   fireEvent.click(await screen.findByRole("button", { name: "Delete review" }));
   await waitFor(() => expect(screen.queryByRole("link", { name: "Open Severance details" })).toBeNull());
   await visit("discover");
-  await screen.findByText("Severance");
+  await screen.findByRole("heading", { name: "Severance" });
   expect(recommendationRequests).toBe(2);
 });
 
-it.each(["feed", "profile/me"])("refreshes an already open stats page when deletion from %s finishes after navigation", async route => {
+it.each(["feed", "profile/me"])("refreshes the open Ratings collection when deletion from %s finishes after navigation", async route => {
   let finishDelete!: (response: Response) => void;
   let deleted = false;
-  let statsReads = 0;
+  let collectionReads = 0;
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
     const path = new URL(String(input), "http://localhost").pathname;
     if (path === "/api/me/setup") return Response.json({ setup_complete: true });
@@ -587,28 +595,26 @@ it.each(["feed", "profile/me"])("refreshes an already open stats page when delet
     if (path === "/api/posts/post" && options?.method === "DELETE") return new Promise<Response>(resolve => {
       finishDelete = response => { deleted = true; resolve(response); };
     });
-    if (path === "/api/me/stats") {
-      statsReads += 1;
-      return Response.json({ titles: 0, movies: 0, shows: 0, next_offset: null,
-        ratings: deleted ? [] : [{ stars: 4.5, count: 1 }],
-        catalog: { minutes: 0, runtime_titles: 0, genre_titles: 0, genres: [] } });
+    if (path === "/api/me/collection") {
+      collectionReads += 1;
+      return Response.json({ items: deleted ? [] : [{ ...title, rating: 9, rating_source: "review" }], next_offset: null });
     }
     return Response.json({ items: [], next_offset: null });
   }));
-  window.history.replaceState(null, "", "/#/stats");
+  window.history.replaceState(null, "", "/#/library/ratings");
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
-  await screen.findByText("4.5 stars");
+  await screen.findByLabelText("Your rating · 9.0 out of 10");
   await visit(route);
   fireEvent.click(await screen.findByText("Review actions"));
   fireEvent.click(screen.getByRole("button", { name: "Delete", exact: true }));
   fireEvent.click(screen.getByRole("button", { name: "Delete review" }));
-  await visit("stats");
-  await screen.findByText("4.5 stars");
-  expect(statsReads).toBe(1);
+  await visit("library/ratings");
+  await screen.findByLabelText("Your rating · 9.0 out of 10");
+  expect(collectionReads).toBe(1);
   await act(async () => finishDelete(new Response(null, { status: 204 })));
-  await screen.findByText("Ratings you post will appear here.");
-  expect(statsReads).toBe(2);
+  await screen.findByText("No titles in Ratings yet.");
+  expect(collectionReads).toBe(2);
 });
 
 it("refreshes Picks when a recommendation is saved from its details", async () => {
@@ -622,7 +628,7 @@ it("refreshes Picks when a recommendation is saved from its details", async () =
       return Response.json({ basis: "genres", items: saved ? [{ ...title, id: 43, name: "Another title" }] : [title] });
     }
     if (path === "/api/catalog/tv/42") return Response.json(title);
-    if (path === "/api/me/saved-titles" && init?.method === "POST") {
+    if (path === "/api/me/watchlist/tv/42" && init?.method === "PUT") {
       saved = true;
       return Response.json({ id: "saved" }, { status: 201 });
     }
@@ -632,12 +638,13 @@ it("refreshes Picks when a recommendation is saved from its details", async () =
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
 
-  fireEvent.click(await screen.findByRole("link", { name: /^Severance TV show/ }));
-  fireEvent.click(await screen.findByRole("button", { name: "Add to watchlist" }));
-  await screen.findByText("Added to your watchlist.");
-  fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  expect(await screen.findByRole("link", { name: /^Another title TV show/ })).toBeTruthy();
-  expect(screen.queryByRole("link", { name: /^Severance TV show/ })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "View details" }));
+  const preview = within(await screen.findByRole("dialog", { name: "Quick preview" }));
+  fireEvent.click(preview.getByRole("button", { name: "+ Watchlist" }));
+  await preview.findByText("Added to Watchlist");
+  fireEvent.click(preview.getByRole("button", { name: "Close Quick preview" }));
+  expect(await screen.findByRole("heading", { name: "Another title" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Severance" })).toBeNull();
 });
 
 it.each(["library", "activity", "profile/me"])("opens a title page and returns to %s", async route => {
@@ -645,7 +652,8 @@ it.each(["library", "activity", "profile/me"])("opens a title page and returns t
     const path = new URL(String(input), "http://localhost").pathname;
     const body = path.endsWith("/setup") ? { setup_complete: true }
       : path.endsWith("/follow-requests") || path === "/api/profiles" ? { items: [], next_offset: null }
-      : path === "/api/me/saved-titles" ? { items: [{ id: "saved", media_type: "tv", tmdb_id: 42, status: "watchlist" }], next_offset: null }
+      : path === "/api/me/collection" ? { items: [{ ...title, entry_id: "saved", queued_at: post.created_at }], next_offset: null }
+      : path === "/api/me/watches" ? { items: [], next_offset: null }
       : path.endsWith("/episodes") ? { items: [], last_watched: null }
       : path.startsWith("/api/catalog/") ? title
       : path === "/api/feed" || path.endsWith("/posts") ? { items: [post], next_offset: null }
@@ -657,19 +665,21 @@ it.each(["library", "activity", "profile/me"])("opens a title page and returns t
   render(<App />);
   await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
   if (route === "library") {
-    fireEvent.click(await screen.findByRole("button", { name: "Watchlist", exact: true }));
-    fireEvent.click(await screen.findByRole("link", { name: "Severance", exact: true }));
+    fireEvent.click(await screen.findByRole("link", { name: "View all Watchlist" }));
+    await screen.findByRole("link", { name: "Watchlist", current: "page" });
+    fireEvent.click(await screen.findByRole("link", { name: "Preview Severance" }));
+    fireEvent.click(await screen.findByRole("link", { name: /Full show page/ }));
   } else fireEvent.click(await screen.findByRole("link", { name: "Open Severance details" }));
   await screen.findByRole("region", { name: "Severance details" });
   expect(window.location.hash).toBe("#/title/tv/42");
-  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Back to / }));
   const returnHash = route === "library" ? "#/library/watchlist" : route === "activity" ? "#/community" : `#/${route}`;
   await waitFor(() => expect(window.location.hash).toBe(returnHash));
   if (route === "library") {
-    expect(screen.getByRole("button", { name: "Watchlist", exact: true, pressed: true })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Watchlist", current: "page" })).toBeTruthy();
     expect(fetchMock.mock.calls.filter(([input]) => {
       const url = new URL(String(input), "http://localhost");
-      return url.pathname === "/api/me/saved-titles" && url.searchParams.get("status") === "watchlist";
+      return url.pathname === "/api/me/collection";
     })).toHaveLength(1);
   }
 });

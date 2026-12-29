@@ -93,12 +93,15 @@ class PostgresLibraryStore:
                 select 1 from public.favorite_titles f where f.user_id = %s
                   and (f.media_type, f.tmdb_id) = (k.media_type, k.tmdb_id)
                 union all
+                select 1 from public.watch_events w where w.user_id = %s
+                  and (w.media_type, w.tmdb_id) = (k.media_type, k.tmdb_id)
+                union all
                 select 1 from public.posts p where p.user_id = %s
                   and p.season_number is null
                   and (p.media_type, p.tmdb_id) = (k.media_type, k.tmdb_id)
                 limit 1
             ) matched
-            """, (list(kinds), list(ids), user_id, user_id, user_id), many=True)
+            """, (list(kinds), list(ids), user_id, user_id, user_id, user_id), many=True)
         return {(row["media_type"], row["tmdb_id"]) for row in rows}
 
     def recommendation_titles(self, user_id: str) -> list[dict]:
@@ -108,6 +111,8 @@ class PostgresLibraryStore:
                 select s.user_id, s.media_type, s.tmdb_id, s.status, s.updated_at
                 from public.saved_titles s
                 where s.user_id = %s
+                  and not exists (select 1 from public.watch_events w where w.user_id = s.user_id
+                                  and (w.media_type,w.tmdb_id)=(s.media_type,s.tmdb_id) and w.rating is not null)
                   and not exists (select 1 from public.favorite_titles f where f.user_id = s.user_id
                                   and (f.media_type, f.tmdb_id) = (s.media_type, s.tmdb_id))
                   and not exists (select 1 from public.posts p where p.user_id = s.user_id

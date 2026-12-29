@@ -1,6 +1,9 @@
 import { catalogImageUrl } from "../data/catalogCache";
+import { backLabel } from "../data/navigation";
 import { useLibraryEntry, useReviews, useTitleDetails, useWatchRegion } from "./useTitlePageData";
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
+import { TrackingContext } from "../components/TrackingContext";
+import TitleOverview from "../components/TitleOverview";
 import RouteLink from "../components/RouteLink";
 import Poster from "../components/Poster";
 import CatalogImagePreview from "../components/CatalogImagePreview";
@@ -8,7 +11,7 @@ import ReviewCard from "../components/ReviewCard";
 import ShowProgress from "../components/ShowProgress";
 import ShareTitle from "../components/ShareTitle";
 import Skeleton from "../components/Skeleton";
-import { ActorPortrait, type CastCrewMember } from "./CastCrewPage";
+import { ActorPortrait, type CastCrewMember } from "../components/ActorPortrait";
 import { cachedCatalog, prefetchPerson, scheduleCatalogPrefetch, seasonPath } from "../data/catalogCache";
 import { viewingStatuses, viewingStatusLabels } from "../data/libraryCache";
 import { episodeLabel, formatYear, reviewPath, type MediaType, type Review, type ReviewEpisode, type TitleSummary } from "../data/social";
@@ -83,6 +86,8 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
   onSaved?: () => void;
   onProgressChange?: () => void;
 }) {
+  const tracking = useContext(TrackingContext);
+  const modern = tracking !== null;
   const [episodes, setEpisodes] = useState<Episode[] | null>(null);
   const [episodeError, setEpisodeError] = useState("");
   const [selectedSeason, setSelectedSeason] = useState<number>();
@@ -98,18 +103,19 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
   const { reviews, reviewError, retryReviews } = useReviews(detail ? reviewPath(detail) : null, token, reloadKey);
   const { region, availability, availableRegions, availabilityError, chooseRegion, retryAvailability } = useWatchRegion(detail);
   const { currentLibraryCheck, savedEntry, saving, saveMessage, saveStatus, syncProgressStatus, retryLibrary } =
-    useLibraryEntry(detail, token, onSaved);
+    useLibraryEntry(detail, tracking ? null : token, onSaved);
   const cast = detail?.cast ?? [];
 
   useEffect(() => {
     if (!detail) return;
     if (detail.media_type === "tv") {
+      if (modern) return;
       const firstSeason = detail.seasons.find(season => season.season_number === 1);
       if (firstSeason) return scheduleCatalogPrefetch([seasonPath(detail.id, firstSeason.season_number)]);
     }
     const firstActor = detail.cast?.[0];
     if (firstActor) return prefetchPerson(firstActor.id, "acting");
-  }, [detail]);
+  }, [detail, modern]);
 
   useEffect(() => {
     const trigger = saveTrigger.current;
@@ -127,8 +133,8 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
   }, [detail]);
 
   useEffect(() => {
-    if (progressAnchor && savedEntry?.id) progress.current?.scrollIntoView?.({ block: "start" });
-  }, [progressAnchor, savedEntry?.id]);
+    if (progressAnchor && (detail || savedEntry?.id)) progress.current?.scrollIntoView?.({ block: "start" });
+  }, [progressAnchor, savedEntry?.id, detail]);
 
   const ownReview = reviews?.items.find(post => post.author.id === viewerId);
   const followingReviews = reviews?.items.filter(post => post.author.id !== viewerId && post.viewer_follows) ?? [];
@@ -149,15 +155,56 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
     }
   }
 
+  const creators = detail && <>
+          {detail.media_type === "tv"
+            ? <PeopleCredits people={detail.creators} role="creator" />
+            : <PeopleCredits people={detail.directors} role="director" />}
+  </>;
+  const credits = detail && <>
+    {!tracking && creators}
+          {(detail.media_type === "tv" || cast.length > 0) && (
+            <section className="title-cast">
+              <h3>Cast &amp; crew</h3>
+              {cast.length === 0 ? <p className="muted">Cast information is unavailable.</p> : (
+                <ul className="title-cast-list">
+                  {cast.slice(0, visibleCastCount).map(actor => (
+                    <li key={actor.id}>
+                      <RouteLink className="title-cast-card" to={{ name: "cast-crew", id: actor.id, role: "acting" }}>
+                        <ActorPortrait actor={actor} size="w185" />
+                        <strong>{actor.name}</strong>
+                        {actor.characters.length > 0 && <span className="muted">{actor.characters.join(", ")}</span>}
+                      </RouteLink>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {cast.length > visibleCastCount && (
+                <button className="secondary" onClick={() => setVisibleCastCount(count => count + CAST_PAGE_SIZE)}>
+                  Show more cast
+                </button>
+              )}
+            </section>
+          )}
+    {tracking && creators}
+  </>;
+
   const reviewList = (items: Review[]) => <CompactReviews items={items} token={token} viewerId={viewerId} />;
 
-  return <><section className="title-page" aria-label={detail ? `${detail.name} details` : "Title details"}>
-    <div className="title-back"><button className="secondary" onClick={onClose}>Back</button></div>
+  return <><section className={tracking ? "title-page personal-page title-screen" : "title-page"} aria-label={detail ? `${detail.name} details` : "Title details"}>
+    <div className="title-back"><button className={tracking ? "link-action" : "secondary"} onClick={onClose}>
+      {tracking && <span aria-hidden="true">‹&nbsp; </span>}{tracking ? backLabel() : "Back"}</button></div>
     {notFound ? <><h1>Title not found</h1><RouteLink to={{ name: "home" }}>Home</RouteLink></>
       : detailError ? <><h1>Couldn’t load this title</h1><p className="form-error" role="alert">{detailError}</p><button className="secondary" onClick={retryDetails}>Try again</button></>
       : !detail ? <Skeleton label="Loading title details…" variant="rows" count={1} waking />
       : <>
-          <div className="catalog-detail">
+          {tracking ? <TitleOverview detail={detail} heading={heading} progress={progress} episodeDetails={(episode, season) =>
+            <>
+              {episode.air_date && <p className="muted">Aired {episode.air_date}</p>}
+              <PeopleCredits people={episode.directors} role="director" Heading="h4" />
+              <EpisodeReviews title={detail} episode={{ season_number: season, episode_number: episode.episode_number, name: episode.name }}
+                token={token} viewerId={viewerId} reloadKey={reloadKey} onReview={onReview} onEdit={onEdit} />
+            </>
+          }>{credits}</TitleOverview> : <div className="catalog-detail">
             {detail.backdrop_path && <img className="title-backdrop" alt=""
               src={catalogImageUrl(detail.backdrop_path, "w780")} />}
             <CatalogImagePreview name={detail.name} path={detail.poster_path} kind="poster">
@@ -204,7 +251,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
               : { name: "account", profile: sharedProfile }}>View shared profile</RouteLink></p>}
             <ShareTitle title={detail} token={token} viewerId={viewerId} />
             </div>
-          </div>
+          </div>}
           {token && detail.media_type === "tv" && savedEntry?.id && <section ref={progress} className="title-progress" aria-label="Episode progress">
             <h2>Episode progress</h2>
             <ShowProgress key={savedEntry.id} token={token}
@@ -257,9 +304,13 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
               <p className="muted">{availability?.theatrical && "Theater data provided by TMDB. "}Availability data provided by JustWatch.</p>
             </section>
             <section className="title-reviews">
-              <h3>Reviews</h3>
+              <div className="shelf-heading"><h3>Reviews</h3>
+                {tracking && token && onReview && <button className="secondary" disabled={!reviews} onClick={() => {
+                  if (ownReview && onEdit) onEdit(ownReview); else onReview(detail);
+                }}>{ownReview && onEdit ? "Edit review" : "Write review"}</button>}
+              </div>
               {detail.tmdb_vote_average != null && <p>TMDB community rating <strong>
-                {(Math.round(detail.tmdb_vote_average * 5) / 10).toFixed(1)} / 5
+                {tracking ? `${detail.tmdb_vote_average.toFixed(1)} / 10` : `${(Math.round(detail.tmdb_vote_average * 5) / 10).toFixed(1)} / 5`}
               </strong></p>}
               {!token ? <p className="muted">Sign in to read and share reviews.</p>
                 : reviewError ? <div role="alert"><p className="form-error">{reviewError}</p>
@@ -276,7 +327,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                 </>}
             </section>
           </div>
-          {detail.seasons.length > 0 && (
+          {!tracking && detail.seasons.length > 0 && (
             <section className="catalog-seasons">
               <h3>Seasons</h3>
               {detail.seasons.map((season) => (
@@ -323,32 +374,13 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                 ))}
             </section>
           )}
-          {detail.media_type === "tv"
-            ? <PeopleCredits people={detail.creators} role="creator" />
-            : <PeopleCredits people={detail.directors} role="director" />}
-          {(detail.media_type === "tv" || cast.length > 0) && (
-            <section className="title-cast">
-              <h3>Cast &amp; crew</h3>
-              {cast.length === 0 ? <p className="muted">Cast information is unavailable.</p> : (
-                <ul className="title-cast-list">
-                  {cast.slice(0, visibleCastCount).map(actor => (
-                    <li key={actor.id}>
-                      <RouteLink className="title-cast-card" to={{ name: "cast-crew", id: actor.id, role: "acting" }}>
-                        <ActorPortrait actor={actor} size="w185" />
-                        <strong>{actor.name}</strong>
-                        {actor.characters.length > 0 && <span className="muted">{actor.characters.join(", ")}</span>}
-                      </RouteLink>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {cast.length > visibleCastCount && (
-                <button className="secondary" onClick={() => setVisibleCastCount(count => count + CAST_PAGE_SIZE)}>
-                  Show more cast
-                </button>
-              )}
-            </section>
-          )}
+          {tracking && <>
+            {sharedProfile && <p><RouteLink to={token
+              ? { name: "profile", id: sharedProfile, section: "overview" }
+              : { name: "account", profile: sharedProfile }}>View shared profile</RouteLink></p>}
+            <ShareTitle title={detail} token={token} viewerId={viewerId} />
+          </>}
+          {!tracking && credits}
       </>}
   </section>
   </>;

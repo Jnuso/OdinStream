@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { favoriteKey, fetchFavorites, type Favorite } from "../data/favorites";
 import type { createPageCache } from "../data/pageCache";
 import type { StatsPage } from "../data/viewingStats";
-import { ActorPortrait } from "../pages/CastCrewPage";
+import { ActorPortrait } from "./ActorPortrait";
 import RouteLink from "./RouteLink";
 import Poster from "./Poster";
 

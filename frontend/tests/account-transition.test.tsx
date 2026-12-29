@@ -19,7 +19,9 @@ vi.mock("../src/data/auth", () => ({
     signOut: vi.fn(),
   } },
 }));
-vi.mock("../src/data/api", () => ({ api: mocks.api }));
+vi.mock("../src/data/api", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/data/api")>(), api: mocks.api,
+}));
 
 const session = { user: { id: "test-user" }, access_token: "test-token" } as Session;
 

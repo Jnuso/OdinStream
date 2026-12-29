@@ -23,6 +23,11 @@ async function signIn(page: Page) {
 }
 
 test("imports Letterboxd CSVs and shows saved films in the library after reload", async ({ page }) => {
+  // Match candidates use invented paths. Keep this check independent of TMDB.
+  await page.route("https://image.tmdb.org/**", route => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="185" height="278"><rect width="100%" height="100%" fill="#234567"/></svg>',
+  }));
   const amelie = { tmdb_id: 194, name: "Amélie", year: 2001 };
   const hobbit = {
     tmdb_id: 49051, name: "The Hobbit: An Unexpected Journey", year: 2012,
@@ -46,7 +51,7 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
   } }));
   await page.route("**/api/**", async route => {
     const request = route.request();
-    const { pathname, searchParams } = new URL(request.url());
+    const { pathname } = new URL(request.url());
     if (pathname === "/api/me/setup") return route.fulfill({ json: { setup_complete: true } });
     if (pathname === "/api/me/profile") return route.fulfill({ json: { id: user.id, display_name: "Fixture Viewer" } });
     if (pathname === "/api/me/import/match") {
@@ -72,10 +77,10 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
       savedEntries = rows;
       return route.fulfill({ json: { inserted: rows.length, skipped: 0, unavailable: [] } });
     }
-    if (pathname === "/api/me/saved-titles") {
-      const status = searchParams.get("group") === "finished" ? "watched" : searchParams.get("status");
-      const items = savedEntries.filter(entry => entry.status === status)
-        .map(entry => ({ ...entry, id: String(entry.tmdb_id) }));
+    if (pathname === "/api/me/collection") {
+      const items = savedEntries.map(entry => ({ ...entry, id: entry.tmdb_id, entry_id: String(entry.tmdb_id),
+        name: entry.tmdb_id === amelie.tmdb_id ? amelie.name : hobbit.name,
+        plays: entry.status === "watched" ? 1 : 0, queued_at: entry.status === "watchlist" ? "2026-01-03" : null }));
       return route.fulfill({ json: { items, next_offset: null } });
     }
     const title = [amelie, hobbit].find(({ tmdb_id }) => pathname === `/api/catalog/movie/${tmdb_id}`);
@@ -85,8 +90,7 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
 
   await signIn(page);
   await page.goto("/#/library");
-  await page.getByLabel("Library options").click();
-  await page.getByRole("button", { name: "Import titles" }).click();
+  await page.getByRole("button", { name: "Import library" }).click();
   const dialog = page.getByRole("dialog", { name: "Import your library" });
   await dialog.getByLabel("Letterboxd export").setInputFiles([
     { name: "watched.csv", mimeType: "text/csv", buffer: Buffer.from(header + watchedRow) },
@@ -138,13 +142,13 @@ test("imports Letterboxd CSVs and shows saved films in the library after reload"
   await dialog.getByRole("button", { name: "View library" }).click();
   await expect(dialog).toBeHidden();
 
-  await page.getByRole("button", { name: "Watched", exact: true }).click();
-  await expect(page.getByRole("link", { name: amelie.name, exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Recently watched" }).click();
+  await expect(page.getByRole("link", { name: `Preview ${amelie.name}`, exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("link", { name: amelie.name, exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Watchlist", exact: true }).click();
-  await expect(page.getByRole("link", { name: hobbit.name, exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: amelie.name, exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: `Preview ${amelie.name}`, exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Watchlist", exact: true }).click();
+  await expect(page.getByRole("link", { name: `Preview ${hobbit.name}`, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: `Preview ${amelie.name}`, exact: true })).toHaveCount(0);
 });
 
 test("keeps the page position when opening and closing a settings section", async ({ page }) => {
@@ -233,16 +237,16 @@ test("finds users from the top search bar and opens their profile", async ({ pag
   });
 
   await signIn(page);
-  const search = page.getByRole("searchbox", { name: "Search catalog" });
-  await expect(search).toHaveAttribute("placeholder", "Search titles, cast & crew, users");
-  await search.fill("maya");
-  await search.press("Enter");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const quick = page.getByRole("dialog", { name: "Quick search" });
+  await quick.getByRole("searchbox").fill("maya");
+  await quick.getByRole("button", { name: /See all results/ }).click();
+  await expect(page.getByRole("link", { name: "Preview The Matrix" })).toBeVisible();
+  await page.getByRole("link", { name: /Search OdinStream users/ }).click();
+  await expect(page).toHaveURL(/#\/search\?q=maya&type=user$/);
   const users = page.getByRole("region", { name: "Users" });
   await expect(users.getByRole("link", { name: /Maya Chen/ })).toContainText("@odin.demo.maya · Following");
-  await expect(page.getByText("The Matrix")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("user-search.png") });
-  await page.getByRole("button", { name: "Users", exact: true }).click();
-  await expect(page).toHaveURL(/#\/search\?q=maya&type=user$/);
   await expect(page.getByText("The Matrix")).toHaveCount(0);
   await users.getByRole("link", { name: /Maya Chen/ }).click();
   await expect(page).toHaveURL(new RegExp(`#/profile/${maya.id}$`));
@@ -251,7 +255,7 @@ test("finds users from the top search bar and opens their profile", async ({ pag
 
 for (const saveFailure of [null, 429, 503]) {
   test(`saves a movie and reloads the watchlist status (${saveFailure ?? "first attempt"})`, async ({ page }) => {
-    const entry = { id: "fixture-entry", media_type: "movie", tmdb_id: 603, status: "watchlist" };
+    const entry = { ...movie, entry_id: "fixture-entry", queued_at: "2026-01-03", status: "watchlist" };
     let saved = false;
     let writes = 0;
     const firstWrite = Promise.withResolvers<void>();
@@ -270,9 +274,9 @@ for (const saveFailure of [null, 429, 503]) {
       if (path === "/api/catalog/movie/603") return route.fulfill({ json: movie });
       if (path === "/api/me/setup") return route.fulfill({ json: { setup_complete: true } });
       if (path === "/api/me/profile") return route.fulfill({ json: { id: user.id, display_name: "Fixture Viewer" } });
-      if (path === "/api/me/saved-titles" && request.method() === "POST") {
+      if (path === "/api/me/watchlist/movie/603" && request.method() === "PUT") {
         expect(request.headers().authorization).toBe(`Bearer ${accessToken}`);
-        expect(request.postDataJSON()).toEqual({ media_type: "movie", tmdb_id: 603, status: "watchlist" });
+        expect(request.postData()).toBeNull();
         if (++writes === 1) {
           await firstWrite.promise;
           if (saveFailure !== null) {
@@ -282,7 +286,7 @@ for (const saveFailure of [null, 429, 503]) {
         saved = true;
         return route.fulfill({ status: 201, json: entry });
       }
-      if (path === "/api/me/saved-titles") return route.fulfill({ json: { items: saved ? [entry] : [] } });
+      if (path === "/api/me/collection") return route.fulfill({ json: { items: saved ? [entry] : [] } });
       return route.fulfill({ json: { items: [], unseen_count: 0 } });
     });
 
@@ -290,21 +294,21 @@ for (const saveFailure of [null, 429, 503]) {
 
     await page.goto("/#/title/movie/603");
     try {
-      await page.getByRole("button", { name: "Add to watchlist" }).click();
-      await expect(page.getByRole("button", { name: "Adding…" })).toBeDisabled();
-      await expect(page.getByText("Added to your watchlist.")).toHaveCount(0);
+      await page.getByRole("button", { name: "+ Watchlist" }).click();
+      await expect(page.getByRole("button", { name: "+ Watchlist" })).toBeDisabled();
+      await expect(page.getByText("Added to Watchlist")).toHaveCount(0);
     } finally {
       firstWrite.resolve();
     }
     if (saveFailure !== null) {
       await expect(page.getByText("Unable to save. Try again.")).toBeVisible();
       await expect(page.getByRole("combobox", { name: "Viewing status" })).toHaveCount(0);
-      await page.getByRole("button", { name: "Add to watchlist" }).click();
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
     }
-    await expect(page.getByText("Added to your watchlist.")).toBeVisible();
+    await expect(page.getByText("Added to Watchlist")).toBeVisible();
     expect(writes).toBe(saveFailure === null ? 1 : 2);
     await page.reload();
-    await expect(page.getByRole("combobox", { name: "Viewing status" })).toHaveValue("watchlist");
+    await expect(page.getByRole("button", { name: "✓ Saved", pressed: true })).toBeVisible();
   });
 }
 
@@ -324,11 +328,11 @@ test("shows episode artwork and season progress, then previews unsaved profile e
       id: user.id, display_name: "Fixture Viewer", handle: "viewer", bio: "", visibility: "public",
       post_count: 0, follower_count: 0, following_count: 0,
     });
-    if (pathname === "/api/me/saved-titles") return json({ items: [
-      { id: "show", tmdb_id: 42, media_type: "tv", status: "watching" },
+    if (pathname === "/api/me/collection") return json({ items: [
+      { entry_id: "show", id: 42, media_type: "tv", status: "watching", season_number: 1, episode_number: 1, season_watched: 1 },
     ] });
     if (pathname === "/api/catalog/tv/42") return json({
-      name: "Severance", backdrop_path: "/backdrop.jpg", seasons: [{ season_number: 1, name: "Season 1", episode_count: 2 }],
+      id: 42, media_type: "tv", name: "Severance", backdrop_path: "/backdrop.jpg", seasons: [{ season_number: 1, name: "Season 1", episode_count: 2 }],
     });
     if (pathname === "/api/me/saved-titles/show/episodes") {
       const first = { season_number: 1, episode_number: 1 };
@@ -341,16 +345,15 @@ test("shows episode artwork and season progress, then previews unsaved profile e
   });
   await signIn(page);
   const card = page.getByRole("article", { name: "Severance" });
-  await expect(card.locator("img")).toHaveAttribute("src", /\/still\.jpg$/);
+  await expect(card.locator("img.media-art")).toHaveAttribute("src", /\/still\.jpg$/);
   await expect(card.getByRole("progressbar")).toHaveAttribute("value", "1");
   await expect(card.getByRole("progressbar")).toHaveAttribute("max", "2");
-  await expect(card.getByRole("button", { name: "Mark next episode watched" })).toBeVisible();
+  await expect(card.getByRole("button", { name: /Mark watched · Severance · S1 E2/ })).toBeVisible();
   await page.goto("/#/library/watching");
-  const entry = page.locator(".library-entry").first();
-  await expect(entry.getByText("Next: S1 E2 · Half Loop")).toBeVisible();
-  const progress = await entry.getByRole("progressbar").boundingBox();
-  const action = await entry.getByRole("button", { name: "Mark watched" }).boundingBox();
-  expect(action!.y).toBeGreaterThanOrEqual(progress!.y + progress!.height);
+  const entry = page.getByRole("article", { name: "Severance" });
+  await expect(entry.getByText("S1 E2 · Half Loop")).toBeVisible();
+  await expect(entry.getByRole("progressbar")).toHaveAttribute("value", "1");
+  await expect(entry.getByRole("button", { name: /Mark watched · Severance/ })).toBeVisible();
   await page.goto("/#/profile/me/settings/profile");
   await page.getByLabel("Display name").fill("Updated viewer");
   await page.getByLabel("Bio", { exact: true }).fill("Friday movie nights");
@@ -386,6 +389,8 @@ test("keeps View stats stationary while favorites load", async ({ page, isMobile
       await favorites.promise;
       return json({ items: [movie] });
     }
+    if (pathname === "/api/me/statistics") return json({ period: "month", movies: 0, episodes: 0, minutes: 0,
+      rating: null, rated: 0, genres: [], actors: [], trend: [], distribution: [], today: "2026-12-15", first: "2026-12-01" });
     if (pathname === "/api/me/stats") return json({
       titles: 0, movies: 0, shows: 0, ratings: [], next_offset: null,
       catalog: { minutes: 0, runtime_titles: 0, genre_titles: 0, genres: [] },
@@ -402,5 +407,5 @@ test("keeps View stats stationary while favorites load", async ({ page, isMobile
   await expect(page.getByText("The Matrix", { exact: true }).first()).toBeVisible();
   expect((await stats.boundingBox())!.y).toBeCloseTo(before!.y, 0);
   await stats.click();
-  await expect(page.getByRole("heading", { name: "Viewing stats" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Statistics" })).toBeVisible();
 });

@@ -1,0 +1,132 @@
+.media-grid, .media-shelf {
+  --cols: 8;
+  --media-gap: 14px;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0,1fr));
+  gap: 20px var(--media-gap);
+  min-width: 0;
+}
+.media-shelf {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  scroll-snap-type: inline proximity;
+  grid-auto-columns: calc((100% - (var(--cols) - 1) * var(--media-gap)) / var(--cols));
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-inline: contain;
+}
+.media-shelf::-webkit-scrollbar { display: none; }
+.media-grid.labeled, .media-shelf.labeled { --cols: 6; }
+.media-card {
+  position: relative; min-width: 0;
+  scroll-snap-align: start; scroll-margin-inline: 8px;
+}
+.media-cover { aspect-ratio: 2/3; width: 100%; position: relative; border-radius: 8px; overflow: hidden; background: var(--surface); container-type: inline-size; }
+.cover-link { display: block; width: 100%; height: 100%; padding: 0; }
+.media-card .cover-link :is(.poster-image,.poster-fallback) { width: 100%; height: 100%; border-radius: 8px; object-fit: cover; }
+.media-cover:focus-within::after {
+  content: ""; position: absolute; inset: 1px; pointer-events: none; border-radius: 8px;
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.poster-tools {
+  position: absolute; inset: 0;
+  /* Keep the center of the artwork clickable, including on the compact shelf.
+     The action targets occupy the lower 47% at most. */
+  display: grid; grid-template-rows: minmax(0,1fr) repeat(3, min(20cqi,36px));
+  padding: 6px min(6cqi,14px) min(4cqi,10px);
+  gap: min(3cqi,6px);
+  background: linear-gradient(180deg, #060b1705, #060b1730 20%, #060b17e3 46%, #060b17 71%);
+  pointer-events: none;
+  visibility: hidden; opacity: 0;
+  transition: opacity .14s ease-out;
+}
+.poster-tools strong {
+  align-self: end;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  font: 400 clamp(1.24rem, 1.8vw, 1.85rem)/1.12 var(--font-display);
+  color: white; text-align: center; text-wrap: balance;
+  overflow: hidden; overflow-wrap: anywhere; padding-bottom: 1px;
+}
+.media-card .poster-tools :is(.primary,.secondary,.link-action) {
+  min-height: 0; padding: 1px; font: 600 clamp(.74rem,10cqi,.9rem)/1.1 var(--font-body);
+  pointer-events: auto; border-radius: 8px; justify-content: center;
+  outline-offset: 1px;
+}
+.media-card .poster-tools .link-action { text-align: center; }
+@media (hover: hover) and (pointer: fine) {
+  .media-cover:hover .poster-tools { visibility: visible; opacity: 1; }
+}
+.media-cover:has(:focus-visible) .poster-tools, .poster-tools:focus-within { visibility: visible; opacity: 1; }
+.media-foot { display: flex; align-items: center; justify-content: space-between; gap: 2px; min-height: 24px; }
+.media-score { display: inline-flex; align-items: center; gap: 4px; font: 700 .9rem/1.2 var(--font-body); white-space: nowrap; }
+.media-score i {
+  display: inline-block; width: 14px; height: 14px;
+  mask: url("../assets/star-filled.svg") center / contain no-repeat;
+  background: var(--gold);
+}
+.media-foot small { color: var(--muted); font-size: .79rem; }
+.more-button {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0 2px; min-width: 28px; height: 26px;
+  border-radius: 6px; outline-offset: -2px;
+}
+.more-button:hover { background: var(--surface-raised); }
+.media-foot .more-button { justify-content: flex-end; padding-right: 0; }
+.media-art > .more-button { display: none; }
+img.media-art { display: block; height: 100%; width: 100%; object-fit: cover; }
+.missing-art {
+  display: grid; width: 100%; height: 100%; place-items: center;
+  color: var(--muted); background: var(--selected); overflow: hidden;
+  font: 400 1.35rem/1.1 var(--font-display); text-align: center; padding: 6px;
+}
+.media-label .media-foot { margin-top: 9px; align-items: flex-start; }
+.media-caption { min-width: 0; }
+.media-caption .plain-title {
+  max-width: 100%; font-size: 1rem; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.media-caption small { font-size: .875rem; margin-top: 2px; display: block; }
+.select-cover[aria-pressed=true]::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--focus); border-radius: 8px; }
+.select-cover > span:last-child {
+  position: absolute; right: 8px; top: 8px; background: #111620ba; height: 26px; width: 26px; border-radius: 50%;
+  border: 2px solid white; display: grid; place-items: center; font-weight: bold;
+}
+.select-cover[aria-pressed=true] > span:last-child { background: var(--accent); }
+@container (width < 112px) {
+  .poster-tools { padding: 4px; gap: 3px; grid-template-rows: minmax(0,1fr) 24px 24px; }
+  .media-card .poster-tools .link-action { display: none; }
+}
+@media (max-width: 1100px) {
+  .media-grid, .media-shelf { --cols: 6; }
+  .media-grid.labeled, .media-shelf.labeled { --cols: 5; }
+}
+@media (max-width: 845px) {
+  .media-grid, .media-shelf { --cols: 5; }
+  .media-grid.labeled, .media-shelf.labeled { --cols: 4; }
+}
+@media (max-width: 700px) {
+  .media-grid, .media-shelf, .media-grid.labeled, .media-shelf.labeled { --cols: 4; --media-gap: 12px; }
+  .media-foot .more-button { width: 36px; height: 36px; }
+  .media-caption .plain-title { font-size: .91rem; }
+  .media-caption small { font-size: .79rem; }
+  .media-label .more-button, .media-art > .more-button {
+    position: absolute; top: 6px; right: 5px; width: 32px; height: 32px;
+    justify-content: center; display: grid; background: #0b101dcc; border-radius: 50%; padding: 0;
+  }
+}
+@media (pointer: coarse) {
+  .media-art > .more-button { position: absolute; display: grid; top: 5px; right: 5px; background: #0b101dcc; border-radius: 50%; width: 36px; height: 36px; }
+  .media-cover:not(:has(:focus-visible))::after { display: none; }
+}
+@media (max-width: 520px) {
+  .media-grid, .media-shelf, .media-grid.labeled, .media-shelf.labeled { --cols: 3; --media-gap: 12px; }
+  .media-foot small { font-size: .76rem; }
+  .media-personal .media-foot small + small, .media-personal .media-foot .media-score + small {
+    position: absolute; bottom: 41px; left: 4px; background: #111620ee; padding: 2px 6px; border-radius: 5px; pointer-events: none;
+  }
+}
+@media (max-width: 350px) {
+  .media-grid, .media-shelf, .media-grid.labeled, .media-shelf.labeled { --media-gap: 8px; }
+  .media-score { gap: 2px; font-size: .83rem; }
+}

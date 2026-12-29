@@ -415,7 +415,7 @@ it("keeps earlier recommendations accessible in Messages and preserves their act
   fireEvent.click(screen.getByRole("link", { name: "Open Severance" }));
   const dialog = within(await screen.findByRole("region", { name: "Severance details" }));
   await waitFor(() => expect(mainNav.getByRole("link", { name: /Community.*0 unseen recommendations/ })).toBeTruthy());
-  fireEvent.click(dialog.getByRole("button", { name: "Back" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Back to Community" }));
   const earlier = within(await screen.findByRole("region", { name: "Earlier recommendations" }));
   fireEvent.click(earlier.getByRole("button", { name: "Dismiss Severance" }));
   await screen.findByText("No titles have been shared with you yet.");

@@ -45,6 +45,12 @@ export type Profile = {
 export type TitleSummary = {
   id: number;
   media_type: MediaType;
+  backdrop_path?: string | null;
+  tmdb_vote_average?: number | null;
+  vote_count?: number;
+  popularity?: number;
+  genre_ids?: number[];
+  why?: string;
   name: string;
   release_date: string | null;
   overview: string;
@@ -167,13 +173,14 @@ export async function setFollow(token: string, profileId: string, follow: boolea
 }
 
 export type RecommendationRow = {
+  personal?: boolean;
   media_type: MediaType;
   genre_id: number;
   genre: string;
   items: TitleSummary[];
 };
 
-type RecommendationPage = {
+export type RecommendationPage = {
   items?: Recommendation[];
   rows?: RecommendationRow[];
   basis: string;

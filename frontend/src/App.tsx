@@ -16,8 +16,10 @@ import { AccountStatus } from "./components/AccountLayout";
 import LibraryImport from "./components/LibraryImport";
 import ReviewComposer from "./components/ReviewComposer";
 import { ServicesFilterProvider } from "./components/ServicesFilter";
+import TrackingProvider from "./components/TrackingProvider";
 import "./DesignSystem.css";
 import "./Desktop.css";
+import "./Personal.css";
 
 export default function App() {
   const { route } = useRoute();
@@ -93,9 +95,6 @@ export default function App() {
     }} />;
 
   return <>
-    <AppShell page={route.name} query={route.name === "search" ? route.query : ""} signedIn={signedIn} me={me}
-      requestCount={requests.items.length} hasMore={requests.hasMore} unseenShares={unseenShares.count} unreadMessages={unreadMessages}
-      onSearch={query => navigateRoute({ name: "search", query })} onSignOut={() => void signOut()}>
       <ServicesFilterProvider key={viewerId} viewerId={viewerId} preferences={caches.preferences}>
         <AppContext value={{ token, viewerId, signedIn, caches, unseenShares, unreadMessages, requests, shareToken, account,
           refreshShares: () => {
@@ -106,11 +105,18 @@ export default function App() {
           },
           openLibraryImport: () => setImportOwner(viewerId),
           editReview: post => setComposer({ post }), writeReview: (title, episode) => setComposer({ title, episode }) }}>
-          <AppRoutes route={route} />
+          <TrackingProvider key={viewerId} hydrate={route.name === "library" || route.name === "stats"}
+            active={signedIn && ["home", "discover", "library", "stats", "title", "search", "cast-crew"].includes(route.name)}>
+            <AppShell page={route.name} query={route.name === "search" ? route.query : ""} signedIn={signedIn} me={me}
+              category={route.name === "search" ? route.filter : undefined}
+              requestCount={requests.items.length} hasMore={requests.hasMore} unseenShares={unseenShares.count} unreadMessages={unreadMessages}
+              onSearch={query => navigateRoute({ name: "search", query })} onSignOut={() => void signOut()}>
+              <AppRoutes route={route} />
+            </AppShell>
+          </TrackingProvider>
         </AppContext>
       </ServicesFilterProvider>
-    </AppShell>
-    {signedIn && !recovery && token && importOwner === viewerId && <LibraryImport key={viewerId} token={token}
+    {signedIn && !recovery && token && importOwner === viewerId && <LibraryImport key={`import-${viewerId}`} token={token}
       onClose={() => setImportOwner(null)} onSaved={caches.refreshLibrary}
       onLibrary={() => { setImportOwner(null); navigateRoute({ name: "library" }); }} />}
     {composer && token && <ReviewComposer token={token}

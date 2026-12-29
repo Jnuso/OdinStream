@@ -2,7 +2,9 @@ import { expect, it } from "vitest";
 import { hashToRoute, routeToHash } from "../src/data/routes";
 
 it.each([
-  "#/home", "#/library", "#/library/watching", "#/stats", "#/account",
+  "#/home", "#/discover", "#/discover?type=tv&shelf=gems", "#/library", "#/library/watching", "#/stats", "#/account",
+  "#/library/ratings?type=tv&unrated=1", "#/library/watched?view=timeline&q=A+title&sort=oldest",
+  "#/search?q=Title&type=movie&genre=Drama&year=2024-2025&services=1", "#/search?q=Name&type=actor", "#/search?q=Name&type=director",
   "#/search?q=Buffy+%26+Angel", "#/search?q=Buffy&type=tv&page=2", "#/search?q=maya&type=user", "#/community", "#/community/everyone", "#/community/messages",
   "#/title/movie/123", "#/title/tv/456", "#/title/tv/456/progress",
   "#/cast-crew/12/acting", "#/cast-crew/12/director", "#/cast-crew/12/creator",
@@ -26,7 +28,6 @@ it.each([
   ["#/profile/me/tastes", "#/profile/me/settings/taste"],
   ["#/profile/me/settings/recommendations", "#/profile/me/settings/taste"],
   ["#/profile/me/reviews", "#/profile/me"],
-  ["#/discover", "#/home"],
   ["#/featured", "#/home"],
   ["#/title/movie/7/", "#/title/movie/7"],
   ["", "#/home"],

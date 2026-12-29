@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../data/api";
-import { cachedCatalog, catalogImageUrl, creditsPath } from "../data/catalogCache";
-import { formatYear, initials, type MediaType, type TitleSummary } from "../data/social";
+import { cachedCatalog, creditsPath, peekCatalog } from "../data/catalogCache";
+import { type MediaType, type TitleSummary } from "../data/social";
 import RouteLink from "../components/RouteLink";
-import { goBack } from "../data/navigation";
-import Poster from "../components/Poster";
+import { backLabel, goBack } from "../data/navigation";
+import MediaCard, { Artwork } from "../components/MediaCard";
+import { MediaFilters } from "../components/Browse";
+import { titleKey } from "../data/tracking";
 import CatalogImagePreview from "../components/CatalogImagePreview";
+import { ActorPortrait, type CastCrewMember } from "../components/ActorPortrait";
 import Skeleton from "../components/Skeleton";
 
 type Credit = TitleSummary & { characters: string[]; popularity?: number };
-export type CastCrewMember = { id: number; name: string; profile_path?: string | null; characters?: string[] };
 export type CreditRole = "acting" | "creator" | "director";
 const creditLabels = {
   acting: { credits: "acting credits", back: "cast" },
@@ -26,25 +28,19 @@ function ageOn(birthday: string | null, deathday: string | null) {
   return Number(end.slice(0, 4)) - Number(birthday.slice(0, 4)) - Number(end.slice(5) < birthday.slice(5));
 }
 
-export function ActorPortrait({ actor, size = "w342" }: { actor: CastCrewMember; size?: "w185" | "w342" }) {
-  return <span className="title-cast-photo" aria-hidden="true">
-    {initials(actor.name)}
-    {actor.profile_path && <img key={actor.profile_path} src={catalogImageUrl(actor.profile_path, size)}
-      alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} />}
-  </span>;
-}
-
 export default function CastCrewPage({ id, role, token, onFavoriteChange }: {
   id: number;
   role: CreditRole;
   token?: string | null;
   onFavoriteChange?: () => void;
 }) {
-  const [credits, setCredits] = useState<Credit[] | null>(null);
+  const personCredits = creditsPath(id, role);
+  const [credits, setCredits] = useState<Credit[] | null>(() => peekCatalog<{ items: Credit[] }>(personCredits)?.items ?? null);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const [profile, setProfile] = useState<Profile | null>(() => peekCatalog<Profile>(`/api/catalog/people/${id}`) ?? null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [filter, setFilter] = useState<MediaType | "all">("all");
@@ -58,7 +54,6 @@ export default function CastCrewPage({ id, role, token, onFavoriteChange }: {
   const pending = useRef(false);
   const scope = useRef({ token, favoritePath });
   const labels = creditLabels[role];
-  const personCredits = creditsPath(id, role);
 
   useEffect(() => {
     mounted.current = true;
@@ -76,10 +71,13 @@ export default function CastCrewPage({ id, role, token, onFavoriteChange }: {
   useEffect(() => {
     let active = true;
     cachedCatalog<Profile>(`/api/catalog/people/${id}`)
-      .then(data => { if (active && data.id === id) setProfile(data); })
-      .catch(() => {});
+      .then(data => {
+        if (active && data.id === id) { setProfile(data); setUnavailable(false); }
+        else if (active) setUnavailable(true);
+      })
+      .catch(() => { if (active) setUnavailable(true); });
     return () => { active = false; };
-  }, [id]);
+  }, [id, retry]);
 
   useEffect(() => {
     scope.current = { token, favoritePath };
@@ -133,22 +131,54 @@ export default function CastCrewPage({ id, role, token, onFavoriteChange }: {
     return () => { document.title = "OdinStream"; };
   }, [profile]);
 
-  return (
-    <section aria-label={`${name} ${labels.credits}`} className="title-page actor-credits">
-      <button className="actor-back secondary" onClick={goBack}>Back</button>
-      <div className="actor-profile">
-        {profile && <CatalogImagePreview name={profile.name} path={profile.profile_path} kind="portrait">
-          <ActorPortrait actor={profile} />
-        </CatalogImagePreview>}
-        <div className="actor-overview">
-          <div className="actor-heading">
-            <h1 ref={heading} tabIndex={-1}>{name}</h1>
+  const lead = featured.find(credit => credit.backdrop_path) ?? featured[0];
+  const roleName = role === "acting" ? "Actor" : role === "creator" ? "Creator" : "Director";
+  const header = role === "acting" ? "Acting credits" : role === "creator" ? "Created by" : "Directing credits";
+  return <section aria-label={`${name} ${labels.credits}`} className="personal-page person-screen">
+    <div className="browse-toolbar">
+      <button className="link-action" onClick={goBack}><span aria-hidden="true">‹&nbsp; </span>{backLabel()}</button>
+      <RouteLink className="exit-search" aria-label="Close credits" to={{ name: "home" }}>×</RouteLink>
+    </div>
+    <div className="person-hero">
+      <Artwork hero src={lead?.backdrop_path || lead?.poster_path} name={name} />
+      {profile ? <CatalogImagePreview name={name} path={profile.profile_path} kind="portrait">
+        <ActorPortrait actor={profile} />
+      </CatalogImagePreview> : <span aria-hidden="true" className="title-cast-photo" />}
+      <div>
+        <span className="kicker">{roleName}</span>
+        <h1 ref={heading} tabIndex={-1}>{name}</h1>
+        {lead && <p>Known for {lead.name}</p>}
+      </div>
+    </div>
+    {unavailable && <p role="alert" className="quiet-state">Couldn’t load this profile.
+      <button className="link-action" onClick={() => setRetry(value => value + 1)}>Try again</button></p>}
+    <div className="shelf-heading">
+      <h2>{header}</h2>
+      {filtered && <span className="muted">{filtered.length} {filtered.length === 1 ? "title" : "titles"}</span>}
+    </div>
+    {error ? <p role="alert" className="quiet-state">Couldn’t load {labels.credits}.
+      <button className="link-action" onClick={() => { setError(false); setRetry(value => value + 1); }}>Try again</button>
+    </p> : !filtered ? <Skeleton label={`Loading ${labels.credits}…`} variant="posters" count={6} />
+      : !credits?.length ? <p className="muted">No other {labels.credits} available.</p> : <>
+        {credits.length > 6 && <MediaFilters value={filter === "all" ? undefined : filter}
+          change={value => { setFilter(value || "all"); setVisibleCount(PAGE_SIZE); }} />}
+        {filtered.length === 0 && <p className="quiet-state">No credits in this category.</p>}
+        <div className="media-grid labeled">
+          {filtered.slice(0, visibleCount).map((credit, index) => <MediaCard key={titleKey(credit)}
+            title={credit} variant="label" caption={credit.characters?.join(", ")} priority={index < 4} />)}
+        </div>
+        {filtered.length > visibleCount && <button className="secondary load-next"
+          onClick={() => setVisibleCount(count => count + PAGE_SIZE)}>Show more credits</button>}
+      </>}
+    <section className="person-information">
+      <div className="shelf-heading">
+        <h2>About {name}</h2>
             <button className={`actor-favorite secondary${isFavorite ? " is-favorite" : ""}`}
               aria-pressed={!!isFavorite} disabled={!!token && isFavorite === undefined && !saving} aria-disabled={saving || (!!token && isFavorite === undefined)}
               onClick={() => void toggleFavorite()}>
               <span aria-hidden="true">{isFavorite ? "♥" : "♡"}</span> {isFavorite ? "Favorited" : "Favorite"}
             </button>
-          </div>
+      </div>
           {facts.length > 0 && <p className="muted">{facts.join(" · ")}</p>}
           {signInHint && !token && <p role="status">Sign in to save favorite cast and crew.</p>}
           {currentError && <p className="form-error" role="alert">{currentError} {isFavorite === undefined &&
@@ -156,52 +186,6 @@ export default function CastCrewPage({ id, role, token, onFavoriteChange }: {
           {biography && <p className="actor-bio">{expanded || biography.length <= 300 ? biography : `${biography.slice(0, 300).trimEnd()}…`}
             {biography.length > 300 && <button className="actor-read-more" aria-expanded={expanded}
               onClick={() => setExpanded(value => !value)}>{expanded ? "Read less" : "Read more"}</button>}</p>}
-          {featured.length > 0 && <section className="actor-featured">
-            <h3>Selected credits</h3>
-            <ul className="title-cast-list">
-              {featured.map(credit => <li key={`${credit.media_type}:${credit.id}`}>
-                <RouteLink className="title-cast-card" to={{ name: "title", mediaType: credit.media_type, id: credit.id }}>
-                  <Poster name={credit.name} posterPath={credit.poster_path} size="w185" />
-                  <strong>{credit.name}</strong>
-                </RouteLink>
-              </li>)}
-            </ul>
-          </section>}
-        </div>
-      </div>
-      <h3 className="actor-filmography-title">{role === "acting" ? "Filmography" : role === "creator" ? "Created by" : "Directed by"}</h3>
-      {error ? (
-        <>
-          <p className="form-error" role="alert">Couldn’t load {labels.credits}.</p>
-          <button className="secondary" onClick={() => { setError(false); setRetry(value => value + 1); }}>Try again</button>
-        </>
-      ) : !filtered ? <Skeleton label={`Loading ${labels.credits}…`} variant="rows" count={3} />
-        : otherCredits?.length === 0 ? <p className="muted">No other {labels.credits} available.</p>
-        : (
-          <>
-            <div className="actor-filters" role="group" aria-label={`Filter ${labels.credits}`}>
-              {([["all", "All"], ["movie", "Movies"], ["tv", "TV"]] as const).map(([value, label]) =>
-                <button key={value} className="secondary" aria-pressed={filter === value}
-                  onClick={() => { setFilter(value); setVisibleCount(PAGE_SIZE); }}>{label}</button>)}
-            </div>
-            {filtered.length === 0 && <p className="muted">No credits in this category.</p>}
-            <ul className="actor-filmography">
-              {filtered.slice(0, visibleCount).map(credit => (
-                <li key={`${credit.media_type}:${credit.id}`}>
-                  <RouteLink className="actor-credit-row" to={{ name: "title", mediaType: credit.media_type, id: credit.id }}>
-                    <Poster name={credit.name} posterPath={credit.poster_path} size="w185" />
-                    <strong>{credit.name}</strong>
-                    <span className="muted">{[credit.media_type === "tv" ? "TV show" : "Movie", formatYear(credit.release_date)].filter(Boolean).join(" · ")}</span>
-                    {credit.characters.length > 0 && <span>{credit.characters.join(", ")}</span>}
-                  </RouteLink>
-                </li>
-              ))}
-            </ul>
-            {filtered.length > visibleCount && (
-              <button className="secondary" onClick={() => setVisibleCount(count => count + PAGE_SIZE)}>Show more credits</button>
-            )}
-          </>
-        )}
     </section>
-  );
+  </section>;
 }

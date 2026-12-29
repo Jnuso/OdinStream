@@ -1,24 +1,26 @@
 import OverflowMenu from "./OverflowMenu";
 import RouteLink from "./RouteLink";
-import type { Route } from "../data/routes";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Route, SearchFilter } from "../data/routes";
+import { useEffect, useRef, type ReactNode } from "react";
 import { avatarColor, initials, type Profile } from "../data/social";
 import { RequestBadge } from "./FollowRequests";
 import NotificationBadge from "./NotificationBadge";
 import NavIcon from "./NavIcon";
 import BrandWordmark from "./BrandWordmark";
+import SearchEntry from "./SearchEntry";
 
 const tabs = [
   { page: "home", label: "Home", icon: "home", to: { name: "home" } },
+  { page: "discover", label: "Discover", icon: "search", to: { name: "discover" } },
   { page: "library", label: "Library", icon: "library", to: { name: "library" } },
   { page: "community", label: "Community", icon: "community", to: { name: "community", tab: "following" } },
-  { page: "profile", label: "Profile", icon: "profile", to: { name: "profile", id: "me", section: "overview" } },
-] as const satisfies readonly { page: Route["name"]; label: string; icon: "home" | "library" | "community" | "profile"; to: Route }[];
+] as const satisfies readonly { page: Route["name"]; label: string; icon: "home" | "library" | "community" | "search"; to: Route }[];
 
-export default function AppShell({ page, query, signedIn, me, requestCount, hasMore, unseenShares, unreadMessages = 0,
+export default function AppShell({ page, query, category, signedIn, me, requestCount, hasMore, unseenShares, unreadMessages = 0,
   onSearch, onSignOut, children }: {
   page: Route["name"];
   query: string;
+  category?: SearchFilter;
   signedIn: boolean;
   me: Profile | null;
   requestCount: number;
@@ -29,14 +31,14 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
   onSignOut: () => void;
   children: ReactNode;
 }) {
-  const [draft, setDraft] = useState(query);
   const menu = useRef<HTMLDetailsElement>(null);
+  const active = page === "stats" ? "library" : page === "title" || page === "cast-crew" || page === "search"
+    ? window.history.state?.odinSection ?? "home" : page;
   const closeMenu = () => { if (menu.current) menu.current.open = false; };
   const avatarInitials = me ? initials(me.display_name) : null;
   const pendingLabel = requestCount ? `, ${requestCount > 99 ? "99+" : `${requestCount}${hasMore ? "+" : ""}`} pending follow requests` : "";
 
   useEffect(() => {
-    if (page === "search") setDraft(query);
     closeMenu();
   }, [page, query]);
 
@@ -48,21 +50,13 @@ export default function AppShell({ page, query, signedIn, me, requestCount, hasM
     <header className="app-topbar">
       <RouteLink className="app-brand" to={{ name: "home" }}><BrandWordmark /></RouteLink>
       <nav className="app-navigation" aria-label="Main navigation">
-        {tabs.map(tab => <RouteLink key={tab.page} to={tab.to} aria-current={page === tab.page || page === "stats" && tab.page === "library" ? "page" : undefined}>
+        {tabs.map(tab => <RouteLink key={tab.page} to={tab.to} aria-current={active === tab.page ? "page" : undefined}>
           <NavIcon name={tab.icon} /><span>{tab.label}</span>
           {tab.page === "community" && <NotificationBadge count={unseenShares + unreadMessages}
             label={`${unreadMessages} unread ${unreadMessages === 1 ? "message" : "messages"} and ${unseenShares} unseen ${unseenShares === 1 ? "recommendation" : "recommendations"}`} />}
         </RouteLink>)}
       </nav>
-      <form className="app-search" role="search" onSubmit={event => {
-        event.preventDefault();
-        if (draft.trim()) onSearch(draft.trim());
-      }}>
-        <input id="catalog-query" type="search" aria-label="Search catalog"
-          placeholder="Search titles, cast & crew, users" maxLength={200}
-          value={draft} onChange={event => setDraft(event.target.value)} />
-        <button aria-label="Search" type="submit"><NavIcon name="search" /></button>
-      </form>
+      <SearchEntry key={query} query={query} category={category} onSearch={onSearch} />
       {signedIn ? <OverflowMenu className="avatar-menu" menuRef={menu}
         label={`${avatarInitials ? `${avatarInitials}, ` : ""}Profile menu${pendingLabel}`}
         summary={<>

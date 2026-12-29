@@ -1,17 +1,16 @@
-import { useLayoutEffect, useRef } from "react";
-import { api } from "./data/api";
-import type { Review } from "./data/social";
 import { useAppContext } from "./AppContext";
 import { goBack, navigateRoute, type ProfileSection, type ProfileSettingsSection } from "./data/navigation";
 import type { Route } from "./data/routes";
 import { AccountFavorites, AccountPreferences } from "./components/Account";
-import Home from "./components/Home";
+import HomePage from "./pages/HomePage";
+import DiscoverPage from "./pages/DiscoverPage";
+import SearchPage from "./pages/SearchPage";
 import CatalogSearch from "./components/CatalogSearch";
 import CastCrewPage from "./pages/CastCrewPage";
 import Activity from "./components/Activity";
 import FindPeople from "./components/FindPeople";
-import Library from "./components/Library";
-import ViewingStats from "./components/ViewingStats";
+import LibraryPage from "./pages/LibraryPage";
+import StatisticsPage from "./pages/StatisticsPage";
 import ProfileScreen from "./components/Profile";
 import { ProfileFavorites, ProfileWatchSummary } from "./components/ProfileOverview";
 import ProfileSafetySettings from "./components/ProfileSafety";
@@ -28,10 +27,8 @@ function openProfile(id: string, section: ProfileSection = "overview", settingsS
 }
 
 export default function AppRoutes({ route }: { route: Route }) {
-  const { token, viewerId, signedIn, caches, unseenShares, unreadMessages, requests, shareToken, openLibraryImport,
+  const { token, viewerId, shareToken, caches, unseenShares, unreadMessages, requests, openLibraryImport,
     editReview, writeReview, refreshShares, refreshMessages, account } = useAppContext();
-  const activeScreen = useRef({ viewerId, route: route.name });
-  useLayoutEffect(() => { activeScreen.current = { viewerId, route: route.name }; }, [viewerId, route.name]);
   const setPage = (name: "home" | "library" | "stats" | "account") => navigateRoute({ name });
   const signIn = () => setPage("account");
   const refreshSafety = () => { caches.refreshSocial(); refreshShares(); };
@@ -39,36 +36,23 @@ export default function AppRoutes({ route }: { route: Route }) {
 
   switch (route.name) {
     case "home":
-      return <Home key={viewerId || "guest"} token={token} library={caches.library} libraryVersion={caches.libraryVersion}
-        progressVersion={caches.progressVersion}
-        recommendations={caches.recommendations}
-        onOpenLibrary={() => setPage("library")}
-        sentToYou={shareActions && <InboxTeaser {...shareActions} items={unseenShares.items} />}
-        onSignIn={signIn} onProgressChange={() => { caches.refreshProgress(); caches.refreshLibrary(); }} />;
+      return <><HomePage />{shareActions && <InboxTeaser {...shareActions} items={unseenShares.items} />}</>;
+    case "discover":
+      return <DiscoverPage route={route} />;
     case "library":
-      return <Library key={viewerId || "guest"} token={token} cache={caches.library} version={caches.libraryVersion}
-        progressVersion={caches.progressVersion}
-        routeFilter={route.status} routeMedia={route.media} routeHidden={route.hidden}
-        onFilter={(status, media, hidden) => navigateRoute({ name: "library", status, media, hidden })}
-        onActivityChange={() => { caches.refreshProgress(); caches.refreshLibrary(); }} onReview={async title => {
-          if (!token) return;
-          const reviews = await api<{ items: Review[] }>(`/api/titles/${title.media_type}/${title.id}/posts`, token);
-          if (activeScreen.current.viewerId !== viewerId || activeScreen.current.route !== "library") return;
-          const own = reviews.items.find(review => review.author.id === viewerId);
-          if (own) editReview(own);
-          else writeReview(title);
-        }} onSignIn={signIn} onBrowse={() => setPage("home")}
-        onImport={signedIn ? openLibraryImport : undefined} />;
+      return token ? <LibraryPage route={route} /> : <section className="personal-page">
+        <h1>My Library</h1><SignInPrompt text="Sign in to see your watchlist, history and ratings." onSignIn={signIn} />
+      </section>;
     case "stats":
-      return token ? <ViewingStats key={`${viewerId}:${caches.statsVersion}`} token={token} cache={caches.stats} onLibrary={() => setPage("library")} />
-        : <section><div className="page-heading"><h1>Viewing stats</h1></div>
-          <SignInPrompt text="Sign in to see your viewing stats." onSignIn={signIn} /></section>;
+      return token ? <StatisticsPage /> : <section className="personal-page">
+        <h1>Statistics</h1><SignInPrompt text="Sign in to see your viewing statistics." onSignIn={signIn} />
+      </section>;
     case "search":
-      return <CatalogSearch token={token} externalQuery={route.query} externalPage={route.page} externalFilter={route.filter}
-        onViewChange={(page, filter) => navigateRoute({ ...route, page, filter: filter ?? undefined })} onClearQuery={() => {
-        navigateRoute({ name: "search", query: "" });
-        document.getElementById("catalog-query")?.focus();
-      }} />;
+      return route.filter === "user"
+        ? <CatalogSearch token={token} externalQuery={route.query} externalPage={route.page} externalFilter="user"
+          onViewChange={(page, filter) => navigateRoute({ ...route, page, filter: filter ?? undefined })}
+          onClearQuery={() => navigateRoute({ name: "search", query: "" })} />
+        : <SearchPage key={JSON.stringify(route)} route={route} />;
     case "account":
       return account();
     case "community": {

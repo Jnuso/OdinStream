@@ -135,7 +135,8 @@ class LibraryTest(unittest.TestCase):
         conn.execute.assert_called_once()
         sql, (media_types, ids, *owners) = conn.execute.call_args.args
         self.assertEqual(set(zip(media_types, ids)), keys)
-        self.assertEqual(owners, [self.user_a] * 3)
+        self.assertEqual(owners, [self.user_a] * 4)
+        self.assertIn("from public.watch_events", sql)
         self.assertIn("cross join lateral", sql)
         self.assertIn("limit 1", sql)
 

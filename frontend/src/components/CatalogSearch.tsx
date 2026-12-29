@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api } from "../data/api";
 import { prefetchTitle } from "../data/catalogCache";
 import { type MediaType } from "../data/social";
-import type { CastCrewMember } from "../pages/CastCrewPage";
+import type { CastCrewMember } from "./ActorPortrait";
 import RouteLink from "./RouteLink";
 import Poster from "./Poster";
 import Skeleton from "./Skeleton";

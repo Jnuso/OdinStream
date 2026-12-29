@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../data/api";
-import { cachedCatalog, titleDetailsPath } from "../data/catalogCache";
+import { cachedCatalog, peekCatalog, titleDetailsPath } from "../data/catalogCache";
 import { viewingStatusLabels, type SavedEntry } from "../data/libraryCache";
 import type { MediaType, Review } from "../data/social";
-import type { CastCrewMember } from "./CastCrewPage";
+import type { CastCrewMember } from "../components/ActorPortrait";
 import { saveRegion, savedRegion } from "../data/region";
 
 type Title = {
@@ -23,6 +23,8 @@ export type Details = Title & {
   tmdb_vote_average?: number | null;
   runtime: number | null;
   series_status?: string;
+  next_episode_air_date?: string | null;
+  last_episode_to_air?: { season_number: number; episode_number: number } | null;
   genres: string[];
   seasons: { season_number: number; name: string; episode_count: number }[];
   availability: Availability;
@@ -34,28 +36,27 @@ type LibraryCheck = { token: string; mediaType: MediaType; id: number; entry: Sa
 type ReviewPage = { items: Review[]; following?: { count: number; average: number | null } };
 
 export function useTitleDetails(selection: { media_type: MediaType; id: number }) {
-  const [detail, setDetail] = useState<Details | null>(null);
-  const [detailError, setDetailError] = useState("");
-  const [notFound, setNotFound] = useState(false);
-  const [detailRetry, setDetailRetry] = useState(0);
-  const detailRequest = useRef(0);
+  // A regional availability change should not reload the entire title.
+  const path = useMemo(() => titleDetailsPath(selection.media_type, selection.id), [selection.media_type, selection.id]);
+  const [snapshot, setSnapshot] = useState<{ path: string; data?: Details; error?: Error }>();
+  const [attempt, setAttempt] = useState(0);
+  const current = snapshot?.path === path ? snapshot : undefined;
+  const detail = peekCatalog<Details>(path) ?? current?.data ?? null;
 
   useEffect(() => {
-    const request = ++detailRequest.current;
-    cachedCatalog<Details>(titleDetailsPath(selection.media_type, selection.id))
-      .then(data => { if (request === detailRequest.current) setDetail(data); })
-      .catch(err => {
-        if (request !== detailRequest.current) return;
-        if (err instanceof ApiError && err.status === 404) setNotFound(true);
-        else setDetailError(err instanceof Error ? err.message : "Could not load title details.");
-      });
-    return () => { detailRequest.current += 1; };
-  }, [selection.media_type, selection.id, detailRetry]);
+    let active = true;
+    cachedCatalog<Details>(path).then(data => {
+      if (active) setSnapshot({ path, data });
+    }, error => {
+      if (active) setSnapshot({ path, error });
+    });
+    return () => { active = false; };
+  }, [path, attempt]);
 
-  return { detail, detailError, notFound, retryDetails: () => {
-    setDetailError("");
-    setDetailRetry(value => value + 1);
-  } };
+  const error = current?.error;
+  const notFound = error instanceof ApiError && error.status === 404;
+  return { detail, detailError: notFound ? "" : error?.message ?? "", notFound,
+    retryDetails: () => { setSnapshot(undefined); setAttempt(value => value + 1); } };
 }
 
 export function useWatchRegion(detail: Details | null) {
