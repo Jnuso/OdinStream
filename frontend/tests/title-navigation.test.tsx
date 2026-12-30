@@ -617,17 +617,70 @@ it.each(["feed", "profile/me"])("refreshes the open Ratings collection when dele
   expect(collectionReads).toBe(2);
 });
 
-it("refreshes Picks when a recommendation is saved from its details", async () => {
+it.each([
+  ["home", "ranked"], ["discover", "ranked"], ["home", "genres"], ["discover", "genres"],
+])("keeps the selected poster in place on %s when %s arrive during a preview", async (route, delayed) => {
+  let finish!: (response: Response) => void;
+  const late = { ...title, id: 43, name: "Another show", backdrop_path: "/still.jpg" };
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname === "/api/me/setup") return Response.json({ setup_complete: true });
+    if (url.pathname === "/api/me/profile") return Response.json(profile);
+    if (url.pathname === "/api/me/preferences") return Response.json({ streaming_services: [] });
+    if (url.pathname === "/api/me/recommendations") {
+      if (url.searchParams.has("page")) return Response.json({ basis: "genres", items: [{ ...late, name: "New batch" }] });
+      if (url.searchParams.has("limit") === (delayed === "ranked")) {
+        return new Promise<Response>(resolve => { finish = resolve; });
+      }
+      return Response.json({ basis: "genres", items: [title] });
+    }
+    if (url.pathname === "/api/catalog/tv/42") return Response.json(title);
+    if (url.pathname === "/api/catalog/tv/43") return Response.json(late);
+    return Response.json({ items: [], next_offset: null });
+  }));
+  window.history.replaceState(null, "", `/#/${route}`);
+  render(<App />);
+  await act(async () => auth.changed!("INITIAL_SESSION", { access_token: "token", user: { id } } as Session));
+  const opener = route === "home" ? await screen.findByRole("link", { name: "Preview Severance" })
+    : await screen.findByRole("button", { name: "View details" });
+  act(() => opener.focus());
+  fireEvent.click(opener);
+  const preview = within(await screen.findByRole("dialog", { name: "Quick preview" }));
+  const response = delayed === "ranked" ? { basis: "history", items: [late, title] }
+    : { basis: "genres", rows: [{ media_type: "tv", genre: "Drama", items: [late, title] }] };
+  await act(async () => finish(Response.json(response)));
+  fireEvent.click(preview.getByRole("button", { name: "Close Quick preview" }));
+  expect(document.activeElement).toBe(opener);
+  if (route === "home") {
+    const row = within(screen.getByRole("group", { name: "TV shows" }));
+    expect(row.getAllByRole("link")[0]).toBe(opener);
+  } else {
+    expect(screen.getByRole("heading", { name: "Severance" })).toBeTruthy();
+  }
+  expect(screen.getAllByRole("link", { name: "Preview Another show" })).toHaveLength(1);
+  if (route === "home") {
+    fireEvent.click(screen.getByRole("button", { name: "Refresh", exact: true }));
+    await screen.findByRole("link", { name: "Preview New batch" });
+    expect(screen.queryByRole("link", { name: "Preview Severance" })).toBeNull();
+  }
+});
+
+it("keeps Picks in place after saving in a preview and refreshes them on the next visit", async () => {
   let saved = false;
+  let pickReads = 0;
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), "http://localhost").pathname;
     if (path === "/api/me/setup") return Response.json({ setup_complete: true });
     if (path === "/api/me/profile") return Response.json(profile);
     if (path === "/api/me/preferences") return Response.json({ streaming_services: [] });
     if (path === "/api/me/recommendations") {
+      pickReads++;
       return Response.json({ basis: "genres", items: saved ? [{ ...title, id: 43, name: "Another title" }] : [title] });
     }
     if (path === "/api/catalog/tv/42") return Response.json(title);
+    if (path === "/api/me/collection") return Response.json({
+      items: saved ? [{ ...title, entry_id: "saved", queued_at: post.created_at }] : [],
+    });
     if (path === "/api/me/watchlist/tv/42" && init?.method === "PUT") {
       saved = true;
       return Response.json({ id: "saved" }, { status: 201 });
@@ -642,9 +695,16 @@ it("refreshes Picks when a recommendation is saved from its details", async () =
   const preview = within(await screen.findByRole("dialog", { name: "Quick preview" }));
   fireEvent.click(preview.getByRole("button", { name: "+ Watchlist" }));
   await preview.findByText("Added to Watchlist");
+  await preview.findByRole("button", { name: "✓ Saved" });
   fireEvent.click(preview.getByRole("button", { name: "Close Quick preview" }));
+  expect(screen.getByRole("heading", { name: "Severance" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "✓ Saved" })).toBeTruthy();
+  expect(pickReads).toBe(2);
+  await visit("library");
+  await visit("discover");
   expect(await screen.findByRole("heading", { name: "Another title" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Severance" })).toBeNull();
+  expect(pickReads).toBe(4);
 });
 
 it.each(["library", "activity", "profile/me"])("opens a title page and returns to %s", async route => {

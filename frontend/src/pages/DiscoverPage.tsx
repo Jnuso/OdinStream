@@ -34,10 +34,13 @@ export default function DiscoverPage({ route }: { route: DiscoverRoute }) {
   const { caches } = useAppContext();
   const picks = usePicks();
   const { media, shelf } = route;
-  const trending = usePage(!picks.streaming ? caches.discovery.trending : undefined);
+  const trending = usePage(!picks.streaming ? caches.discovery.trending : undefined, 0, !picks.kept);
   const pool = media ? picks[media].all : [...picks.movie.all, ...picks.tv.all];
+  const kept = picks.kept;
+  const first = kept ? media ? kept[media].all : [...kept.movie.all, ...kept.tv.all] : [];
   const trends = picks.streaming ? pool : (trending.data?.items ?? []).filter(item => !media || item.media_type === media);
-  const feature = pool.find(title => title.backdrop_path) ?? pool[0] ?? trends[0];
+  const candidates = first.length ? first : pool;
+  const feature = candidates.find(title => title.backdrop_path) ?? candidates[0] ?? (picks.pending ? undefined : trends[0]);
   const other = (title: TitleSummary) => !feature || titleKey(title) !== titleKey(feature);
   const groupTitle = media === "tv" ? "TV shows" : media === "movie" ? "Movies" : "Movies and TV shows";
   const trendLabel = picks.streaming ? "On your services" : "Trending now";
@@ -45,14 +48,14 @@ export default function DiscoverPage({ route }: { route: DiscoverRoute }) {
     : shelf === "trending" ? trendLabel : groupTitle;
   const items = shelf === "trending" ? trends : shelf === "gems" ?
     media ? picks[media].gems : [...picks.movie.gems, ...picks.tv.gems] : pool;
-  return <div className="personal-page discover-page">
+  return <div className="personal-page discover-page" onClickCapture={picks.preserve} onFocusCapture={picks.preserve}>
     {shelf ? <>
       <RouteLink className="link-action" to={{ name: "discover", media }}>‹ Back to Discover</RouteLink>
       <h1>{title}</h1>
     </> : <>
       <h1 className="sr-only">Discover</h1>
       {feature ? <Feature key={titleKey(feature)} title={feature} />
-        : picks.loading && <Skeleton label="Loading tonight’s feature…" variant="rows" count={3} />}
+        : picks.pending && <Skeleton label="Loading tonight’s feature…" variant="rows" count={3} />}
     </>}
     <div className="browse-toolbar">
       <MediaFilters value={media} change={value => navigateRoute({ ...route, media: value })} />
@@ -62,7 +65,7 @@ export default function DiscoverPage({ route }: { route: DiscoverRoute }) {
     {trending.error && <p className="quiet-state" role="alert">Trending titles couldn’t load.
       <button className="link-action" onClick={trending.retry}>Retry</button></p>}
     {shelf ? <PosterShelf items={items} label={title} variant="label" grid
-      loading={shelf === "trending" && !picks.streaming ? trending.loading : picks.loading} /> : <>
+      loading={shelf === "trending" && !picks.streaming ? trending.loading : picks.pending} /> : <>
       {(trending.loading || trends.some(other)) && <section>
         <div className="shelf-heading"><h2>{trendLabel}</h2>
           <RouteLink className="link-action" to={{ ...route, shelf: "trending" }}>View all</RouteLink>
@@ -81,7 +84,7 @@ export default function DiscoverPage({ route }: { route: DiscoverRoute }) {
           <div className="shelf-heading"><h2>{label}</h2>
             <RouteLink className="link-action" to={{ name: "discover", media: type, shelf: "explore" }}>View all</RouteLink>
           </div>
-          <PosterShelf items={picks[type].all.filter(other)} label={label} loading={picks.loading} />
+          <PosterShelf items={picks[type].all.filter(other)} label={label} loading={picks.pending} />
         </section>;
       })}
     </>}

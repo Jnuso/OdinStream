@@ -32,7 +32,7 @@ function WatchlistShelf({ media }: { media: MediaType }) {
 export default function HomePage() {
   const { signedIn } = useAppContext();
   const picks = usePicks();
-  return <div className="personal-page personal-home">
+  return <div className="personal-page personal-home" onClickCapture={picks.preserve} onFocusCapture={picks.preserve}>
     <h1 className="sr-only">Home</h1>
     {signedIn ? <ContinueWatching /> : <div className="quiet-state welcome-login">
       <span>Sign in for personalized picks and to track what you watch.</span>
@@ -52,14 +52,14 @@ export default function HomePage() {
             </div> : <RouteLink className="link-action" to={{ name: "discover", media, shelf: "explore" }}>View all</RouteLink>}
           </div>
           {movies && picks.message}
-          <PosterShelf key={picks.page} items={picks[media].main} label={section} loading={picks.loading} eager={movies} />
+          <PosterShelf key={picks.page} items={picks[media].main} label={section} loading={picks.pending} eager={movies} />
         </section>
         <section aria-label={gems}>
           <div className="shelf-heading">
             <h2>{gems}</h2>
             <RouteLink className="link-action" to={{ name: "discover", media, shelf: "gems" }}>View all</RouteLink>
           </div>
-          <PosterShelf key={picks.page} items={picks[media].gems} label={gems} loading={picks.loading} />
+          <PosterShelf key={picks.page} items={picks[media].gems} label={gems} loading={picks.pending} />
         </section>
         {signedIn && <WatchlistShelf media={media} />}
       </div>;

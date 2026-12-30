@@ -34,7 +34,9 @@ export function createDiscovery(token: string | null) {
       }
       return cache;
     },
-    invalidate() { for (const cache of shelves.values()) cache.invalidate(); },
+    // Future visits must see updated taste data. A viewer with a preview open
+    // can still finish browsing the old batch, including any pending request.
+    invalidate() { shelves.clear(); },
   };
 }
 
@@ -48,7 +50,9 @@ function explanation(item: Recommendation) {
   return undefined;
 }
 
-export function shelvesFor(media: MediaType, page?: RecommendationPage, ranked?: RecommendationPage) {
+type Shelves = { all: TitleSummary[]; main: TitleSummary[]; gems: TitleSummary[] };
+
+export function shelvesFor(media: MediaType, page?: RecommendationPage, ranked?: RecommendationPage, keep?: Shelves): Shelves {
   const choices = new Map<string, TitleSummary>();
   function add(title: TitleSummary) {
     if (title.media_type === media && !choices.has(titleKey(title))) choices.set(titleKey(title), title);
@@ -74,5 +78,17 @@ export function shelvesFor(media: MediaType, page?: RecommendationPage, ranked?:
   const gems = all.slice(mainCount).sort((a, b) => merit(b) - merit(a));
   const gemCount = Math.min(Math.ceil(gems.length / 2), 16);
   const gemKeys = new Set(gems.slice(0, gemCount).map(titleKey));
-  return { all, main: all.filter(item => !gemKeys.has(titleKey(item))), gems: gems.slice(0, gemCount) };
+  const main = all.filter(item => !gemKeys.has(titleKey(item)));
+  const hidden = gems.slice(0, gemCount);
+  if (!keep?.all.length) return { all, main, gems: hidden };
+
+  // After someone selects a poster, later results can fill out the shelves
+  // but must not move an existing card to a different row or slot.
+  const existing = new Set(keep.all.map(titleKey));
+  const extra = (item: TitleSummary) => !existing.has(titleKey(item));
+  return {
+    all: [...keep.all, ...all.filter(extra)],
+    main: [...keep.main, ...main.filter(extra)],
+    gems: [...keep.gems, ...hidden.filter(extra)],
+  };
 }
