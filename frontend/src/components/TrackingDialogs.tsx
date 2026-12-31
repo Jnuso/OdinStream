@@ -8,6 +8,7 @@ import { useTitleDetails } from "../pages/useTitlePageData";
 import { useTracking, type TrackingDialog } from "./TrackingContext";
 import { Artwork, LogButton, QueueButton, Score } from "./MediaCard";
 import EpisodeGuide from "./EpisodeGuide";
+import RatingField from "./RatingField";
 import Modal from "./Modal";
 import RouteLink from "./RouteLink";
 import Skeleton from "./Skeleton";
@@ -90,9 +91,10 @@ function WatchEditor({ title, play, view }: { title: TitleSummary; play: Play; v
   const [note, setNote] = useState(play.note ?? "");
   const initialDay = play.watched_at ? calendarDay(new Date(play.watched_at)) : "";
   const [day, setDay] = useState(initialDay);
+  const saved = view === "saved";
+  const [changeDate, setChangeDate] = useState(!saved);
   const label = play.season_number != null && play.episode_number != null ?
     `${title.name} · ${episodeLabel(play.season_number, play.episode_number)}` : title.name;
-  const saved = view === "saved";
   if (view === "delete") return <div className="quick-actions">
     <h2>Remove this watch?</h2>
     <p>This removes one viewing of {label}, including its rating and note.</p>
@@ -111,30 +113,34 @@ function WatchEditor({ title, play, view }: { title: TitleSummary; play: Play; v
   }}>
     <div>
       <p className="kicker">{saved ? "✓ Watch logged" : "Edit watch"}</p>
-      <h2>{label}</h2>
-      <p className="muted">{saved ? "Your watch is saved. Ratings and notes are optional and private." : "Only you can see these details."}</p>
+      <h2>{title.name}</h2>
+      {play.season_number != null && play.episode_number != null &&
+        <p className="watch-meta">{[episodeLabel(play.season_number, play.episode_number),
+          play.episode_name, play.minutes ? `${play.minutes} min` : ""].filter(Boolean).join("  ·  ")}</p>}
+      <p className="muted">{saved ? "Saved. Ratings and notes are optional and private." : "Only you can see these details."}</p>
     </div>
-    <div className="watch-fields">
-      <label>Your rating <span className="muted">/ 10</span>
-        <input className="field-control" type="number" inputMode="decimal" step="0.1" min={1} max={10}
-          placeholder="Unrated" value={score} onChange={event => setScore(event.target.value)} />
-      </label>
-      <label>Watch date
-        <input className="field-control" type="date" max={calendarDay()} value={day}
-          onChange={event => setDay(event.target.value)} />
-        <button type="button" className="link-action" onClick={() => setDay(day ? "" : calendarDay())}>
-          {day ? "Set date to unknown" : "Use today"}
-        </button>
-      </label>
-    </div>
+    <RatingField label={title.media_type === "tv" ? "Episode rating" : "Movie rating"}
+      value={score} disabled={busy} onChange={setScore} />
     <label>Private note
       <textarea className="field-control" maxLength={2000} rows={3} value={note}
         onChange={event => setNote(event.target.value)} placeholder="What did you think?" />
     </label>
+    {changeDate ? <div className="watch-date">
+      <label>Watch date
+        <input className="field-control" type="date" max={calendarDay()} value={day}
+          onChange={event => setDay(event.target.value)} />
+      </label>
+      <button type="button" className="link-action" onClick={() => setDay(day ? "" : calendarDay())}>
+        {day ? "Set date to unknown" : "Use today"}
+      </button>
+    </div> : <div className="editor-actions">
+      <span className="muted">{!day ? "Watch date unknown" : day === calendarDay() ? "Watched today" : `Watched ${day}`}</span>
+      <button type="button" className="link-action" onClick={() => setChangeDate(true)}>Change date</button>
+    </div>}
     <div className="editor-actions">
       {saved ? <button className="link-action" type="button" disabled={busy} onClick={() => tracking.remove(title, play, true)}>Undo watch</button>
         : <button className="link-action remove-action" type="button" onClick={() => tracking.open({ view: "delete", title, play })}>Remove watch</button>}
-      <button className="primary" disabled={busy}>{busy ? "Saving…" : saved && !score && !note && day === initialDay ? "Done" : "Save details"}</button>
+      <button className="primary" disabled={busy}>{busy ? "Saving…" : saved && score === (play.rating?.toString() ?? "") && note === (play.note ?? "") && day === initialDay ? "Done" : "Save details"}</button>
     </div>
   </form>;
 }
@@ -161,10 +167,8 @@ function RateTitle({ title }: { title: TitleSummary }) {
         : firstWatch ? "Rating this movie adds one watch with an unknown date. You can change the date afterward."
         : "Updating this rating won’t add another watch."}</p>
     </div>
-    <label>{series ? "Show" : "Movie"} rating <span className="muted">/ 10</span>
-      <input className="field-control" type="number" inputMode="decimal" step="0.1" min={1} max={10}
-        required placeholder="1 to 10" value={score} onChange={event => setScore(event.target.value)} />
-    </label>
+    <RatingField label={series ? "Show rating" : "Movie rating"} required disabled={busy}
+      value={score} onChange={setScore} />
     <div className="editor-actions">
       {hasRating && <button type="button" className="link-action" disabled={busy}
         onClick={() => tracking.rate(title, null)}>Remove rating</button>}

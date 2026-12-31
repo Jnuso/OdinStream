@@ -46,8 +46,41 @@ dialog.tracking-dialog :is(.watch-editor, .quick-actions) h2 { margin: 0 34px 10
 .watch-editor label { font-size: .94rem; font-weight: 600; min-width: 0; }
 .watch-editor .muted { font-size: .92rem; }
 .watch-editor .field-control { display: block; width: 100%; margin-top: 6px; background: var(--canvas); resize: vertical; }
-.watch-fields { display: grid; grid-template-columns: 1fr 1.3fr; gap: 12px; }
-.watch-fields .link-action { margin-top: 4px; font-size: .82rem; }
+.watch-editor .watch-meta { margin: -4px 0 8px; font-size: .95rem; font-weight: 600; overflow-wrap: anywhere; }
+.watch-date { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 16px; }
+.watch-date .link-action, .watch-editor .editor-actions .link-action { min-height: 40px; }
+.rating-field-label, .rating-controls {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.rating-field-label { min-height: 28px; margin-bottom: 4px; }
+.rating-field-label .link-action { font-size: .86rem; }
+.private-stars { display: flex; flex: 1; max-width: 224px; min-width: 0; }
+.private-star { flex: 1; position: relative; display: flex; height: 44px; }
+.star-shape {
+  position: absolute; inset: 0; margin: auto; width: min(95%, 36px); aspect-ratio: 1;
+  pointer-events: none; background: var(--line);
+  mask: url("../assets/star-filled.svg") center / contain no-repeat;
+}
+.star-shape > span { display: block; height: 100%; background: var(--gold); }
+.private-star input[type="radio"] {
+  opacity: 0; cursor: pointer; position: relative; inset: auto; height: 100%; width: 50%;
+  padding: 0; margin: 0;
+}
+.private-star:has(:focus-visible) { outline: 2px solid var(--focus); border-radius: 6px; }
+.precise-score {
+  display: flex; align-items: center; justify-content: center; gap: 4px; flex: none;
+  border: 1px solid var(--line); border-radius: var(--radius-control); height: 46px;
+  background: var(--canvas); color: var(--muted); padding: 0 12px 0 4px; font-size: .9rem;
+}
+.precise-score:focus-within { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.precise-score input {
+  background: none; width: 52px; color: var(--ink); font: 700 1.15rem var(--font-body);
+  border: 0; padding: 0; text-align: center; appearance: textfield; height: 100%;
+}
+.precise-score input:focus-visible { outline: none; }
+.precise-score input::-webkit-inner-spin-button, .precise-score input::-webkit-outer-spin-button {
+  margin: 0; appearance: none;
+}
 .editor-actions .remove-action { color: var(--danger); }
 .tracking-toast, .tracking-feedback {
   display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 18px;
@@ -96,7 +129,7 @@ dialog.tracking-dialog :is(.watch-editor, .quick-actions) h2 { margin: 0 34px 10
   .preview-controls .primary { padding-inline: 12px; }
 }
 @media (max-width: 360px) {
-  .watch-fields { grid-template-columns: 1fr; }
+  .precise-score { padding-right: 8px; }
   .preview-body { padding: 16px; }
   .episode-row, .preview-body .episode-row { grid-template-columns: minmax(0,1fr) auto; }
   .episode-row .episode-image { display: none; }
