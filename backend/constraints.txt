@@ -1,5 +1,6 @@
 # Resolved by backend CI on Linux with Python 3.12.16.
-Pillow==13.0.0
+simplejpeg==1.10.1
+numpy==2.6.0; python_version >= "3.12"
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0

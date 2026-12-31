@@ -3,13 +3,12 @@ import time
 import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
-from io import BytesIO
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import jwt
 from fastapi.testclient import TestClient
-from PIL import Image
+from simplejpeg import decode_jpeg, encode_jpeg
 
 from app.errors import APIError
 from app.main import app
@@ -186,15 +185,15 @@ class SocialTest(unittest.TestCase):
         self.assertEqual(self.client.get(own, headers=headers).status_code, 404)
         self.assertEqual(self.client.put(upload, json={"jpeg": "/9j//9k="}).status_code, 401)
         saved = []
-        for color in ("red", "blue"):
-            exif = Image.Exif()
-            exif[0x013B] = "private author"
-            source = BytesIO()
-            Image.new("RGB", (16, 16), color).save(
-                source, format="JPEG", exif=exif, comment=b"private comment",
-                icc_profile=b"private profile", xmp=b"private XMP",
-            )
-            uploaded = source.getvalue() + b"private trailer"
+        def marker(code, payload):
+            return bytes([255, code]) + (len(payload) + 2).to_bytes(2, "big") + payload
+
+        metadata = (marker(0xe1, b"Exif\0\0private author") + marker(0xfe, b"private comment")
+                    + marker(0xe2, b"ICC_PROFILE\0\x01\x01private profile")
+                    + marker(0xe1, b"http://ns.adobe.com/xap/1.0/\0private XMP"))
+        for color in ([255, 0, 0], [0, 0, 255]):
+            source = encode_jpeg(memoryview(bytearray(color * 256)).cast("B", (16, 16, 3)))
+            uploaded = source[:2] + metadata + source[2:] + b"private trailer"
             jpeg = base64.b64encode(uploaded).decode("ascii")
             self.assertEqual(self.client.put(upload, headers=headers, json={"jpeg": jpeg}).status_code, 204)
             result = self.client.get(own, headers=self.headers(self.user_b))
@@ -202,16 +201,25 @@ class SocialTest(unittest.TestCase):
             stored = base64.b64decode(result.json()["jpeg"])
             self.assertEqual(self.store.pictures[self.user_a], stored)
             self.assertNotIn(b"private", stored)
-            with Image.open(BytesIO(stored)) as photo:
-                self.assertEqual(photo.size, (16, 16))
-                self.assertFalse(photo.getexif())
-                self.assertTrue({"comment", "icc_profile", "xmp"}.isdisjoint(photo.info))
+            photo = decode_jpeg(stored)
+            self.assertEqual(photo.shape, (16, 16, 3))
+            self.assertLessEqual(max(abs(int(a)-b) for a, b in zip(photo[0, 0], color)), 3)
+            for tag in (b"Exif", b"ICC_PROFILE", b"adobe.com/xap", b"\xff\xfe"):
+                self.assertNotIn(tag, stored)
             saved.append(stored)
         self.assertNotEqual(saved[0], saved[1])
         self.assertEqual(self.client.get(own).status_code, 401)
         self.assertEqual(self.client.get(other, headers=headers).status_code, 404)
         for invalid in ("invalid!", "/9j//9k="):
             self.assertEqual(self.client.put(upload, headers=headers, json={"jpeg": invalid}).status_code, 422)
+        for height, width in ((192, 191), (193, 193)):
+            encoded = encode_jpeg(memoryview(bytearray(height * width * 3)).cast("B", (height, width, 3)))
+            with patch("simplejpeg.decode_jpeg") as decode:
+                bad = base64.b64encode(encoded).decode("ascii")
+                self.assertEqual(self.client.put(upload, headers=headers, json={"jpeg": bad}).status_code, 422)
+                decode.assert_not_called()
+        bad = base64.b64encode(saved[0][:-8]).decode("ascii")
+        self.assertEqual(self.client.put(upload, headers=headers, json={"jpeg": bad}).status_code, 422)
         self.assertEqual(self.store.pictures[self.user_a], saved[-1])
 
     def test_database_decimal_ratings_are_json_numbers(self):

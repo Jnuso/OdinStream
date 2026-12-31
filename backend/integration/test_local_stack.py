@@ -9,7 +9,6 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from html.parser import HTMLParser
-from io import BytesIO
 import os
 from pathlib import Path
 import secrets
@@ -25,7 +24,7 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from fastapi.testclient import TestClient
-from PIL import Image
+from simplejpeg import encode_jpeg
 
 from app.db import close_pools, get_pool, user_connection
 from app.main import app
@@ -284,9 +283,8 @@ class LocalStackTest(unittest.TestCase):
             return next(item["author"] for item in feed.json()["items"] if item["id"] == post_id)
 
         self.assertIs(everyone_author()["has_picture"], False)
-        image = BytesIO()
-        Image.new("RGB", (16, 16), "red").save(image, format="JPEG")
-        jpeg = base64.b64encode(image.getvalue()).decode("ascii")
+        image = encode_jpeg(memoryview(bytearray([255, 0, 0] * 256)).cast("B", (16, 16, 3)))
+        jpeg = base64.b64encode(image).decode("ascii")
         upload = self.client.put("/api/me/profile/picture", headers=author, json={"jpeg": jpeg})
         self.assertEqual(upload.status_code, 204, upload.text)
         self.assertIs(everyone_author()["has_picture"], True)

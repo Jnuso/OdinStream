@@ -5,13 +5,11 @@ from __future__ import annotations
 import base64
 import logging
 import re
-from io import BytesIO
 from typing import Literal
 from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, Path, Query, Response
-from PIL import Image
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -550,18 +548,20 @@ def read_profile_picture(profile_id: UUID, user: AuthenticatedUser = Depends(cur
 @router.put("/me/profile/picture", status_code=204)
 def upload_profile_picture(body: ProfilePictureInput, user: AuthenticatedUser = Depends(current_user),
                            store: PostgresSocialStore = Depends(social_store)):
+    # Only this endpoint needs the JPEG codec and its array dependency. Keep
+    # them out of the catalog and account startup path on a cold server.
+    from simplejpeg import decode_jpeg, decode_jpeg_header, encode_jpeg
+
     try:
         uploaded = base64.b64decode(body.jpeg, validate=True)
-        with Image.open(BytesIO(uploaded), formats=("JPEG",)) as source:
-            if not 1 <= source.width == source.height <= 192:
-                raise ValueError("Expected a square JPEG up to 192 pixels.")
-            with Image.new("RGB", source.size) as clean:
-                # Copy pixels only. Never carry over metadata or trailing bytes.
-                clean.paste(source)
-                output = BytesIO()
-                clean.save(output, format="JPEG", quality=85)
-        picture = output.getvalue()
-    except (ValueError, OSError, Image.DecompressionBombError) as exc:
+        height, width, _, _ = decode_jpeg_header(uploaded, strict=True)
+        if not 1 <= width == height <= 192:
+            raise ValueError("Expected a square JPEG up to 192 pixels.")
+        # Decode only after bounding dimensions. The output contains pixels,
+        # never the original file's EXIF, comments, profiles or trailing data.
+        pixels = decode_jpeg(uploaded, colorspace="RGB", strict=True)
+        picture = encode_jpeg(pixels, quality=85, colorspace="RGB", colorsubsampling="420")
+    except (ValueError, OSError) as exc:
         raise APIError(422, "invalid_picture", "Choose a valid profile picture.") from exc
     if len(picture) > 45000:
         raise APIError(422, "invalid_picture", "Choose a smaller profile picture.")
