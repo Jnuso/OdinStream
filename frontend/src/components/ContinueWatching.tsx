@@ -17,7 +17,7 @@ function EpisodeCard({ item, next, failed }: Candidate) {
       <Artwork src={next?.still_path || show.backdrop_path || show.poster_path} name={show.name} priority />
       <div>
         <strong>{show.name}</strong>
-        <small>{next ? [episodeLabel(next.season_number, next.episode_number), next.name].filter(Boolean).join("  ·  ")
+        <small>{next ? [next.earlier && "Earlier episode", episodeLabel(next.season_number, next.episode_number), next.name].filter(Boolean).join("  ·  ")
           : failed ? "Next episode unavailable" : "Choose an episode"}</small>
       </div>
     </PreviewLink>

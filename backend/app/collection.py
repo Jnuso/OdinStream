@@ -27,10 +27,25 @@ with plays as (
     select distinct on (media_type,tmdb_id) *,
         count(*) over (partition by media_type,tmdb_id) as plays
     from plays order by media_type,tmdb_id,activity desc,watch_order desc
+), last_regular as (
+    select distinct on (tmdb_id) tmdb_id, season_number, episode_number
+    from plays where media_type='tv' and season_number>0
+    order by tmdb_id, activity desc, watch_order desc
+), seasons as (
+    -- Merge adjacent episodes and repeat plays into compact inclusive runs.
+    -- One full season typically costs just three numbers in the library index.
+    select tmdb_id, season_number,
+           range_agg(int8range(episode_number,episode_number::bigint+1)) as spans
+    from plays where media_type='tv' and season_number>0
+    group by tmdb_id,season_number
 ), season_progress as (
-    select p.tmdb_id, count(distinct p.episode_number) as watched
-    from plays p join latest l using(media_type,tmdb_id,season_number)
-    where p.media_type='tv' group by p.tmdb_id
+    select s.tmdb_id, r.season_number, r.episode_number,
+           array_agg(array[s.season_number,lower(span),upper(span)-1]
+                     order by s.season_number, lower(span)) as runs,
+           sum(upper(span)-lower(span)) filter (where s.season_number=r.season_number) as watched,
+           max(upper(span)-1) filter (where s.season_number=1 and lower(span)=1) as first_through
+    from seasons s join last_regular r using(tmdb_id) cross join lateral unnest(s.spans) as ranges(span)
+    group by s.tmdb_id,r.season_number,r.episode_number
 ), scores as (
     select media_type, tmdb_id, round(avg(rating),1) as score, count(*) as rated,
            max(activity) as rated_at,
@@ -60,10 +75,14 @@ select t.media_type, t.tmdb_id as id, s.id as entry_id, s.status, s.updated_at,
        coalesce(m.poster_path,f.poster_path,r.poster_path) as poster_path, m.backdrop_path,
        coalesce(m.release_date,f.release_date,r.release_date) as release_date,
        m.name is null and (l.id is not null or s.id is not null) as needs_metadata,
-       coalesce(l.plays,0) as plays, l.id as last_id, l.season_number, l.episode_number,
-       coalesce(sp.watched,0) as season_watched,
-       coalesce(m.check_after > statement_timestamp() and
-         (l.season_number,l.episode_number) >= (m.released_season,m.released_episode), false) as caught_up,
+       coalesce(l.plays,0) as plays, l.id as last_id,
+       coalesce(sp.season_number,l.season_number) as season_number,
+       coalesce(sp.episode_number,l.episode_number) as episode_number,
+       coalesce(sp.watched,0)::bigint as season_watched, sp.runs as episode_runs,
+       -- The cached release boundary only proves completeness for season one.
+       -- Later seasons require the catalog's earlier season lengths as well.
+       coalesce(m.check_after > statement_timestamp() and m.released_season=1
+         and sp.first_through>=m.released_episode, false) as caught_up,
        l.activity as last_activity, l.watched_at as last_watched_at,
        coalesce(d.rating,c.score,r.rating*2)::float8 as rating,
        case when t.media_type='movie' then c.rating_id end as rating_id,

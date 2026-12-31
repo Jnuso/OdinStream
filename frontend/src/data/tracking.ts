@@ -17,6 +17,7 @@ export type LibraryItem = Omit<TitleSummary, "name" | "overview"> & {
   queued_at: string | null; favorite_at: string | null; needs_metadata: boolean;
   plays: number; last_id: string | null; season_number: number | null; episode_number: number | null;
   season_watched: number; caught_up?: boolean;
+  episode_runs?: [season: number, first: number, last: number][] | null;
   last_activity: string | null; last_watched_at: string | null;
   rating: number | null; rating_source: "private" | "review" | "show" | null; rating_id: string | null;
   rated_episodes: number; episode_average: number | null; rated_at: string | null;

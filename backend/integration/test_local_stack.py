@@ -354,7 +354,8 @@ class LocalStackTest(unittest.TestCase):
             self.assertEqual(self.client.delete(queue, headers=own).status_code, 204)
             self.assertEqual(index()[603]["plays"], 1)
             first_episode = log({**episode, "id": str(uuid4()), "rating": 7})
-            self.assertTrue(index()[1396]["caught_up"])
+            self.assertFalse(index()[1396]["caught_up"])
+            self.assertEqual(index()[1396]["episode_runs"], [[1, 2, 2]])
             single = "/api/me/collection?media_type=tv&tmdb_id=1396"
             self.assertEqual(self.client.get(single, headers=own).json()["items"], [index()[1396]])
             self.assertEqual(self.client.get(single, headers=other).json()["items"], [])
@@ -364,7 +365,8 @@ class LocalStackTest(unittest.TestCase):
             log({**episode, "id": str(uuid4()), "episode_number": 1, "rating": 8.0})
             self.assertEqual(index()[1396]["rating"], 8.8)
             self.assertEqual(index()[1396]["episode_number"], 1)
-            self.assertFalse(index()[1396]["caught_up"])
+            self.assertTrue(index()[1396]["caught_up"])
+            self.assertEqual(index()[1396]["episode_runs"], [[1, 1, 2]])
             self.assertEqual(index()[1396]["season_watched"], 2)
             direct = "/api/me/show-ratings/1396"
             for invalid in [0, 10.1, 7.75, True, None, "9"]:

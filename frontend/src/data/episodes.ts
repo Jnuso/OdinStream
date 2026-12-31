@@ -6,7 +6,7 @@ export type Episode = {
   episode_number: number; name: string | null; air_date?: string | null; runtime?: number | null;
   overview?: string; still_path?: string | null; directors?: { id: number; name: string; profile_path: string | null }[];
 };
-export type NextEpisode = Episode & EpisodeRef & { show: Details };
+export type NextEpisode = Episode & EpisodeRef & { show: Details; earlier?: boolean };
 
 export function seasonEpisodes(id: number, season: number) {
   return cachedCatalog<{ episodes: Episode[] }>(seasonPath(id, season)).then(data => {
@@ -32,21 +32,31 @@ export async function nextEpisode(item: LibraryItem, today = calendarDay()): Pro
   const show = await cachedCatalog<Details>(titleDetailsPath("tv", item.id));
   const last = item.season_number || 1;
   const latest = show.last_episode_to_air;
-  if (latest?.season_number && item.season_number &&
-      (!show.next_episode_air_date || show.next_episode_air_date > today) &&
-      (last > latest.season_number ||
-       last === latest.season_number && (item.episode_number || 0) >= latest.episode_number)) return null;
-  const candidates = show.seasons.filter(season => season.season_number >= last && season.episode_count > 0)
+  const runs = item.episode_runs ?? [];
+  const boundary = latest?.season_number && (!show.next_episode_air_date || show.next_episode_air_date > today)
+    ? latest : undefined;
+  const seasons = show.seasons.filter(s => s.season_number > 0 && s.episode_count > 0 &&
+    (!boundary || s.season_number <= boundary.season_number))
     .sort((a, b) => a.season_number - b.season_number);
-  for (const season of candidates) {
-    const number = season.season_number;
-    const after = item.season_number === number ? item.episode_number ?? 0 : 0;
-    const episodes = await seasonEpisodes(item.id, number);
-    const next = episodes.filter(episode => episode.episode_number > after)
-      .sort((a, b) => a.episode_number - b.episode_number)[0];
-    if (!next) continue;
-    if (!hasAired(next, number, latest, today)) return null;
-    return { ...next, season_number: number, show };
+  // Prefer following the viewer's place. Only offer an earlier gap when
+  // there is no later released episode. Never infer watches from a finale.
+  for (const earlier of [false, true]) {
+    if (earlier && !runs.length) break;
+    for (const season of seasons) {
+      const number = season.season_number;
+      if (earlier ? number > last : number < last) continue;
+      const cursor = number === item.season_number ? item.episode_number ?? 0 : 0;
+      const from = earlier ? 1 : cursor + 1;
+      const end = boundary?.season_number === number ? boundary.episode_number : season.episode_count;
+      const to = earlier && number === last ? Math.min(end, cursor - 1) : end;
+      const watched = runs.filter(([s]) => s === number);
+      if (from > to || watched.some(([, start, stop]) => start <= from && stop >= to)) continue;
+      const episodes = await seasonEpisodes(item.id, number);
+      const next = episodes.filter(ep => ep.episode_number >= from && ep.episode_number <= to &&
+        !watched.some(([, start, stop]) => ep.episode_number >= start && ep.episode_number <= stop) &&
+        hasAired(ep, number, latest, today)).sort((a, b) => a.episode_number - b.episode_number)[0];
+      if (next) return { ...next, season_number: number, show, earlier };
+    }
   }
   return null;
 }
