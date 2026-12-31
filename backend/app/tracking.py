@@ -76,6 +76,37 @@ class Watch(WatchEdit):
         return self
 
 
+class EpisodeSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    episode_number: StrictInt = Field(ge=1, le=2147483647)
+
+
+class EpisodeBatch(BaseModel):
+    """Each checked episode has its own retry-safe ID and independent journal entry."""
+
+    model_config = ConfigDict(extra="forbid")
+    tmdb_id: StrictInt = Field(gt=0, le=2147483647)
+    season_number: StrictInt = Field(ge=0, le=2147483647)
+    episodes: list[EpisodeSelection] = Field(min_length=1, max_length=100)
+    watched_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def validate_selection(self):
+        if self.watched_at and self.watched_at > datetime.now(timezone.utc):
+            raise ValueError("A watch date cannot be in the future.")
+        if (len({e.id for e in self.episodes}) != len(self.episodes)
+                or len({e.episode_number for e in self.episodes}) != len(self.episodes)):
+            raise ValueError("Choose each episode just once.")
+        return self
+
+    def watches(self):
+        when = self.model_dump(include={"watched_at"}, exclude_unset=True)
+        return [Watch(media_type="tv", tmdb_id=self.tmdb_id, season_number=self.season_number,
+                      episode_number=ep.episode_number, id=ep.id, **when)
+                for ep in sorted(self.episodes, key=lambda e: e.episode_number)]
+
+
 def positive(value):
     return value if type(value) is int and 0 < value <= 2147483647 else None
 
@@ -165,16 +196,27 @@ def clear_show_rating(tmdb_id: TitleId, user: User, settings: Config) -> Respons
     return Response(status_code=204)
 
 
-def verified_episode(body: Watch) -> dict:
-    if body.media_type == "movie":
-        return {}
-    season = tmdb_get(f"/tv/{body.tmdb_id}/season/{body.season_number}")
-    for episode in verified_season_episodes(season, body.season_number):
-        if episode["episode_number"] == body.episode_number:
-            if episode.get("season_number", body.season_number) != body.season_number:
-                break
-            return episode
-    raise APIError(422, "invalid_episode", "That episode could not be verified.")
+def episode_metadata(watches: list[Watch], facts: dict) -> list[dict]:
+    first = watches[0]
+    if first.media_type == "movie":
+        return [{}]
+    season = first.season_number
+    data = tmdb_get(f"/tv/{first.tmdb_id}/season/{season}")
+    episodes = {ep["episode_number"]: ep for ep in verified_season_episodes(data, season)}
+    last_season, last_episode, _ = facts["release_boundary"]
+    # Air dates are calendar days. Allow any viewer whose local day has begun.
+    latest_day = (datetime.now(timezone.utc) + timedelta(hours=14)).date().isoformat()
+    selected = []
+    for watch in watches:
+        ep = episodes.get(watch.episode_number)
+        if not ep or ep.get("season_number", season) != season:
+            raise APIError(422, "invalid_episode", "That episode could not be verified.")
+        air = ep.get("air_date")
+        if ((air and (not isinstance(air, str) or air > latest_day))
+                or (not air and last_season and (season, watch.episode_number) > (last_season, last_episode))):
+            raise APIError(422, "upcoming_episode", "Choose episodes that have already aired.")
+        selected.append(ep)
+    return selected
 
 
 def lock_title(conn, key):
@@ -194,59 +236,101 @@ def replay_response(existing: dict, body: Watch):
     return existing
 
 
-def sync_episode(conn, key: tuple, row: dict):
-    coordinates = (key[0], key[2], row["season_number"], row["episode_number"])
-    latest = conn.execute("""
-        select coalesce(watched_at,logged_at) as activity, watch_order from public.watch_events
-        where user_id=%s and media_type='tv' and tmdb_id=%s and season_number=%s and episode_number=%s
-        order by activity desc, watch_order desc limit 1
-        """, coordinates).fetchone()
-    if latest:
-        conn.execute("""
-            insert into public.watched_episodes (user_id,tmdb_id,season_number,episode_number,watched_at,watch_order)
-            values (%s,%s,%s,%s,%s,%s)
-            on conflict (user_id,tmdb_id,season_number,episode_number)
-              do update set watched_at=excluded.watched_at, watch_order=excluded.watch_order
-            """, (*coordinates, latest["activity"], latest["watch_order"]))
-    else:
-        conn.execute("""delete from public.watched_episodes where user_id=%s and tmdb_id=%s
-                      and season_number=%s and episode_number=%s""", coordinates)
+def previous_watches(conn, owner: str, watches: list[Watch]) -> list[dict]:
+    rows = conn.execute(f"""select {EVENT} from public.watch_events
+                          where user_id=%s and id=any(%s::uuid[])""",
+                        (owner, [w.id for w in watches])).fetchall()
+    if not rows:
+        return []
+    found = {row["id"]: row for row in rows}
+    if len(rows) != len(watches):
+        raise APIError(409, "partial_watch", "Some of these watches changed. Refresh your history.")
+    return [replay_response(found[w.id], w) for w in watches]
+
+
+def sync_episodes(conn, key: tuple, rows: list[dict]):
+    """Restore the newest remaining play for each affected episode, even for backdated edits."""
+    args = (key[0], key[2], rows[0]["season_number"], [row["episode_number"] for row in rows])
+    conn.execute("""
+        with latest as (
+          select distinct on (episode_number) user_id, tmdb_id, season_number, episode_number,
+                 coalesce(watched_at, logged_at) as activity, watch_order
+            from public.watch_events where user_id=%s and media_type='tv' and tmdb_id=%s
+            and season_number=%s and episode_number=any(%s::integer[])
+            order by episode_number, activity desc, watch_order desc
+        ), removed as (
+          delete from public.watched_episodes where user_id=%s and tmdb_id=%s
+            and season_number=%s and episode_number=any(%s::integer[])
+            and episode_number not in (select episode_number from latest)
+        )
+        insert into public.watched_episodes (user_id,tmdb_id,season_number,episode_number,watched_at,watch_order)
+          select user_id,tmdb_id,season_number,episode_number,activity,watch_order from latest
+          order by episode_number
+        on conflict (user_id,tmdb_id,season_number,episode_number)
+          do update set watched_at=excluded.watched_at, watch_order=excluded.watch_order
+        """, (*args, *args))
+
+
+def insert_watches(conn, key, watches: list[Watch], episodes: list[dict], facts: dict):
+    first = watches[0]
+    prior = conn.execute("""select status, queued_at from public.saved_titles
+            where user_id=%s and media_type=%s and tmdb_id=%s for update""", key).fetchone() or {}
+    payload = [{"id": str(watch.id), "number": watch.episode_number, "name": ep.get("name"),
+                "still": ep.get("still_path"), "minutes": positive(ep.get("runtime")) or facts["minutes"]}
+               for watch, ep in zip(watches, episodes, strict=True)]
+    # One statement gives every episode the same log time, with watch_order
+    # breaking ties by episode number. Never accept client-supplied metadata.
+    rows = conn.execute(f"""
+        insert into public.watch_events (user_id, media_type, tmdb_id, id, season_number, episode_number,
+          episode_name, still_path, minutes, watched_at, rating, note, prior_status, prior_queue)
+        select %s,%s,%s,e.id,%s,e.number,e.name,e.still,e.minutes,
+          case when %s then %s::timestamptz else statement_timestamp() end, %s,%s,
+          case when e.id=%s then %s else 'watching' end, case when e.id=%s then %s::timestamptz end
+        from jsonb_to_recordset(%s) as e(id uuid, number integer, name text, still text, minutes integer)
+        order by e.number on conflict (user_id,id) do nothing returning {EVENT}
+        """, (*key, first.season_number, "watched_at" in first.model_fields_set, first.watched_at,
+              first.rating, first.note, first.id, prior.get("status"), first.id, prior.get("queued_at"),
+              Jsonb(payload))).fetchall()
+    if not rows:
+        replay = previous_watches(conn, key[0], watches)
+        if replay:
+            return replay
+    if len(rows) != len(watches):
+        # A concurrent retry or a conflicting ID must never create a partial batch.
+        raise APIError(409, "watch_conflict", "Some watch IDs are already in use. Refresh your history.")
+    save_facts(conn, key[0], facts)
+    status = "watched" if first.media_type == "movie" else "watching"
+    conn.execute("""
+        insert into public.saved_titles (user_id,media_type,tmdb_id,status) values (%s,%s,%s,%s)
+        on conflict (user_id,media_type,tmdb_id) do update set status=excluded.status, queued_at=null
+        """, (*key, status))
+    if first.media_type == "tv":
+        sync_episodes(conn, key, rows)
+    return sorted(rows, key=lambda row: row["episode_number"] or 0)
+
+
+def record_watches(watches: list[Watch], user: User, settings: Config):
+    with journal(settings, user) as conn:
+        existing = previous_watches(conn, user.id, watches)
+        if existing:
+            return existing
+    first = watches[0]
+    facts = title_facts(first.media_type, first.tmdb_id)
+    episodes = episode_metadata(watches, facts)
+    key = (user.id, first.media_type, first.tmdb_id)
+    with journal(settings, user) as conn:
+        lock_title(conn, key)
+        return insert_watches(conn, key, watches, episodes, facts)
 
 
 @router.post("/watches", status_code=201)
 def log_watch(body: Watch, user: User, settings: Config):
-    with journal(settings, user) as conn:
-        existing = find_event(conn, user.id, body.id)
-        if existing:
-            return replay_response(existing, body)
-    # Keep remote work outside the transaction and off the connection pool.
-    facts = title_facts(body.media_type, body.tmdb_id)
-    episode = verified_episode(body)
-    key = (user.id, body.media_type, body.tmdb_id)
-    with journal(settings, user) as conn:
-        lock_title(conn, key)
-        prior = conn.execute("""select status, queued_at from public.saved_titles
-                where user_id=%s and media_type=%s and tmdb_id=%s for update""", key).fetchone() or {}
-        row = conn.execute(f"""
-            insert into public.watch_events (user_id, media_type, tmdb_id, id, season_number, episode_number,
-              episode_name, still_path, minutes, watched_at, rating, note, prior_status, prior_queue)
-            values (%s,%s,%s,%s,%s,%s,%s,%s,%s,case when %s then %s::timestamptz else statement_timestamp() end,
-                    %s,%s,%s,%s) on conflict (user_id,id) do nothing returning {EVENT}
-            """, (*key, body.id, body.season_number, body.episode_number, episode.get("name"),
-                  episode.get("still_path"), positive(episode.get("runtime")) or facts["minutes"],
-                  "watched_at" in body.model_fields_set, body.watched_at, body.rating, body.note,
-                  prior.get("status"), prior.get("queued_at"))).fetchone()
-        if not row:
-            return replay_response(find_event(conn, user.id, body.id), body)
-        save_facts(conn, user.id, facts)
-        status = "watched" if body.media_type == "movie" else "watching"
-        conn.execute("""
-            insert into public.saved_titles (user_id,media_type,tmdb_id,status) values (%s,%s,%s,%s)
-            on conflict (user_id,media_type,tmdb_id) do update set status=excluded.status, queued_at=null
-            """, (*key, status))
-        if body.media_type == "tv":
-            sync_episode(conn, key, row)
-        return row
+    return record_watches([body], user, settings)[0]
+
+
+@router.post("/watches/batch", status_code=201)
+def log_episodes(body: EpisodeBatch, user: User, settings: Config):
+    return {"items": record_watches(body.watches(), user, settings)}
 
 
 def event_key(conn, user: User, watch_id: UUID) -> tuple:
@@ -272,37 +356,58 @@ def edit_watch(watch_id: UUID, body: WatchEdit, user: User, settings: Config):
         if not row:
             raise APIError(404, "watch_not_found", "This watch could not be found.")
         if row["media_type"] == "tv" and "watched_at" in changes:
-            sync_episode(conn, key, row)
+            sync_episodes(conn, key, [row])
         return row
+
+
+def remove_watches(conn, key, ids: list[UUID], undo: bool):
+    saved = conn.execute("""select status, queued_at from public.saved_titles
+            where user_id=%s and media_type=%s and tmdb_id=%s for update""", key).fetchone()
+    rows = conn.execute("""delete from public.watch_events where user_id=%s and media_type=%s
+            and tmdb_id=%s and id=any(%s::uuid[])
+            returning season_number, episode_number, prior_status, prior_queue, watch_order""",
+            (*key, ids)).fetchall()
+    if len(rows) != len(ids):
+        raise APIError(404, "watch_not_found", "This watch could not be found.")
+    if key[1] == "tv":
+        sync_episodes(conn, key, rows)
+    if not saved or saved["status"] not in ("watched", "watching"):
+        return
+    row = min(rows, key=lambda r: r["watch_order"])
+    latest = conn.execute("""select max(watch_order) as last from public.watch_events
+            where user_id=%s and media_type=%s and tmdb_id=%s""", key).fetchone()["last"]
+    restore = undo and (latest is None or latest < row["watch_order"]) and not saved["queued_at"]
+    if restore and row["prior_status"] and (latest or row["prior_status"] != "watched"):
+        conn.execute("""update public.saved_titles set status=%s, queued_at=%s
+                where user_id=%s and media_type=%s and tmdb_id=%s""",
+                     (row["prior_status"], row["prior_queue"], *key))
+    elif latest is None:
+        if saved["queued_at"]:
+            conn.execute("""update public.saved_titles set status='watchlist'
+                        where user_id=%s and media_type=%s and tmdb_id=%s""", key)
+        else:
+            conn.execute("delete from public.saved_titles where user_id=%s and media_type=%s and tmdb_id=%s", key)
 
 
 @router.delete("/watches/{watch_id}", status_code=204)
 def delete_watch(watch_id: UUID, user: User, settings: Config, undo: bool = False):
     with journal(settings, user) as conn:
         key = event_key(conn, user, watch_id)
-        saved = conn.execute("""select status, queued_at from public.saved_titles
-                where user_id=%s and media_type=%s and tmdb_id=%s for update""", key).fetchone()
-        row = conn.execute("""delete from public.watch_events where user_id=%s and id=%s
-                returning season_number, episode_number, prior_status, prior_queue, watch_order""",
-                (user.id, watch_id)).fetchone()
-        if not row:
-            raise APIError(404, "watch_not_found", "This watch could not be found.")
-        if key[1] == "tv":
-            sync_episode(conn, key, row)
-        latest = conn.execute("""select max(watch_order) as last from public.watch_events
-                where user_id=%s and media_type=%s and tmdb_id=%s""", key).fetchone()["last"]
-        if saved and saved["status"] in ("watched", "watching"):
-            restore = undo and (latest is None or latest < row["watch_order"]) and not saved["queued_at"]
-            if restore and row["prior_status"] and (latest or row["prior_status"] != "watched"):
-                conn.execute("""update public.saved_titles set status=%s, queued_at=%s
-                        where user_id=%s and media_type=%s and tmdb_id=%s""",
-                             (row["prior_status"], row["prior_queue"], *key))
-            elif latest is None:
-                if saved["queued_at"]:
-                    conn.execute("""update public.saved_titles set status='watchlist'
-                                where user_id=%s and media_type=%s and tmdb_id=%s""", key)
-                else:
-                    conn.execute("delete from public.saved_titles where user_id=%s and media_type=%s and tmdb_id=%s", key)
+        remove_watches(conn, key, [watch_id], undo)
+    return Response(status_code=204)
+
+
+@router.post("/watches/batch/undo", status_code=204)
+def undo_episodes(body: EpisodeBatch, user: User, settings: Config):
+    key = (user.id, "tv", body.tmdb_id)
+    with journal(settings, user) as conn:
+        lock_title(conn, key)
+        rows = previous_watches(conn, user.id, body.watches())
+        if rows:
+            if len({row["logged_at"] for row in rows}) != 1 or any(
+                    row["rating"] is not None or row["note"] is not None for row in rows):
+                raise APIError(409, "watch_changed", "These watches changed. Edit them in your history.")
+            remove_watches(conn, key, [row["id"] for row in rows], True)
     return Response(status_code=204)
 
 

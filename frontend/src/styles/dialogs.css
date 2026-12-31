@@ -91,6 +91,22 @@ dialog.tracking-dialog :is(.watch-editor, .quick-actions) h2 { margin: 0 34px 10
   width: max-content; max-width: min(92vw, 560px); border-radius: 12px; box-shadow: 0 4px 32px #060b1780;
 }
 .tracking-feedback[role=alert], .tracking-toast[role=alert] { color: var(--danger); }
+.episode-tools { display: flex; align-items: center; gap: 10px; justify-content: space-between; font-size: .93rem; }
+.episode-tools button { min-height: 40px; }
+.batch-editor .kicker { padding-right: 40px; overflow-wrap: anywhere; }
+.batch-editor .batch-list {
+  display: grid; overflow: auto; max-height: max(165px, min(36dvh, 360px));
+  border-block: 1px solid var(--line); overscroll-behavior: contain;
+}
+.batch-list label {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 48px; padding: 10px 6px; cursor: pointer; border-radius: 6px;
+}
+.batch-list label:has(:checked) { background: #7fa2ff16; }
+.batch-list label span { overflow-wrap: anywhere; }
+.batch-list label input { width: 19px; height: 19px; flex: none; accent-color: var(--focus); margin: 0; }
+.batch-list small { margin-left: auto; color: var(--muted); font-weight: 500; }
+.batch-receipt p { overflow-wrap: anywhere; }
 .episode-guide { min-width: 0; }
 .episode-guide .shelf-heading h2 { font: var(--section-title); }
 .episode-guide ol { padding: 0; margin: 0; list-style: none; }

@@ -3,7 +3,7 @@ import { useAppContext } from "../AppContext";
 import { api, ApiError } from "../data/api";
 import { navigateRoute } from "../data/navigation";
 import { usePage } from "../data/usePage";
-import { patchWatch, postWatch, removeWatch, titleKey, type LibraryItem } from "../data/tracking";
+import { patchWatch, postEpisodeBatch, postWatch, removeWatch, titleKey, type LibraryItem } from "../data/tracking";
 import type { TitleSummary } from "../data/social";
 import { TrackingContext, type TrackingActions, type TrackingDialog } from "./TrackingContext";
 import TrackingDialogs from "./TrackingDialogs";
@@ -161,6 +161,13 @@ export default function TrackingProvider({ children, active, hydrate }: { childr
       if (title.media_type === "tv" && !episode) { open({ view: "episodes", title }); return; }
       const id = crypto.randomUUID();
       change(title, auth => postWatch(auth, title, id, episode), play => open({ view: "saved", play, title }));
+    },
+    logBatch(title, batch, undo = false) {
+      change(title, auth => postEpisodeBatch(auth, batch, undo), () => {
+        if (!undo) return open({ view: "batch", title, batch });
+        open(null);
+        setNotice({ text: "Undone. Your earlier watches are unchanged." });
+      });
     },
     rate(title, rating) {
       if (!requireViewer()) return;

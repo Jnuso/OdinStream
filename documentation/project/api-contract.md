@@ -70,6 +70,38 @@ New users must explicitly choose public/private and a unique username before acc
 
 Adding watched marks verifies the episodes with TMDB; removing marks works without TMDB. Progress survives removing and re-adding a show and is removed with the account. The episode with the latest watch date is last watched, with mark order breaking ties. Unmarking it falls back to the latest remaining episode. Bulk-marking a season gives the final episode the latest order for that date. The frontend computes the following episode from metadata and reports when it cannot do so.
 
+### Private journal
+
+These routes live under `/api/me`. Only the authenticated owner can access private notes, scores and viewing dates. Logging creates a viewing without publishing a review.
+
+| Method | Route | Behavior |
+| --- | --- | --- |
+| GET | `/collection` | Returns titles with progress, Watchlist, favorites, latest ratings and compact ranges of watched episodes. Follow `next_offset`. |
+| GET | `/watches` | Returns individual plays. Filter by `media_type`, `tmdb_id`, `q` or `rated`. Sort by `recent`, `oldest`, `rating` or `name`. |
+| POST | `/watches` | Send a new UUID `id`, `media_type` and `tmdb_id`. TV also requires `season_number` and `episode_number`. Reusing the same ID and coordinates returns the original play. |
+| PATCH | `/watches/{id}` | Change any of `rating`, `note` or `watched_at`. Set a field to `null` to clear it. |
+| DELETE | `/watches/{id}` | Remove one play. Add `?undo=true` to restore the previous library state if no subsequent activity supersedes it. |
+| POST | `/watches/batch` | Verify a single season and record 1–100 distinct episodes in episode order in one transaction. Returns 201 with `items`. |
+| POST | `/watches/batch/undo` | Resubmit the original selection to remove only those plays. Returns 204, including a repeated undo. A partial match or a new rating or note returns 409. |
+| PUT / DELETE | `/show-ratings/{tmdb_id}` | Set an overall `rating` or revert to the episode average. |
+| PUT / DELETE | `/watchlist/{media_type}/{tmdb_id}` | Queue or unqueue without erasing existing plays. |
+| GET | `/statistics` | Choose `week`, `month`, `year` or `all` for `period` and an IANA `tz` to group plays in the viewer’s local time. |
+
+Scores range from 1 to 10 in tenths. A watch can have a private note of up to 2,000 characters. Omit `watched_at` for the current time, send a timestamp with an offset for a known date, or send `null` for an unknown date. Unknown dates sort by the time of logging. A rewatch gets a fresh UUID and preserves the previous play.
+
+An example batch request for two nonconsecutive episodes follows. Reuse these IDs for retries and Undo.
+
+```json
+{
+  "tmdb_id": 1396,
+  "season_number": 1,
+  "episodes": [
+    { "episode_number": 1, "id": "f81e801e-14ac-4c31-8b2a-4c65762b4a37" },
+    { "episode_number": 3, "id": "e69be135-9e26-433c-9b5a-8bbd396ef913" }
+  ]
+}
+```
+
 ### Library import
 
 Both routes require a signed-in account with completed setup and accept a JSON `rows` array of 1–25 items. They share a limit of 30 requests per minute per IP. The browser reads the Letterboxd ZIP or CSV files, or Trakt History and Watchlist CSVs, and sends only the fields below. A movie row from Trakt with a valid `tmdb_id` goes directly to commit verification; rows without one use the same title and year matching as Letterboxd.

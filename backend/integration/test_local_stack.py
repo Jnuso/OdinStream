@@ -96,7 +96,8 @@ class LocalStackTest(unittest.TestCase):
                                               "SUPABASE_SECRET_KEY": self.secret, "SENTRY_DSN": ""})
         environment.start()
         self.addCleanup(environment.stop)
-        self.client = TestClient(app, client=("local-integration", 50000))
+        # Give independent scenarios separate clients while preserving real per-client limits.
+        self.client = TestClient(app, client=(self.id(), 50000))
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
 
@@ -313,6 +314,72 @@ class LocalStackTest(unittest.TestCase):
             item = next(item for item in feed.json()["items"] if item["id"] == post_id)
             self.assertEqual(item["upvote_count"], expected["upvote_count"])
             self.assertFalse(item["viewer_upvoted"])
+
+    def test_batch_journal_is_atomic_private_retryable_and_reversible(self):
+        _, _, own = self.viewer("public")
+        _, _, other = self.viewer("private")
+        path = "/api/me/watches/batch"
+        queue = "/api/me/watchlist/tv/1396"
+        show = {"tmdb_id": 1396, "season_number": 1}
+
+        def episode(number):
+            return {"episode_number": number, "id": str(uuid4())}
+
+        def history(headers=None):
+            return self.client.get("/api/me/watches", headers=headers or own).json()["items"]
+
+        def entry():
+            return self.client.get("/api/me/collection", headers=own).json()["items"][0]
+
+        def post(body, headers=None, undo=False):
+            return self.client.post(path + ("/undo" if undo else ""), headers=headers or own, json=body)
+
+        with patch("app.tracking.tmdb_get", side_effect=catalog_fixture) as catalog:
+            self.assertEqual(self.client.put(queue, headers=own).status_code, 200)
+            queued = entry()["queued_at"]
+            first, second = episode(1), episode(2)
+            batch = {**show, "episodes": [second, first]}
+            for invalid in [[], [first, first], [first, episode(1)], [first, episode(3)],
+                            [first, {**second, "id": first["id"]}], [{**first, "rating": 9}]]:
+                self.assertEqual(post({**show, "episodes": invalid}).status_code, 422)
+            self.assertEqual(history(), [])
+            self.assertEqual(entry()["queued_at"], queued)
+            catalog.reset_mock()
+            result = post(batch)
+            self.assertEqual(result.status_code, 201, result.text)
+            self.assertEqual([ep["id"] for ep in result.json()["items"]], [first["id"], second["id"]])
+            self.assertEqual(post(batch).json(), result.json())
+            self.assertEqual(catalog.call_count, 2)
+            self.assertEqual(entry()["episode_number"], 2)
+            self.assertIsNone(entry()["queued_at"])
+            self.assertEqual(post({**show, "episodes": [first, episode(2)]}).status_code, 409)
+            self.assertEqual(post(batch, other, undo=True).status_code, 204)
+            self.assertEqual(history(other), [])
+            self.assertEqual(len(history()), 2)
+            self.assertEqual(post(batch, undo=True).status_code, 204)
+            self.assertEqual(post(batch, undo=True).status_code, 204)
+            self.assertEqual(history(), [])
+            self.assertEqual(entry()["queued_at"], queued)
+
+            original = {**show, **episode(1), "media_type": "tv", "rating": 8.2, "note": "First viewing"}
+            self.assertEqual(self.client.post("/api/me/watches", headers=own, json=original).status_code, 201)
+            repeat = {**show, "episodes": [episode(1), episode(2)], "watched_at": None}
+            self.assertEqual(post(repeat).status_code, 201)
+            self.assertIsNone(history()[0]["watched_at"])
+            self.assertEqual(entry()["plays"], 3)
+            self.assertEqual(entry()["episode_average"], 8.2)
+            self.assertEqual(post(repeat, undo=True).status_code, 204)
+            self.assertEqual(entry()["episode_number"], 1)
+            self.assertEqual(len(history()), 1)
+            self.assertEqual(history()[0]["note"], "First viewing")
+            self.assertEqual(history()[0]["rating"], 8.2)
+            later = {**show, "episodes": [episode(1), episode(2)]}
+            self.assertEqual(post(later).status_code, 201)
+            item_id = later["episodes"][0]["id"]
+            self.assertEqual(self.client.patch("/api/me/watches/" + item_id, headers=own,
+                                               json={"note": "Edited later"}).status_code, 200)
+            self.assertEqual(post(later, undo=True).status_code, 409)
+            self.assertEqual(len(history()), 3)
 
     def test_private_history_rewatch_undo_and_statistics(self):
         owner, _, own = self.viewer("public")

@@ -8,6 +8,7 @@ import { useTitleDetails } from "../pages/useTitlePageData";
 import { useTracking, type TrackingDialog } from "./TrackingContext";
 import { Artwork, LogButton, QueueButton, Score } from "./MediaCard";
 import EpisodeGuide from "./EpisodeGuide";
+import BatchLog from "./BatchLog";
 import RatingField from "./RatingField";
 import Modal from "./Modal";
 import RouteLink from "./RouteLink";
@@ -181,10 +182,11 @@ export default function TrackingDialogs({ dialog, feedback }: { dialog: Tracking
   const tracking = useTracking();
   const preview = dialog.view === "preview" || dialog.view === "episodes";
   const labels = { preview: "Quick preview", episodes: "Log an episode", actions: "Quick actions", rate: "Rate title",
-    edit: "Edit watch", saved: "Watch logged", delete: "Remove watch" };
+    select: "Select episodes", batch: "Episodes logged", edit: "Edit watch", saved: "Watch logged", delete: "Remove watch" };
   return <Modal className={`tracking-dialog ${preview ? "preview-dialog" : ""}`}
     label={labels[dialog.view]} onClose={() => tracking.open(null)}>
     {preview ? <Preview title={dialog.title} episodes={dialog.view === "episodes"} />
+      : dialog.view === "select" || dialog.view === "batch" ? <BatchLog dialog={dialog} />
       : dialog.view === "rate" ? <RateTitle title={dialog.title} />
       : "play" in dialog ? <WatchEditor title={dialog.title} play={dialog.play} view={dialog.view} />
       : <QuickActions title={dialog.title} />}

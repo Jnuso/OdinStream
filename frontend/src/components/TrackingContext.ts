@@ -1,8 +1,11 @@
 import { createContext, useContext } from "react";
 import type { TitleSummary } from "../data/social";
-import type { EpisodeRef, LibraryItem, Play, TitleRef, WatchChanges } from "../data/tracking";
+import type { Episode } from "../data/episodes";
+import type { EpisodeBatch, EpisodeRef, LibraryItem, Play, TitleRef, WatchChanges } from "../data/tracking";
 
 export type TrackingDialog =
+  | { view: "select"; title: TitleSummary; season: number; episodes: Episode[]; watched: Set<string> }
+  | { view: "batch"; title: TitleSummary; batch: EpisodeBatch }
   | { view: "preview" | "actions" | "episodes" | "rate"; title: TitleSummary }
   | { view: "saved" | "edit" | "delete"; title: TitleSummary; play: Play };
 
@@ -21,6 +24,7 @@ export type TrackingActions = {
   favorite: (title: TitleSummary) => void;
   hide: (title: TitleSummary) => void;
   log: (title: TitleSummary, episode?: EpisodeRef) => void;
+  logBatch: (title: TitleSummary, batch: EpisodeBatch, undo?: boolean) => void;
   rate: (title: TitleSummary, rating: number | null) => void;
   save: (title: TitleSummary, play: Play, changes: WatchChanges) => void;
   remove: (title: TitleSummary, play: Play, undo: boolean) => void;

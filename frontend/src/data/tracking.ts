@@ -5,6 +5,11 @@ import type { MediaType, TitleSummary } from "./social";
 import type { Statistics, Period } from "./statistics";
 
 export type EpisodeRef = { season_number: number; episode_number: number };
+export type EpisodeBatch = {
+  tmdb_id: number; season_number: number;
+  episodes: { id: string; episode_number: number }[];
+  watched_at?: string | null;
+};
 export type Play = {
   id: string; media_type: MediaType; tmdb_id: number; watched_at: string | null; logged_at: string;
   season_number: number | null; episode_number: number | null; episode_name: string | null;
@@ -113,6 +118,12 @@ export function postWatch(token: string, title: TitleRef, id: string, episode?: 
     season_number: episode?.season_number, episode_number: episode?.episode_number, ...changes,
   }) });
 }
+export function postEpisodeBatch(token: string, batch: EpisodeBatch, undo = false) {
+  return api(`/api/me/watches/batch${undo ? "/undo" : ""}`, token, {
+    method: "POST", body: JSON.stringify(batch),
+  });
+}
+
 export function patchWatch(token: string, id: string, changes: WatchChanges) {
   return api<Play>(`/api/me/watches/${id}`, token, { method: "PATCH", body: JSON.stringify(changes) });
 }

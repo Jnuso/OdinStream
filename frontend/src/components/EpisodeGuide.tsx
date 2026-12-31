@@ -33,6 +33,7 @@ export default function EpisodeGuide({ show, extra }: {
   }, [show.id, season, attempt]);
 
   if (!show.seasons.length) return <p className="muted">No episodes are listed yet.</p>;
+  const released = active?.rows?.filter(row => hasAired(row, season, show.last_episode_to_air)) ?? [];
   return <section className="episode-guide" aria-label="Episodes">
     <div className="shelf-heading">
       <h2>Episodes</h2>
@@ -50,6 +51,13 @@ export default function EpisodeGuide({ show, extra }: {
       }}>Retry</button></p>}
     {!active && <Skeleton label="Loading episodes…" variant="episodes" count={3} />}
     {active?.rows?.length === 0 && <p className="muted">No episodes available for this season.</p>}
+    {released.length > 1 && <div className="episode-tools">
+      <span className="muted">{released.length} available</span>
+      <button type="button" className="link-action"
+        disabled={tracking.loading || progress.loading || !!progress.error || !!tracking.error || tracking.pending(show)}
+        onClick={() => tracking.open({ view: "select", title: show, season, episodes: released,
+          watched: progress.data ?? new Set() })}>Select episodes</button>
+    </div>}
     <ol>{active?.rows?.map(row => {
       const number = row.episode_number;
       const label = episodeLabel(season, number);
