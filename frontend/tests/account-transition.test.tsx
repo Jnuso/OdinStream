@@ -76,6 +76,7 @@ it("keeps the public demo usable during a cold Home load and retries the failed 
   await act(async () => mocks.authChanged!("INITIAL_SESSION", null));
   const demo = screen.getByRole("link", { name: "Try the demo" });
   expect(demo.getAttribute("href")).toBe("/?demo=1#/home");
+  expect(screen.getByRole("link", { name: "Watch the tour" }).getAttribute("href")).toBe("/tour.html");
   expect(screen.queryByRole("status", { name: "Waking up the server…" })).toBeNull();
   act(() => vi.advanceTimersByTime(4_000));
   expect(screen.getByRole("status", { name: "Waking up the server…" })).toBeTruthy();

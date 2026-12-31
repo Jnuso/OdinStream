@@ -39,6 +39,7 @@ export default function HomePage() {
       <span>Track movies and shows, rate every watch and find your next favorite.</span>
       <div className="controls-line">
         <a className="primary" href={DEMO_URL}>Try the demo</a>
+        <a className="link-action" href="/tour.html">Watch the tour</a>
         <RouteLink className="link-action" to={{ name: "account" }}>Sign in</RouteLink>
       </div>
     </div>}

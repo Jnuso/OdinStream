@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111620" />
+    <meta name="description" content="Watch a movie and episode go from recommendations to watch history in a 74-second tour of OdinStream." />
+    <title>Tracking movies and TV · OdinStream</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon-dark.svg" />
+    <link rel="stylesheet" href="/src/tour.css" />
+    <script type="module" src="/src/tour.ts"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/#/home" class="brand-wordmark" aria-label="OdinStream home">
+        <img src="/src/assets/wordmark-small-symbol.svg" width="24" height="24" alt="" />dinStream
+      </a>
+      <a class="demo" href="/?demo=1#/home">Try the demo <span aria-hidden="true">→</span></a>
+    </header>
+    <main>
+      <h1>Track movies and TV shows</h1>
+      <div class="tour">
+        <div>
+          <video aria-label="OdinStream walkthrough" aria-describedby="description" controls playsinline
+            preload="metadata" poster="/tour.webp" width="1440" height="910" src="/walkthrough.mp4"></video>
+          <div class="meta">
+            <p id="description">74 seconds · Captioned, no audio · Sample library</p>
+            <a href="/walkthrough.mp4" download>Download MP4</a>
+          </div>
+        </div>
+        <section aria-labelledby="chapters">
+          <h2 id="chapters">Chapters <span>&amp; transcript</span></h2>
+          <ol class="chapters">
+            <li>
+              <a href="/walkthrough.mp4#t=0" data-start="0">
+                <span class="time">0:00</span>
+                <span><strong>A personal pick</strong>I preview Signal North. My high rating for Atlas explains the pick.</span>
+              </a>
+            </li>
+            <li>
+              <a href="/walkthrough.mp4#t=11.9" data-start="11.9">
+                <span class="time">0:12</span>
+                <span><strong>Rate a movie</strong>I log the movie, adjust four stars to 8.3/10 and save a private note about the sound design.</span>
+              </a>
+            </li>
+            <li>
+              <a href="/walkthrough.mp4#t=25.8" data-start="25.8">
+                <span class="time">0:26</span>
+                <span><strong>Keep your place</strong>I mark episode 6 of The Annex watched without rating it. Home offers episode 7.</span>
+              </a>
+            </li>
+            <li>
+              <a href="/walkthrough.mp4#t=36.45" data-start="36.45">
+                <span class="time">0:36</span>
+                <span><strong>Undo a rewatch</strong>Both watches appear in Library. I log the movie again, then undo the repeat. My 8.3 stays.</span>
+              </a>
+            </li>
+            <li>
+              <a href="/walkthrough.mp4#t=51.1" data-start="51.1">
+                <span class="time">0:51</span>
+                <span><strong>Check your stats</strong>Statistics shows three movies, eleven episodes and fourteen hours this month.</span>
+              </a>
+            </li>
+            <li>
+              <a href="/walkthrough.mp4#t=57.05" data-start="57.05">
+                <span class="time">0:57</span>
+                <span><strong>Find what’s next</strong>I filter by my services and refresh my picks. The filter stays on when I open Discover.</span>
+              </a>
+            </li>
+          </ol>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

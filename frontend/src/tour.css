@@ -1,0 +1,66 @@
+@import "./index.css";
+@import "./components/BrandWordmark.css";
+
+body { width: min(92%, 1480px); margin: 0 auto 3rem; }
+header, .meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+header { padding: .95rem 0; border-bottom: 1px solid var(--line); }
+.brand-wordmark { font: 700 1.45rem/1 var(--font-body); letter-spacing: -.04em; }
+.brand-wordmark img { width: 30px; height: 30px; }
+.demo {
+  padding: .6rem 1rem;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+.demo:hover { background: var(--accent-hover); }
+.demo span { margin-left: .3rem; }
+h1 { margin: 1.5rem 0; font: 400 clamp(2rem, 4vw, 3.25rem)/1.1 var(--font-display); }
+.tour { display: grid; grid-template-columns: minmax(0, 1fr) minmax(310px, 27%); gap: 2rem; }
+video {
+  display: block;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  width: 100%;
+  height: auto;
+}
+.meta { margin-top: .8rem; color: var(--muted); font-size: .9375rem; }
+.meta a { color: var(--accent-text); }
+.meta a:hover { text-decoration: underline; }
+h2 { font-size: 1.15rem; }
+h2 span { color: var(--muted); font-weight: 400; }
+.chapters { list-style: none; padding: 0; margin: .7rem 0 0; }
+.chapters a {
+  display: flex;
+  gap: 1rem;
+  padding: .7rem .9rem;
+  border-radius: 10px;
+  font-size: .9375rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.chapters a:hover { background: var(--surface); }
+.chapters a[aria-current] { background: var(--selected); box-shadow: inset 3px 0 var(--mint); }
+.time { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--accent-text); }
+[aria-current] .time { color: var(--mint); }
+strong { display: block; color: var(--ink); font-size: 1rem; margin-bottom: .2rem; }
+@media (max-width: 950px) {
+  .tour { grid-template-columns: 1fr; gap: 1.4rem; }
+  .chapters { display: grid; grid-template-columns: 1fr 1fr; }
+  .meta { font-size: .875rem; }
+  h1 { margin: 1rem 0; }
+}
+@media (max-width: 600px) {
+  .chapters { grid-template-columns: 1fr; }
+  .brand-wordmark { font-size: 1.25rem; }
+  .brand-wordmark img { width: 26px; height: 26px; }
+  .demo { padding-inline: .75rem; }
+  .chapters a { gap: .7rem; }
+}

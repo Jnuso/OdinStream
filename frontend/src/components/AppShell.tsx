@@ -63,6 +63,7 @@ export default function AppShell({ page, query, category, signedIn, me, requestC
         label="Demo options" summary={<>Demo <span aria-hidden="true">⌄</span></>}>
         <div className="avatar-menu-panel">
           <p>Explore a sample library. Changes stay in this tab.</p>
+          <a href="/tour.html">Watch the tour</a>
           <button type="button" onClick={resetDemo}>Reset sample data</button>
           <a href="/#/home">Exit demo</a>
         </div>
