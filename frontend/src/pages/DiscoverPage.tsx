@@ -55,7 +55,7 @@ export default function DiscoverPage({ route }: { route: DiscoverRoute }) {
     </> : <>
       <h1 className="sr-only">Discover</h1>
       {feature ? <Feature key={titleKey(feature)} title={feature} />
-        : picks.pending && <Skeleton label="Loading tonight’s feature…" variant="rows" count={3} />}
+        : picks.pending && <Skeleton label="Loading tonight’s feature…" variant="rows" count={3} waking />}
     </>}
     <div className="browse-toolbar">
       <MediaFilters value={media} change={value => navigateRoute({ ...route, media: value })} />
@@ -64,7 +64,7 @@ export default function DiscoverPage({ route }: { route: DiscoverRoute }) {
     {picks.message}
     {trending.error && <p className="quiet-state" role="alert">Trending titles couldn’t load.
       <button className="link-action" onClick={trending.retry}>Retry</button></p>}
-    {shelf ? <PosterShelf items={items} label={title} variant="label" grid
+    {shelf ? <PosterShelf items={items} label={title} variant="label" grid waking
       loading={shelf === "trending" && !picks.streaming ? trending.loading : picks.pending} /> : <>
       {(trending.loading || trends.some(other)) && <section>
         <div className="shelf-heading"><h2>{trendLabel}</h2>

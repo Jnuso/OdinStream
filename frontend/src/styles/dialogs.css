@@ -95,7 +95,7 @@ dialog.tracking-dialog :is(.watch-editor, .quick-actions) h2 { margin: 0 34px 10
 .episode-tools button { min-height: 40px; }
 .batch-editor .kicker { padding-right: 40px; overflow-wrap: anywhere; }
 .batch-editor .batch-list {
-  display: grid; overflow: auto; max-height: max(165px, min(36dvh, 360px));
+  display: grid; overflow: auto; max-height: max(165px, min(44dvh, 390px));
   border-block: 1px solid var(--line); overscroll-behavior: contain;
 }
 .batch-list label {

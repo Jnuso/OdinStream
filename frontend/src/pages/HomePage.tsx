@@ -56,7 +56,8 @@ export default function HomePage() {
             </div> : <RouteLink className="link-action" to={{ name: "discover", media, shelf: "explore" }}>View all</RouteLink>}
           </div>
           {movies && picks.message}
-          <PosterShelf key={picks.page} items={picks[media].main} label={section} loading={picks.pending} eager={movies} />
+          <PosterShelf key={picks.page} items={picks[media].main} label={section} loading={picks.pending} eager={movies}
+            waking={movies && picks.loading} />
         </section>
         <section aria-label={gems}>
           <div className="shelf-heading">

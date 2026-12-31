@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { DEMO_URL } from "../data/demoMode";
 import { useSlowLoading, wakingUpMessage } from "../data/useSlowLoading";
 import BrandWordmark from "./BrandWordmark";
 import "./AccountLayout.css";
@@ -37,6 +38,9 @@ export function AccountStatus({ error = false, waking = false, onRetry, onSignOu
         <button className="primary" onClick={onRetry}>Try again</button>
         <button className="secondary" onClick={onSignOut}>Sign out</button>
       </div>}
+      {(waitingForServer || error) && <p className="muted">
+        <a className="link-action" href={DEMO_URL} target="_blank" rel="noreferrer">Explore the demo in a new tab</a>
+      </p>}
     </AccountLayout>
   );
 }

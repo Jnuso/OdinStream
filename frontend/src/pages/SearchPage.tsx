@@ -103,7 +103,7 @@ export default function SearchPage({ route }: { route: SearchRoute }) {
           ? <RouteLink className="link-action" to={{ name: "profile", id: "me", section: "settings", settingsSection: "taste" }}>Choose your services</RouteLink>
           : <>Couldn’t load {matches.missing}. <button className="link-action" onClick={matches.retry}>Retry search results</button></>}
       </div>}
-      {(!ready || matches.loading) && !total && <Skeleton variant="posters" label="Searching…" count={6} />}
+      {(!ready || matches.loading) && !total && <Skeleton variant="posters" label="Searching…" count={6} waking />}
       {!!matches.people.length && <section>
         <div className="shelf-heading"><h2>{peopleTitle}</h2>
           {!onlyPeople && matches.people.length > 2 &&

@@ -42,7 +42,8 @@ function Preview({ title, episodes }: { title: TitleSummary; episodes: boolean }
       {episodes ? detail ? <EpisodeGuide show={detail} /> : !detailError && !notFound && <Skeleton label="Loading episodes…" variant="episodes" />
         : <>
           {(entry?.rating != null || current.tmdb_vote_average != null) && <div className="preview-scores">
-            {entry?.rating != null && <span><Score value={entry.rating} /> Your rating</span>}
+            {entry?.rating != null && <span><Score value={entry.rating} /> {isTV && entry.rating_source === "private"
+              ? "Episode average" : "Your rating"}</span>}
             {current.tmdb_vote_average != null && <span>{isDemo ? "Sample" : "TMDB"} {current.tmdb_vote_average.toFixed(1)} / 10</span>}
           </div>}
           {current.overview && <p className="preview-overview">{current.overview}</p>}
@@ -53,7 +54,7 @@ function Preview({ title, episodes }: { title: TitleSummary; episodes: boolean }
               <ActorPortrait actor={person} size="w185" />{person.name}
             </RouteLink>)}</div>
           </section>}
-          {!detail && !detailError && !notFound && <Skeleton label="Loading details…" variant="rows" count={1} />}
+          {!detail && !detailError && !notFound && <Skeleton label="Loading details…" variant="rows" count={1} waking />}
           {!!providers.length && <p className="muted">On {providers.slice(0, 3).join(", ")}</p>}
           <div className="preview-controls">
             <RouteLink className="primary" to={{ name: "title", mediaType: title.media_type, id: title.id }}>

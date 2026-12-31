@@ -53,12 +53,37 @@ it("lets a failed setup check retry and resume onboarding", async () => {
   expect(screen.queryByText("Waking up the server…")).toBeNull();
   act(() => vi.advanceTimersByTime(1));
   expect(screen.getByRole("heading", { name: "Waking up the server…" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Explore the demo in a new tab" }).getAttribute("href")).toBe("/?demo=1#/home");
   await act(async () => failSetup(new Error("Offline")));
   expect(screen.getByRole("heading", { name: "We couldn’t open your account" })).toBeTruthy();
   vi.useRealTimers();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
   expect(await screen.findByRole("heading", { name: "Set up your profile" })).toBeTruthy();
   expect(mocks.api).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the public demo usable during a cold Home load and retries the failed catalog request", async () => {
+  vi.useFakeTimers();
+  window.history.replaceState(null, "", "/#/home");
+  let fail!: (error: Error) => void;
+  let tries = 0;
+  mocks.api.mockImplementation(async path => {
+    if (path !== "/api/catalog/home-picks") return { items: [] };
+    if (++tries === 1) return new Promise((_, reject) => { fail = reject; });
+    return { items: [{ name: "Back online", id: 7, media_type: "movie", overview: "", poster_path: null }] };
+  });
+  render(<App />);
+  await act(async () => mocks.authChanged!("INITIAL_SESSION", null));
+  const demo = screen.getByRole("link", { name: "Try the demo" });
+  expect(demo.getAttribute("href")).toBe("/?demo=1#/home");
+  expect(screen.queryByRole("status", { name: "Waking up the server…" })).toBeNull();
+  act(() => vi.advanceTimersByTime(4_000));
+  expect(screen.getByRole("status", { name: "Waking up the server…" })).toBeTruthy();
+  await act(async () => fail(new Error("Try again.")));
+  expect(screen.getByRole("link", { name: "Try the demo" })).toBe(demo);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry picks" })));
+  expect(screen.getByRole("link", { name: "Preview Back online" })).toBeTruthy();
+  expect(tries).toBe(2);
 });
 
 it("keeps the setup step on token refresh and opens Home after completion", async () => {

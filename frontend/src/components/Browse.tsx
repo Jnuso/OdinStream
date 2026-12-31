@@ -42,7 +42,8 @@ export function usePicks() {
   const movie = useMemo(() => shelvesFor("movie", base.data, matches, kept?.movie, rotation), [base.data, matches, kept, rotation]);
   const tv = useMemo(() => shelvesFor("tv", base.data, matches, kept?.tv, rotation), [base.data, matches, kept, rotation]);
   const needsServices = base.error instanceof ApiError && base.error.code === "no_streaming_services";
-  const incomplete = base.data?.availability_incomplete || base.data?.incomplete;
+  const incomplete = base.data?.availability_incomplete || base.data?.incomplete ||
+    personal.data?.availability_incomplete || personal.data?.incomplete || !!personal.error && !!base.data;
   const pending = !ready || base.loading || personal.loading;
   const loading = pending && !movie.all.length && !tv.all.length;
   function preserve() {
@@ -58,16 +59,16 @@ export function usePicks() {
   const message = needsServices ? <p className="quiet-state" role="status">Choose your streaming services to use this filter.{" "}
     <RouteLink className="link-action" to={{ name: "profile", id: "me", section: "settings", settingsSection: "taste" }}>Choose services</RouteLink>
   </p> : base.error || incomplete ? <p role="alert" className="quiet-state">
-    {incomplete ? "Some picks couldn’t load." : base.error?.message || "Picks are unavailable."}
+    {incomplete ? "Some picks couldn’t load." : base.error?.message || "Picks are unavailable."}{" "}
     <button className="link-action" onClick={retry}>Retry picks</button></p> : null;
   return { movie, tv, streaming, loading, pending, refresh, toggle, message, page: source.page, preserve, kept };
 }
 
-export function PosterShelf({ items, label, grid = false, loading = false, variant = "compact", eager = false }: {
+export function PosterShelf({ items, label, grid = false, loading = false, variant = "compact", eager = false, waking = false }: {
   items: TitleSummary[]; label: string; grid?: boolean; loading?: boolean;
-  variant?: "compact" | "label" | "art" | "personal" | "watchlist"; eager?: boolean;
+  variant?: "compact" | "label" | "art" | "personal" | "watchlist"; eager?: boolean; waking?: boolean;
 }) {
-  if (loading && !items.length) return <Skeleton label={`Loading ${label}…`} variant="posters" count={8} />;
+  if (loading && !items.length) return <Skeleton label={`Loading ${label}…`} variant="posters" count={8} waking={waking} />;
   if (!items.length) return <p className="quiet-state">No matching titles yet.</p>;
   return <div className={`${grid ? "media-grid" : "media-shelf"}${variant === "label" ? " labeled" : ""}`}
     role="group" aria-label={label} tabIndex={grid ? undefined : 0}>
