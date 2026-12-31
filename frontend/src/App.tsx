@@ -1,4 +1,5 @@
 import { AppContext } from "./AppContext";
+import { isDemo } from "./data/demoMode";
 import AppRoutes from "./AppRoutes";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { supabase } from "./data/auth";
@@ -40,14 +41,14 @@ export default function App() {
   const [sharesVersion, setSharesVersion] = useState(0);
   const [messagesVersion, setMessagesVersion] = useState(0);
   const signedIn = !!token && setupStatus === "ready";
-  const shareToken = signedIn && !recovery ? token : null;
+  const shareToken = signedIn && !recovery && !isDemo ? token : null;
   const unseenShares = useUnseenShares(shareToken, viewerId, sharesVersion);
   const unreadMessages = useUnreadMessages(shareToken, viewerId, messagesVersion);
-  const requests = useFollowRequests(token, viewerId, signedIn && !recovery, caches.socialVersion, caches.refreshSocial);
+  const requests = useFollowRequests(shareToken, viewerId, !!shareToken, caches.socialVersion, caches.refreshSocial);
   const me = profileSummary?.viewerId === viewerId ? profileSummary.profile : null;
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn || isDemo) return;
     let active = true;
     caches.profile.summary.load()
       .then(profile => { if (active) setProfileSummary({ profile, viewerId }); })
@@ -67,7 +68,7 @@ export default function App() {
   }, [notice]);
 
   useEffect(() => {
-    if (route.name === "account" && signedIn && !recovery && !auth.authError) {
+    if (!isDemo && route.name === "account" && signedIn && !recovery && !auth.authError) {
       navigateRoute(returnProfile ? { name: "profile", id: returnProfile, section: "overview" }
         : { name: "profile", id: "me", section: "settings", settingsSection: "account" }, true);
     }

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { titleMeta } from "../data/titleMeta";
+import { isDemo } from "../data/demoMode";
 import { type TitleSummary } from "../data/social";
 import { calendarDay } from "../data/episodes";
 import { episodeLabel, type Play, type WatchChanges } from "../data/tracking";
@@ -42,7 +43,7 @@ function Preview({ title, episodes }: { title: TitleSummary; episodes: boolean }
         : <>
           {(entry?.rating != null || current.tmdb_vote_average != null) && <div className="preview-scores">
             {entry?.rating != null && <span><Score value={entry.rating} /> Your rating</span>}
-            {current.tmdb_vote_average != null && <span>TMDB {current.tmdb_vote_average.toFixed(1)} / 10</span>}
+            {current.tmdb_vote_average != null && <span>{isDemo ? "Sample" : "TMDB"} {current.tmdb_vote_average.toFixed(1)} / 10</span>}
           </div>}
           {current.overview && <p className="preview-overview">{current.overview}</p>}
           <Why text={title.why || tracking.why(title)} />

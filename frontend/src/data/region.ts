@@ -1,9 +1,12 @@
+import { isDemo } from "./demoMode";
+
 // The viewer's chosen country for "Where to watch". Stored per browser so visitors can use it too.
 export const DEFAULT_REGION = "US";
 const STORAGE_KEY = "odinstream.watchRegion";
 const REGION = /^[A-Z]{2}$/;
 
 export function savedRegion(): string {
+  if (isDemo) return DEFAULT_REGION;
   try {
     const value = window.localStorage.getItem(STORAGE_KEY);
     return value && REGION.test(value) ? value : DEFAULT_REGION;
@@ -13,6 +16,7 @@ export function savedRegion(): string {
 }
 
 export function saveRegion(region: string) {
+  if (isDemo) return;
   try {
     if (REGION.test(region)) window.localStorage.setItem(STORAGE_KEY, region);
   } catch {

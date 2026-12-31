@@ -27,6 +27,17 @@ html:has(dialog[open]) { overflow: hidden; }
   background: var(--canvas);
   padding-inline: var(--gutter);
 }
+.sample-menu summary {
+  gap: 6px; min-height: 40px; padding-inline: 13px; border: 1px solid #475e91; border-radius: 10px;
+  color: var(--accent-text); background: var(--selected); font: var(--control); white-space: nowrap;
+}
+.sample-menu summary span { font-size: 1.05rem; margin-top: -4px; }
+.sample-menu .avatar-menu-panel { width: min(248px, 87vw); }
+.sample-menu .avatar-menu-panel p {
+  margin: 0 8px 4px; padding: 10px 6px; color: var(--muted); font-size: .9rem;
+  line-height: 1.4; border-bottom: 1px solid var(--line);
+}
+.welcome-login .controls-line { gap: 18px; }
 .app-brand .brand-wordmark { font: 700 1.55rem/1 var(--font-body); }
 .app-brand .brand-wordmark img { width: 31px; height: 31px; }
 .app-topbar .avatar { width: 40px; height: 40px; border: none; font-weight: 700; }
@@ -149,6 +160,9 @@ select.field-control { cursor: pointer; padding-right: 10px; }
     --control: 600 .875rem/1.25 var(--font-body);
   }
   .app-topbar { grid-template-columns: 1fr auto auto; gap: 8px; height: 62px; }
+  .app-topbar.demo-bar .app-navigation { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .sample-menu summary { min-height: 38px; padding-inline: 9px; gap: 4px; }
+  .demo-bar .brand-wordmark { white-space: nowrap; }
   .app-brand .brand-wordmark { font-size: 1.38rem; }
   .app-brand .brand-wordmark img { width: 28px; height: 28px; }
   .app-topbar .app-search { grid-column: 2; width: 44px; background: transparent; }

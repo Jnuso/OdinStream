@@ -1,4 +1,5 @@
 import { api, ApiError } from "./api";
+import { isDemo } from "./demoMode";
 import { savedRegion } from "./region";
 import type { CreditRole } from "./routes";
 import type { MediaType } from "./social";
@@ -26,6 +27,7 @@ export function seasonPath(id: number, season: number) {
 }
 
 export function catalogImageUrl(path: string, size: "w185" | "w342" | "w780" | "w1280" | "h632") {
+  if (isDemo && path.startsWith("/demo/")) return path;
   return `https://image.tmdb.org/t/p/${size}${path}`;
 }
 

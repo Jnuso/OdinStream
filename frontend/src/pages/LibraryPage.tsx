@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAppContext } from "../AppContext";
+import { isDemo } from "../data/demoMode";
 import { MediaFilters, PosterShelf } from "../components/Browse";
 import ContinueWatching from "../components/ContinueWatching";
 import MediaCard from "../components/MediaCard";
@@ -176,7 +177,7 @@ export default function LibraryPage({ route }: { route: LibraryRoute }) {
     <div className="library-links">
       {route.status && <RouteLink className="link-action" to={{ name: "library" }}>‹ Back to Library</RouteLink>}
       {!route.status && <RouteLink className="link-action" to={{ name: "library", status: "watching" }}>Continue watching</RouteLink>}
-      <button type="button" className="link-action" onClick={openLibraryImport}>Import library</button>
+      {!isDemo && <button type="button" className="link-action" onClick={openLibraryImport}>Import library</button>}
     </div>
   </section>;
 }

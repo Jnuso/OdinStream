@@ -1,4 +1,5 @@
 import { lazy } from "react";
+import { isDemo } from "./data/demoMode";
 import { screens } from "./data/routeModules";
 import { useAppContext } from "./AppContext";
 import { goBack, navigateRoute, type ProfileSection, type ProfileSettingsSection } from "./data/navigation";
@@ -39,6 +40,17 @@ export default function AppRoutes({ route }: { route: Route }) {
   const refreshSafety = () => { caches.refreshSocial(); refreshShares(); };
   const shareActions = shareToken ? { token: shareToken, onSaved: caches.refreshLibrary, onSharesChanged: refreshShares } : null;
 
+  if (isDemo && (["account", "profile", "community"].includes(route.name) ||
+      route.name === "search" && route.filter === "user")) {
+    return <section className="personal-page">
+      <h1>Sample library</h1>
+      <p>Sign in to your own account to use these features.</p>
+      <div className="controls-line">
+        <button className="primary" onClick={() => setPage("home")}>Back to demo</button>
+        <a className="link-action" href="/#/account">Exit and sign in</a>
+      </div>
+    </section>;
+  }
   switch (route.name) {
     case "home":
       return <><HomePage />{shareActions && <InboxTeaser {...shareActions} items={unseenShares.items} />}</>;

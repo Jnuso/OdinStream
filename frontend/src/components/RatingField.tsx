@@ -23,7 +23,9 @@ export default function RatingField({ label, value, onChange, required = false, 
       <div className="private-stars" role="radiogroup" aria-label={`${label} in stars`}
         onPointerLeave={() => setHover(undefined)} onKeyDown={() => setHover(undefined)}>
         {[0, 1, 2, 3, 4].map(i => {
-          const percent = Math.min(100, Math.max(0, (points - i * 2) * 50));
+          const partFilled = Math.min(1, Math.max(0, (points - i * 2) / 2));
+          // Allow for the transparent inset and the thin tips of the star at both ends.
+          const percent = partFilled === 0 || partFilled === 1 ? partFilled * 100 : 50 + (partFilled - .5) * 64;
           return <div className="private-star" key={i}>
             <span aria-hidden="true" className="star-shape">
               <span style={{ width: `${percent}%` }} />

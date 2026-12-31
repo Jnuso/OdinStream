@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { api } from "./api";
 import { authCallbackError, supabase } from "./auth";
+import { DEMO_TOKEN, DEMO_VIEWER, isDemo } from "./demoMode";
 
 type Setup = { id: string; status: "checking" | "needed" | "ready" | "error" };
 
@@ -13,8 +14,8 @@ export function useAppSession() {
   const [setup, setSetup] = useState<Setup | null>(null);
   const [attempt, setAttempt] = useState(0);
   const lastViewer = useRef<string | undefined>(undefined);
-  const token = session?.access_token ?? null;
-  const viewerId = session?.user.id ?? "";
+  const token = isDemo ? DEMO_TOKEN : session?.access_token ?? null;
+  const viewerId = isDemo ? DEMO_VIEWER : session?.user.id ?? "";
 
   useEffect(() => {
     if (!supabase) return;
@@ -36,6 +37,7 @@ export function useAppSession() {
   }, []);
 
   useEffect(() => {
+    if (isDemo) return;
     if (!token || !viewerId) { setSetup(null); return; }
     let active = true;
     setSetup(previous => previous?.id === viewerId && previous.status !== "error"
@@ -54,7 +56,7 @@ export function useAppSession() {
 
   return {
     session, token, viewerId, authReady, recovery, authError,
-    setupStatus: setup?.id === viewerId ? setup.status : "checking",
+    setupStatus: isDemo ? "ready" : setup?.id === viewerId ? setup.status : "checking",
     retrySetup: () => setAttempt(value => value + 1),
     finishSetup: () => setSetup({ id: viewerId, status: "ready" }),
     clearSession: () => setSession(null),

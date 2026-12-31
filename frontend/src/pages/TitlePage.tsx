@@ -1,4 +1,5 @@
 import { catalogImageUrl } from "../data/catalogCache";
+import { isDemo } from "../data/demoMode";
 import { backLabel } from "../data/navigation";
 import { useLibraryEntry, useReviews, useTitleDetails, useWatchRegion } from "./useTitlePageData";
 import { useContext, useEffect, useId, useRef, useState } from "react";
@@ -100,7 +101,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
   const [visibleCastCount, setVisibleCastCount] = useState(CAST_PAGE_SIZE);
   const seasonRequest = useRef(0);
   const { detail, detailError, notFound, retryDetails } = useTitleDetails(selection);
-  const { reviews, reviewError, retryReviews } = useReviews(detail ? reviewPath(detail) : null, token, reloadKey);
+  const { reviews, reviewError, retryReviews } = useReviews(detail && !isDemo ? reviewPath(detail) : null, token, reloadKey);
   const { region, availability, availableRegions, availabilityError, chooseRegion, retryAvailability } = useWatchRegion(detail);
   const { currentLibraryCheck, savedEntry, saving, saveMessage, saveStatus, syncProgressStatus, retryLibrary } =
     useLibraryEntry(detail, tracking ? null : token, onSaved);
@@ -201,8 +202,8 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
             <>
               {episode.air_date && <p className="muted">Aired {episode.air_date}</p>}
               <PeopleCredits people={episode.directors} role="director" Heading="h4" />
-              <EpisodeReviews title={detail} episode={{ season_number: season, episode_number: episode.episode_number, name: episode.name }}
-                token={token} viewerId={viewerId} reloadKey={reloadKey} onReview={onReview} onEdit={onEdit} />
+              {!isDemo && <EpisodeReviews title={detail} episode={{ season_number: season, episode_number: episode.episode_number, name: episode.name }}
+                token={token} viewerId={viewerId} reloadKey={reloadKey} onReview={onReview} onEdit={onEdit} />}
             </>
           }>{credits}</TitleOverview> : <div className="catalog-detail">
             {detail.backdrop_path && <img className="title-backdrop" alt=""
@@ -301,9 +302,10 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                     </a>
                   )}
                 </>}
-              <p className="muted">{availability?.theatrical && "Theater data provided by TMDB. "}Availability data provided by JustWatch.</p>
+              <p className="muted">{isDemo ? "Sample availability for this demo." :
+                <>{availability?.theatrical && "Theater data provided by TMDB. "}Availability data provided by JustWatch.</>}</p>
             </section>
-            <section className="title-reviews">
+            {!isDemo && <section className="title-reviews">
               <div className="shelf-heading"><h3>Reviews</h3>
                 {tracking && token && onReview && <button className="secondary" disabled={!reviews} onClick={() => {
                   if (ownReview && onEdit) onEdit(ownReview); else onReview(detail);
@@ -325,7 +327,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                   </div>}
                   {reviewList(otherReviews)}
                 </>}
-            </section>
+            </section>}
           </div>
           {!tracking && detail.seasons.length > 0 && (
             <section className="catalog-seasons">
@@ -374,7 +376,7 @@ export default function TitlePage({ selection, token, viewerId, reloadKey = 0, o
                 ))}
             </section>
           )}
-          {tracking && <>
+          {tracking && !isDemo && <>
             {sharedProfile && <p><RouteLink to={token
               ? { name: "profile", id: sharedProfile, section: "overview" }
               : { name: "account", profile: sharedProfile }}>View shared profile</RouteLink></p>}

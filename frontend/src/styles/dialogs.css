@@ -141,8 +141,9 @@ dialog.tracking-dialog :is(.watch-editor, .quick-actions) h2 { margin: 0 34px 10
   .episode-text small { font-size: .8rem; }
 }
 @media (max-width: 450px) {
-  .preview-controls > button:last-child { display: none; }
-  .preview-controls .primary { padding-inline: 12px; }
+  .preview-controls { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .preview-controls .primary { grid-column: 1 / -1; }
+  .preview-controls :is(.primary, .secondary) { padding-inline: 6px; justify-content: center; }
 }
 @media (max-width: 360px) {
   .precise-score { padding-right: 8px; }

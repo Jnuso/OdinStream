@@ -1,4 +1,5 @@
 import OverflowMenu from "./OverflowMenu";
+import { isDemo, resetDemo } from "../data/demoMode";
 import RouteLink from "./RouteLink";
 import type { Route, SearchFilter } from "../data/routes";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -47,17 +48,25 @@ export default function AppShell({ page, query, category, signedIn, me, requestC
       event.preventDefault();
       document.getElementById("main")?.focus();
     }}>Skip to content</a>
-    <header className="app-topbar">
+    <header className={isDemo ? "app-topbar demo-bar" : "app-topbar"}>
       <RouteLink className="app-brand" to={{ name: "home" }}><BrandWordmark /></RouteLink>
       <nav className="app-navigation" aria-label="Main navigation">
-        {tabs.map(tab => <RouteLink key={tab.page} to={tab.to} aria-current={active === tab.page ? "page" : undefined}>
+        {tabs.filter(tab => !isDemo || tab.page !== "community").map(tab =>
+          <RouteLink key={tab.page} to={tab.to} aria-current={active === tab.page ? "page" : undefined}>
           <NavIcon name={tab.icon} /><span>{tab.label}</span>
           {tab.page === "community" && <NotificationBadge count={unseenShares + unreadMessages}
             label={`${unreadMessages} unread ${unreadMessages === 1 ? "message" : "messages"} and ${unseenShares} unseen ${unseenShares === 1 ? "recommendation" : "recommendations"}`} />}
         </RouteLink>)}
       </nav>
       <SearchEntry key={query} query={query} category={category} onSearch={onSearch} />
-      {signedIn ? <OverflowMenu className="avatar-menu" menuRef={menu}
+      {isDemo ? <OverflowMenu className="avatar-menu sample-menu" menuRef={menu}
+        label="Demo options" summary={<>Demo <span aria-hidden="true">⌄</span></>}>
+        <div className="avatar-menu-panel">
+          <p>Explore a sample library. Changes stay in this tab.</p>
+          <button type="button" onClick={resetDemo}>Reset sample data</button>
+          <a href="/#/home">Exit demo</a>
+        </div>
+      </OverflowMenu> : signedIn ? <OverflowMenu className="avatar-menu" menuRef={menu}
         label={`${avatarInitials ? `${avatarInitials}, ` : ""}Profile menu${pendingLabel}`}
         summary={<>
           <span aria-hidden="true" className={`avatar ${me ? avatarColor(me.id) : "blue"}`}>{avatarInitials ?? <NavIcon name="profile" />}</span>
@@ -80,9 +89,10 @@ export default function AppShell({ page, query, category, signedIn, me, requestC
     <main id="main" className="app-main" tabIndex={-1}>
       {children}
       <footer>
-        <span>Movie and TV data from <a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">TMDB</a>.
+        {isDemo ? <span>Demo · Titles, cast, ratings and streaming availability are fictional. Changes stay in this tab.</span>
+          : <span>Movie and TV data from <a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">TMDB</a>.
           Availability provided by <a href="https://www.justwatch.com/" target="_blank" rel="noreferrer">JustWatch</a>.
-          This product uses the TMDB API and has no TMDB endorsement or certification.</span>
+          This product uses the TMDB API and has no TMDB endorsement or certification.</span>}
       </footer>
     </main>
   </>;

@@ -1,4 +1,5 @@
 import { reportAvailabilityFailure } from "./errorTracking";
+import { DEMO_TOKEN, isDemo } from "./demoMode";
 
 const base = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "http://127.0.0.1:8000" : "")).replace(/\/$/, "");
 const REQUEST_TIMEOUT_MS = 90_000;
@@ -22,6 +23,12 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, token?: string, options: RequestInit = {}): Promise<T> {
+  if (isDemo || token === DEMO_TOKEN) {
+    if (!isDemo || (token && token !== DEMO_TOKEN)) throw new ApiError("This session is unavailable.");
+    const { demoRequest } = await import("../demo/api");
+    options.signal?.throwIfAborted();
+    return demoRequest(path, options) as T;
+  }
   const headers = new Headers(options.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (options.body) headers.set("Content-Type", "application/json");

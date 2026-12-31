@@ -1,4 +1,5 @@
 import { useAppContext } from "../AppContext";
+import { DEMO_URL } from "../data/demoMode";
 import { PosterShelf, usePicks } from "../components/Browse";
 import ContinueWatching from "../components/ContinueWatching";
 import { Artwork, MoreButton, PreviewLink } from "../components/MediaCard";
@@ -35,8 +36,11 @@ export default function HomePage() {
   return <div className="personal-page personal-home" onClickCapture={picks.preserve} onFocusCapture={picks.preserve}>
     <h1 className="sr-only">Home</h1>
     {signedIn ? <ContinueWatching /> : <div className="quiet-state welcome-login">
-      <span>Sign in for personalized picks and to track what you watch.</span>
-      <RouteLink className="link-action" to={{ name: "account" }}>Sign in</RouteLink>
+      <span>Track movies and shows, rate every watch and find your next favorite.</span>
+      <div className="controls-line">
+        <a className="primary" href={DEMO_URL}>Try the demo</a>
+        <RouteLink className="link-action" to={{ name: "account" }}>Sign in</RouteLink>
+      </div>
     </div>}
     {(["movie", "tv"] as const).map(media => {
       const movies = media === "movie";

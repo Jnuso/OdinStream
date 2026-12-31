@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppContext } from "../AppContext";
+import { isDemo } from "../data/demoMode";
 import { ApiError } from "../data/api";
 import { goBack, navigateRoute } from "../data/navigation";
 import type { SearchRoute } from "../data/routes";
@@ -132,7 +133,7 @@ export default function SearchPage({ route }: { route: SearchRoute }) {
         <span>Page {page}{matches.pages >= page && ` of ${matches.pages}`}</span>
         {page < matches.pages && <RouteLink className="secondary" to={{ ...route, page: page + 1 }}>Next page</RouteLink>}
       </div>}
-      {signedIn && !filter && <RouteLink className="link-action find-members"
+      {signedIn && !isDemo && !filter && <RouteLink className="link-action find-members"
         to={{ name: "search", query, filter: "user" }}>Search OdinStream users for “{query}” ›</RouteLink>}
     </> : <button className="primary" onClick={open}>Search titles, actors and directors</button>}
     {filtering && <Filters route={{ ...route, services }} close={() => setFiltering(false)} />}

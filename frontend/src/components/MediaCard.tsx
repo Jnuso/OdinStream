@@ -5,6 +5,7 @@ import { kind } from "../data/tracking";
 import more from "../assets/more.svg";
 import Poster from "./Poster";
 import RouteLink from "./RouteLink";
+import { isDemo } from "../data/demoMode";
 import { useTracking } from "./TrackingContext";
 
 export function Score({ value, source = "Your rating" }: { value: number; source?: string }) {
@@ -85,7 +86,7 @@ export default function MediaCard({ title, variant = "compact", selected, onSele
         <small>{[kind(title.media_type), year].filter(Boolean).join(" · ")}</small>
         {caption && <small className="credit-role" title={caption}>{caption}</small>}
       </div> : variant === "watchlist" ? <small>{kind(title.media_type)}</small>
-        : score != null ? <Score value={score} source={entry?.rating != null ? "Your rating" : "TMDB rating"} />
+        : score != null ? <Score value={score} source={entry?.rating != null ? "Your rating" : isDemo ? "Sample rating" : "TMDB rating"} />
         : <small>{variant === "personal" ? "Unrated" : year || kind(title.media_type)}</small>}
       {variant === "personal" && entry && entry.plays > 1 && <small>{entry.plays} plays</small>}
       {!onSelect && <MoreButton name={title.name} onClick={() => tracking.more(title)} />}
