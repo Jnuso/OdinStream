@@ -29,6 +29,8 @@ GitHub Actions runs the same suite on pushes, pull requests, and manual runs. It
 
 ## Local Auth and database integration
 
+The suite checks local sign-out and sign-out everywhere using disposable sessions.
+
 The opt-in suite in `integration/` uses real local Supabase Auth and PostgreSQL through a generated non-superuser login with membership in `odin_api`. Only TMDB is stubbed. It verifies onboarding, persisted library data, owner boundaries, RLS without an explicit owner filter, episode marks, private follow approval, numeric ratings, shares, block/mute, password-confirmed deletion with database cascades, concurrent duplicate saves, and RLS isolation across reused pooled connections. A separate path verifies real locally captured signup and recovery emails, PKCE, password replacement, and rejection of reused/invalid links.
 
 With Docker running and the test requirements installed, prepare and verify a separate project from the repository root using Python 3.11+:

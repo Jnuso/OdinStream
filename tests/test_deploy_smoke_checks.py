@@ -11,7 +11,7 @@ from urllib.response import addinfourl
 from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 
 from test_deploy_smoke import (
-    HttpResult, SMOKE_CREDENTIALS, _request, check_public_api, main, run_public_post_deploy, run_viewer_smoke,
+    HttpResult, SMOKE_CREDENTIALS, _check_tracking, _request, check_public_api, main, run_public_post_deploy, run_viewer_smoke,
     wait_for_revision,
 )
 
@@ -175,6 +175,13 @@ class PublicSmokeChecks(unittest.TestCase):
         header = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + size.to_bytes(4, "big") * 2
         return HttpResult(200, {"content-type": "image/png"}, "", header)
 
+    @staticmethod
+    def tour_responses():
+        return [
+            HttpResult(200, {}, '<a href="/?demo=1#/home">Demo</a><video src="/walkthrough.mp4"></video>'),
+            HttpResult(206, {"content-type": "video/mp4"}, "", b"\0\0\0\x20ftyp"),
+        ]
+
     def api_responses(self, allowed_headers):
         health = HttpResult(200, {}, '{"status":"ok"}')
         catalog = []
@@ -194,18 +201,29 @@ class PublicSmokeChecks(unittest.TestCase):
     @patch("test_deploy_smoke._request")
     def test_accepts_valid_frontend_assets_and_api_responses(self, request):
         request.side_effect = [
-            *self.frontend_responses(), self.icon(192), self.icon(512),
+            *self.frontend_responses(), self.icon(192), self.icon(512), *self.tour_responses(),
             *self.api_responses("Authorization, Content-Type"),
         ]
         run_public_post_deploy("https://api.example.invalid", self.origin, 1)
-        self.assertEqual(request.call_count, 13)
+        self.assertEqual(request.call_count, 15)
         self.assertEqual(request.call_args.kwargs["headers"]["Origin"], self.origin)
+
+    @patch("test_deploy_smoke._request")
+    def test_rejects_html_fallback_instead_of_recording(self, request):
+        request.side_effect = [
+            *self.frontend_responses(), self.icon(192), self.icon(512), self.tour_responses()[0],
+            HttpResult(200, {"content-type": "text/html"}, "<html></html>"),
+            *self.api_responses("Authorization, Content-Type"),
+        ]
+        with self.assertRaisesRegex(RuntimeError, "seekable MP4"):
+            run_public_post_deploy("https://api.example.invalid", self.origin, 1)
+        self.assertEqual(request.call_args_list[6].kwargs["headers"], {"Range": "bytes=0-31"})
 
     @patch("test_deploy_smoke._request")
     def test_rejects_tv_details_without_watch_options(self, request):
         responses = self.api_responses("Authorization, Content-Type")
         responses[-3] = HttpResult(200, {}, '{"id":1396,"name":"Breaking Bad"}')
-        request.side_effect = [*self.frontend_responses(), self.icon(192), self.icon(512), *responses]
+        request.side_effect = [*self.frontend_responses(), self.icon(192), self.icon(512), *self.tour_responses(), *responses]
         with self.assertRaisesRegex(RuntimeError, "did not include watch options for Breaking Bad"):
             run_public_post_deploy("https://api.example.invalid", self.origin, 1)
 
@@ -213,7 +231,7 @@ class PublicSmokeChecks(unittest.TestCase):
     def test_rejects_library_response_without_private_cache_controls(self, request):
         responses = self.api_responses("Authorization, Content-Type")
         responses[-2] = HttpResult(401, {"cache-control": "public"}, "")
-        request.side_effect = [*self.frontend_responses(), self.icon(192), self.icon(512), *responses]
+        request.side_effect = [*self.frontend_responses(), self.icon(192), self.icon(512), *self.tour_responses(), *responses]
         with self.assertRaisesRegex(RuntimeError, "did not receive a private, uncached denial"):
             run_public_post_deploy("https://api.example.invalid", self.origin, 1)
 
@@ -226,7 +244,7 @@ class PublicSmokeChecks(unittest.TestCase):
     @patch("test_deploy_smoke._request")
     def test_rejects_preflight_without_authorization_header(self, request):
         request.side_effect = [
-            *self.frontend_responses(), self.icon(192), self.icon(512),
+            *self.frontend_responses(), self.icon(192), self.icon(512), *self.tour_responses(),
             *self.api_responses("Content-Type"),
         ]
         with self.assertRaisesRegex(RuntimeError, "cannot send an authenticated library save"):
@@ -246,24 +264,30 @@ class ViewerSmokeChecks(unittest.TestCase):
         return HttpResult(status, {}, json.dumps(body))
 
     @patch("test_deploy_smoke._request")
-    def test_duplicate_title_falls_back_and_only_cleans_up_new_entry(self, request):
+    @patch("test_deploy_smoke._check_tracking")
+    def test_duplicate_title_falls_back_and_only_cleans_up_new_entry(self, tracking, request):
         entry = {"id": "11111111-1111-4111-8111-111111111111", "tmdb_id": 603}
         request.side_effect = [
             self.response(200, access_token="fixture-token"),
             self.response(200, setup_complete=True),
             self.response(200),
+            self.response(200, items=[]),
             self.response(200, id=27205, name="Inception"),
             self.response(409, error="duplicate_title"),
+            self.response(200, items=[]),
             self.response(200, id=603, name="The Matrix"),
             self.response(201, **entry),
             self.response(200, items=[entry]),
+            self.response(200, items=[entry]),
             self.response(204),
             self.response(200, items=[]),
+            self.response(204),
         ]
         self.run_viewer_check()
+        self.assertEqual(tracking.call_args.args[1], 603)
         deletes = [call.args[0] for call in request.call_args_list if call.kwargs.get("method") == "DELETE"]
         self.assertEqual(deletes, [f"https://api.example.invalid/api/me/saved-titles/{entry['id']}"])
-        self.assertTrue(request.call_args.args[0].endswith("?media_type=movie&status=watchlist"))
+        self.assertTrue(request.call_args_list[-2].args[0].endswith("?media_type=movie&status=watchlist"))
 
     @patch("test_deploy_smoke._request")
     def test_failed_library_reload_still_removes_the_temporary_entry(self, request):
@@ -272,24 +296,102 @@ class ViewerSmokeChecks(unittest.TestCase):
             self.response(200, access_token="fixture-token"),
             self.response(200, setup_complete=True),
             self.response(200),
+            self.response(200, items=[]),
             self.response(200, id=27205, name="Inception"),
             self.response(201, **entry),
             self.response(503),
             self.response(204),
             self.response(200, items=[]),
+            self.response(204),
         ]
         with self.assertRaisesRegex(RuntimeError, "Reload watchlist returned HTTP 503"):
             self.run_viewer_check()
-        self.assertEqual(request.call_args_list[-2].kwargs["method"], "DELETE")
-        self.assertTrue(request.call_args_list[-2].args[0].endswith(entry["id"]))
+        self.assertEqual(request.call_args_list[-3].kwargs["method"], "DELETE")
+        self.assertTrue(request.call_args_list[-3].args[0].endswith(entry["id"]))
 
     @patch("test_deploy_smoke._request")
     def test_unfinished_onboarding_stops_before_library_write(self, request):
         request.side_effect = [
             self.response(200, access_token="fixture-token"),
             self.response(200, setup_complete=False),
+            self.response(204),
         ]
         with self.assertRaisesRegex(RuntimeError, "has not completed onboarding"):
             self.run_viewer_check()
-        self.assertEqual(request.call_count, 2)
-        self.assertTrue(request.call_args.args[0].endswith("/api/me/setup"))
+        self.assertEqual(request.call_count, 3)
+        self.assertTrue(request.call_args_list[1].args[0].endswith("/api/me/setup"))
+        self.assertTrue(request.call_args.args[0].endswith("/auth/v1/logout?scope=local"))
+
+    @patch("test_deploy_smoke._request")
+    def test_skip_existing_activity_and_end_only_this_session(self, request):
+        request.side_effect = [
+            self.response(200, access_token="fixture-token"),
+            self.response(200, setup_complete=True),
+            self.response(200),
+            self.response(200, items=[{"plays": 1, "rating": 9}]),
+            self.response(200, items=[{"favorite_at": "today"}]),
+            self.response(204),
+        ]
+        with self.assertRaisesRegex(RuntimeError, "already have activity"):
+            self.run_viewer_check()
+        self.assertFalse(any(c.kwargs.get("method") for c in request.call_args_list[1:-1]))
+        self.assertTrue(request.call_args.args[0].endswith("/auth/v1/logout?scope=local"))
+
+    @patch("test_deploy_smoke.uuid4", side_effect=["first", "second"])
+    @patch("test_deploy_smoke._request")
+    def test_tracking_probe_preserves_first_play_and_restores_baseline(self, request, _ids):
+        first = {"id": "first", "rewatch": False, "rating": 8.3, "note": "Temporary deployment check"}
+        repeat = {"id": "second", "rewatch": True}
+        request.side_effect = [
+            self.response(200, movies=4),
+            self.response(201, id="first"),
+            self.response(200),
+            self.response(201, id="second"),
+            self.response(200, items=[repeat, first]),
+            self.response(204),
+            self.response(200, items=[first]),
+            self.response(200, items=[{"plays": 1, "rating": 8.3}]),
+            self.response(200, movies=5),
+            self.response(204),
+            self.response(200, items=[]),
+            self.response(200, movies=4),
+        ]
+        _check_tracking(request, 603)
+        self.assertEqual(request.call_args_list[2].kwargs["json_body"]["rating"], 8.3)
+        self.assertEqual(request.call_args_list[5].args[0], "/api/me/watches/second?undo=true")
+        self.assertEqual(request.call_args_list[9].args[0], "/api/me/watches/first?undo=true")
+
+    @patch("test_deploy_smoke.uuid4", side_effect=["first", "second"])
+    @patch("test_deploy_smoke._request")
+    def test_rewatch_read_failure_undoes_both_temporary_plays(self, request, _ids):
+        request.side_effect = [
+            self.response(200, movies=0),
+            self.response(201, id="first"),
+            self.response(200),
+            self.response(201, id="second"),
+            self.response(503),
+            self.response(204),
+            self.response(204),
+        ]
+        with self.assertRaisesRegex(RuntimeError, "Read rewatch history returned HTTP 503"):
+            _check_tracking(request, 603)
+        undos = [c.args[0] for c in request.call_args_list if c.kwargs.get("method") == "DELETE"]
+        self.assertEqual(undos, ["/api/me/watches/second?undo=true", "/api/me/watches/first?undo=true"])
+
+    @patch("test_deploy_smoke.uuid4", return_value="temporary")
+    @patch("test_deploy_smoke._request")
+    def test_interrupted_create_only_undoes_a_confirmed_matching_id(self, request, _id):
+        for response, rows, expected in (
+            (TimeoutError(), [{"id": "temporary"}, {"id": "unrelated"}], 1),
+            (self.response(503), [{"id": "unrelated"}], 0),
+            (self.response(409), [], 0),
+        ):
+            with self.subTest(result=type(response).__name__):
+                request.reset_mock()
+                request.side_effect = [
+                    self.response(200, movies=4), response, self.response(200, items=rows), self.response(204),
+                ]
+                with self.assertRaises((TimeoutError, RuntimeError)):
+                    _check_tracking(request, 603)
+                undos = [c.args[0] for c in request.call_args_list if c.kwargs.get("method") == "DELETE"]
+                self.assertEqual(undos, ["/api/me/watches/temporary?undo=true"] * expected)

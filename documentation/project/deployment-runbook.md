@@ -94,7 +94,7 @@ Confirm `/health`, `/ready`, CORS, security headers, public catalog access, and
 authenticated access with a disposable account. Record only URLs, timestamps,
 and pass/fail results in the handoff.
 
-For develop pushes that change `backend/` or `render.yaml`, the **Develop post-deploy smoke** workflow waits until the API returns the pushed `X-OdinStream-Revision` value. The workflow checks the frontend HTML, JavaScript bundle, linked install manifest, and both PNG icons. It also checks API health and readiness, public movie and TV searches and title details with watch options, anonymous library access denial, and whether the frontend origin can send a library save with the `Authorization` and `Content-Type` headers. Deploy the frontend containing the install assets before running the smoke check against this change.
+For develop pushes that change `backend/` or `render.yaml`, the **Develop post-deploy smoke** workflow waits until the API returns the pushed `X-OdinStream-Revision` value. The workflow checks the frontend HTML, JavaScript bundle, linked install manifest, both PNG icons, the walkthrough page and a byte range from the MP4. It also checks API health and readiness, public movie and TV searches and title details with watch options, anonymous library access denial, and whether the frontend origin can send a library save with the `Authorization` and `Content-Type` headers. Deploy the frontend containing the install assets before running the smoke check against this change.
 
 GitHub requires the post-deploy workflow to be present on the default branch for automatic runs. Render’s API service must deploy from `develop` for those paths. Backend tests and the migration workflow can finish before Render deploys because the post-deploy run is separate from the push checks. [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run) · [Render deploys](https://render.com/docs/deploys)
 
@@ -115,10 +115,13 @@ For frontend changes, open the [tour](https://odinstreamtest.onrender.com/tour.h
 For the signed-in viewer smoke test, set `SMOKE_SUPABASE_URL`,
 `SMOKE_SUPABASE_PUBLISHABLE_KEY`, `SMOKE_TEST_EMAIL`, and `SMOKE_TEST_PASSWORD`
 in the local environment or CI secret store. Use a verified disposable account
-with profile setup complete and an empty watchlist. The smoke test opens
-Inception, creates a watchlist entry, confirms it on reload, and verifies its
-removal. If Inception is already saved, the test tries The Matrix and leaves the
-existing entry alone. Run after the development deploy succeeds:
+with profile setup complete. Reserve it for this check. Leave at least one of *Inception* and *The Matrix* free of saved titles, watches, favorites and reviews.
+
+The check skips movies with existing collection activity. It saves a temporary watchlist title, logs a movie, adds an 8.3 rating and a test note, then logs and undoes a repeat. It checks the surviving rating, note, play count and Statistics. It undoes the first watch, verifies that the original movie count and temporary watchlist entry returned, removes that entry and ends only its own session. Cleanup uses IDs created by this run.
+
+After a network interruption, check the disposable account before retrying. If both titles already have activity, the check stops before creating a watch. Preserve unrelated entries.
+
+Run the following command after the development deploy succeeds.
 
 ```sh
 python3 tests/test_deploy_smoke.py --base-url https://odinstream-api-test.onrender.com --viewer-only --timeout 90

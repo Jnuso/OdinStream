@@ -150,11 +150,38 @@ class LocalStackTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, "Local profile setup failed.")
         return user_id, login, headers
 
-    def sign_in(self, login):
+    def password_session(self, login):
         response = self.auth.post("token", params={"grant_type": "password"},
                                   headers={"apikey": self.key}, json=login)
         self.assertEqual(response.status_code, 200, "Local password sign-in failed.")
-        return {"Authorization": "Bearer " + response.json()["access_token"]}
+        return response.json()
+
+    def sign_in(self, login):
+        return {"Authorization": "Bearer " + self.password_session(login)["access_token"]}
+
+    def test_sign_out_only_ends_the_requested_sessions(self):
+        _, login, _ = self.viewer("private")
+        first = self.password_session(login)
+        second = self.password_session(login)
+
+        def logout(session, scope):
+            headers = {"apikey": self.key, "Authorization": "Bearer " + session["access_token"]}
+            response = self.auth.post("logout", params={"scope": scope}, headers=headers)
+            self.assertEqual(response.status_code, 204, f"Local Auth {scope} sign-out failed.")
+
+        def refresh(session, expected):
+            response = self.auth.post("token", params={"grant_type": "refresh_token"},
+                                      headers={"apikey": self.key},
+                                      json={"refresh_token": session["refresh_token"]})
+            self.assertEqual(response.status_code, expected, "Unexpected session refresh result.")
+            self.assertEqual("access_token" in response.json(), expected == 200)
+            return response.json()
+
+        logout(first, "local")
+        refresh(first, 400)
+        renewed = refresh(second, 200)
+        logout(self.password_session(login), "global")
+        refresh(renewed, 400)
 
     def confirmation_link(self, email, kind):
         deadline = time.monotonic() + 10

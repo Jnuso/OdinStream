@@ -22,11 +22,12 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from time import monotonic, sleep
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 SMOKE_CREDENTIALS = ("SMOKE_SUPABASE_URL", "SMOKE_SUPABASE_PUBLISHABLE_KEY", "SMOKE_TEST_EMAIL", "SMOKE_TEST_PASSWORD")
 
@@ -148,6 +149,13 @@ def check_frontend(frontend: str, timeout: float) -> None:
         expected_size = size.to_bytes(4, "big") * 2
         if not icon.body_bytes.startswith(png_header + expected_size):
             raise RuntimeError(f"Development frontend install icon did not contain a {size} × {size} PNG.")
+    tour = _request(_join(frontend, "/tour.html"), timeout=timeout)
+    if tour.status != 200 or 'src="/walkthrough.mp4"' not in tour.body_text or '/?demo=1#/home' not in tour.body_text:
+        raise RuntimeError("Development tour did not link to the recording and demo.")
+    clip = _request(_join(frontend, "/walkthrough.mp4"), headers={"Range": "bytes=0-31"}, timeout=timeout)
+    mime = clip.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if clip.status != 206 or mime != "video/mp4" or clip.body_bytes[4:8] != b"ftyp":
+        raise RuntimeError("Development walkthrough did not return a seekable MP4.")
 
 
 def check_public_api(base_url: str, frontend: str, timeout: float) -> None:
@@ -206,50 +214,116 @@ def run_public_post_deploy(base_url: str, frontend: str, timeout: float) -> None
         raise RuntimeError(" ".join(failures))
 
 
-def run_viewer_smoke(base_url: str, supabase_url: str, key: str, email: str, password: str, timeout: float) -> None:
-    """Sign in with a disposable, verified account and exercise the library round trip."""
-    def expect(response: HttpResult, status: int, step: str) -> None:
-        if response.status != status:
-            raise RuntimeError(f"{step} returned HTTP {response.status}, expected {status}.")
+def _expect(response: HttpResult, status: int, step: str) -> None:
+    if response.status != status:
+        raise RuntimeError(f"{step} returned HTTP {response.status}, expected {status}.")
 
+
+def _read(call, path: str, step: str):
+    response = call(path)
+    _expect(response, 200, step)
+    return response.json()
+
+
+@contextmanager
+def _temporary_watch(call, movie_id: int):
+    # Generate every ID locally. Never delete an ID read from an existing viewer's history.
+    event = str(uuid4())
+    payload = {"id": event, "media_type": "movie", "tmdb_id": movie_id}
+    response = None
+    try:
+        response = call("/api/me/watches", method="POST", json_body=payload)
+        _expect(response, 201, "Log disposable movie watch")
+        if response.json().get("id") != event:
+            raise RuntimeError("Watch creation did not preserve the request ID.")
+        yield event
+    finally:
+        # A timeout after commit can lose the response. Check our exact ID before
+        # undoing an ambiguous write, and never delete on a conflict response.
+        created = response is not None and response.status == 201
+        if response is None or response.status >= 500:
+            history = f"/api/me/watches?media_type=movie&tmdb_id={movie_id}"
+            created = any(row["id"] == event for row in _read(call, history, "Check interrupted watch")["items"])
+        if created:
+            _expect(call(f"/api/me/watches/{event}?undo=true", method="DELETE"), 204, "Undo temporary watch")
+
+
+def _check_tracking(call, movie_id: int) -> None:
+    query = f"?media_type=movie&tmdb_id={movie_id}"
+    history = "/api/me/watches" + query
+    stats = "/api/me/statistics?period=all"
+    baseline = _read(call, stats, "Read starting statistics")["movies"]
+    details = {"rating": 8.3, "note": "Temporary deployment check"}
+    with _temporary_watch(call, movie_id) as first:
+        _expect(call(f"/api/me/watches/{first}", method="PATCH", json_body=details), 200, "Rate movie")
+        with _temporary_watch(call, movie_id) as repeat:
+            plays = _read(call, history, "Read rewatch history")["items"]
+            if [(row["id"], row["rewatch"]) for row in plays] != [(repeat, True), (first, False)]:
+                raise RuntimeError("Watch history did not distinguish the rewatch.")
+        plays = _read(call, history, "Reload history after undo")["items"]
+        if len(plays) != 1 or plays[0]["id"] != first or any(plays[0].get(k) != v for k, v in details.items()):
+            raise RuntimeError("Undo failed to preserve the original rating and note.")
+        items = _read(call, "/api/me/collection" + query, "Read rated movie")["items"]
+        if len(items) != 1 or items[0]["plays"] != 1 or items[0]["rating"] != details["rating"]:
+            raise RuntimeError("Library did not agree with the remaining watch.")
+        if _read(call, stats, "Read statistics after undo")["movies"] != baseline + 1:
+            raise RuntimeError("Statistics did not reflect one new movie watch.")
+    if _read(call, history, "Verify watch cleanup")["items"]:
+        raise RuntimeError("Movie history was not empty after cleanup.")
+    if _read(call, stats, "Verify statistics after cleanup")["movies"] != baseline:
+        raise RuntimeError("Movie count did not return to its original value.")
+
+
+def run_viewer_smoke(base_url: str, supabase_url: str, key: str, email: str, password: str, timeout: float) -> None:
+    """Use only a dedicated, verified smoke viewer. End just the session created here."""
     sign_in = _request(_join(supabase_url, "/auth/v1/token?grant_type=password"), method="POST",
                        headers={"apikey": key}, json_body={"email": email, "password": password}, timeout=timeout)
-    expect(sign_in, 200, "Sign-in")
+    _expect(sign_in, 200, "Sign-in")
     headers = {"Authorization": f"Bearer {sign_in.json()['access_token']}"}
 
     def call(path: str, **options) -> HttpResult:
         return _request(_join(base_url, path), headers=headers, timeout=timeout, **options)
 
-    setup = call("/api/me/setup")
-    expect(setup, 200, "Read account setup status")
-    if setup.json().get("setup_complete") is not True:
+    try:
+        _check_viewer_library(call)
+    finally:
+        ended = _request(_join(supabase_url, "/auth/v1/logout?scope=local"), method="POST",
+                         headers={"apikey": key, **headers}, timeout=timeout)
+        _expect(ended, 204, "Sign out of smoke session")
+
+
+def _check_viewer_library(call) -> None:
+    if _read(call, "/api/me/setup", "Read account setup status").get("setup_complete") is not True:
         raise RuntimeError("The disposable smoke-test account has not completed onboarding.")
-    expect(call("/api/me"), 200, "Read signed-in account")
+    _expect(call("/api/me"), 200, "Read signed-in account")
     library = "/api/me/saved-titles"
     for movie_id in (27205, 603):  # Inception and The Matrix.
-        detail = call(f"/api/catalog/movie/{movie_id}")
-        expect(detail, 200, "Open movie details")
-        if detail.json().get("id") != movie_id or not detail.json().get("name"):
+        collection = f"/api/me/collection?media_type=movie&tmdb_id={movie_id}"
+        if _read(call, collection, "Check for existing movie activity")["items"]:
+            continue
+        detail = _read(call, f"/api/catalog/movie/{movie_id}", "Open movie details")
+        if detail.get("id") != movie_id or not detail.get("name"):
             raise RuntimeError("Movie details returned an unexpected title.")
         created = call(library, method="POST", json_body={"media_type": "movie", "tmdb_id": movie_id, "status": "watchlist"})
         if created.status == 409 and created.json().get("error") == "duplicate_title":
             continue
-        expect(created, 201, "Save movie to the disposable account’s library")
+        _expect(created, 201, "Save movie to the disposable account’s library")
         break
     else:
-        raise RuntimeError("Both smoke-test titles are already saved in the disposable account.")
+        raise RuntimeError("Both smoke-test titles already have activity in the disposable account.")
     entry_id = UUID(created.json()["id"])
     watchlist = f"{library}?media_type=movie&status=watchlist"
     try:
-        response = call(watchlist)
-        expect(response, 200, "Reload watchlist")
-        if not any(item.get("id") == str(entry_id) and item.get("tmdb_id") == movie_id for item in response.json()["items"]):
+        items = _read(call, watchlist, "Reload watchlist")["items"]
+        if not any(item.get("id") == str(entry_id) and item.get("tmdb_id") == movie_id for item in items):
             raise RuntimeError("The saved movie was missing from the reloaded watchlist.")
+        _check_tracking(call, movie_id)
+        if not any(item.get("id") == str(entry_id) for item in _read(call, watchlist, "Read restored watchlist")["items"]):
+            raise RuntimeError("Undo did not restore the temporary watchlist entry.")
     finally:
-        expect(call(f"{library}/{entry_id}", method="DELETE"), 204, "Clean up the saved movie")
-        cleaned = call(watchlist)
-        expect(cleaned, 200, "Verify watchlist cleanup")
-        if any(item.get("id") == str(entry_id) for item in cleaned.json()["items"]):
+        _expect(call(f"{library}/{entry_id}", method="DELETE"), 204, "Clean up the saved movie")
+        cleaned = _read(call, watchlist, "Verify watchlist cleanup")["items"]
+        if any(item.get("id") == str(entry_id) for item in cleaned):
             raise RuntimeError("The temporary entry was still present after cleanup.")
 
 
