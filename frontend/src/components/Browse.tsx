@@ -33,11 +33,14 @@ export function usePicks() {
   const kept = selection?.source === source && selection.page === source.page && selection.streaming === streaming
     ? selection : undefined;
   const home = ready ? kept?.base ?? source.picks(streaming) : undefined;
-  const ranked = ready && token && source.page === 1 ? kept?.ranked ?? source.picks(streaming, true) : undefined;
+  const ranked = ready && token ? kept?.ranked ?? source.picks(streaming, true) : undefined;
   const base = usePage(home, 0, !kept);
   const personal = usePage(ranked, 0, !kept);
-  const movie = useMemo(() => shelvesFor("movie", base.data, personal.data, kept?.movie), [base.data, personal.data, kept]);
-  const tv = useMemo(() => shelvesFor("tv", base.data, personal.data, kept?.tv), [base.data, personal.data, kept]);
+  const rotation = source.rotation?.streaming === streaming ? source.rotation : undefined;
+  // Avoid flashing the old personalized picks while waiting for the new catalog window.
+  const matches = rotation && base.loading ? undefined : personal.data;
+  const movie = useMemo(() => shelvesFor("movie", base.data, matches, kept?.movie, rotation), [base.data, matches, kept, rotation]);
+  const tv = useMemo(() => shelvesFor("tv", base.data, matches, kept?.tv, rotation), [base.data, matches, kept, rotation]);
   const needsServices = base.error instanceof ApiError && base.error.code === "no_streaming_services";
   const incomplete = base.data?.availability_incomplete || base.data?.incomplete;
   const pending = !ready || base.loading || personal.loading;
@@ -47,7 +50,7 @@ export function usePicks() {
       setSelection({ source, page: source.page, streaming, base: home, ranked, movie, tv });
     }
   }
-  function refresh() { setSelection(undefined); setPage(source.randomize()); }
+  function refresh() { setSelection(undefined); setPage(source.randomize([movie, tv], streaming)); }
   function retry() { setSelection(undefined); base.retry(); personal.retry(); }
   const toggle = token ? <ServicesFilterToggle compact enabled={streaming}
     onChange={value => { setSelection(undefined); services?.setEnabled(value); }} />

@@ -3,15 +3,24 @@ import { createPageCache } from "./pageCache";
 import { publicHomePicks, type MediaType, type Recommendation, type RecommendationPage, type TitleSummary } from "./social";
 import { titleKey } from "./tracking";
 
+type Shelves = { all: TitleSummary[]; main: TitleSummary[]; gems: TitleSummary[] };
+type Rotation = { seed: number; recent: Set<string>; streaming: boolean };
+
 export function createDiscovery(token: string | null) {
   let page = 1;
+  let rotation: Rotation | undefined;
   const shelves = new Map<string, ReturnType<typeof createPageCache<RecommendationPage>>>();
   const trending = createPageCache(() => api<{ items: TitleSummary[] }>("/api/catalog/trending"));
   return {
     trending,
     get page() { return page; },
-    randomize() {
+    get rotation() { return rotation; },
+    randomize(current: Shelves[], streaming: boolean) {
       const random = crypto.getRandomValues(new Uint32Array(1))[0];
+      // Remember only the first screen of the last set. Refresh never permanently hides a title.
+      const recent = new Set(current.flatMap(shelf =>
+        [...shelf.main.slice(0, 8), ...shelf.gems.slice(0, 8)].map(titleKey)));
+      rotation = { seed: random, recent, streaming };
       // Choose a new window, allowing titles from earlier refreshes to resurface.
       page = 1 + ((page + random % 7) % 8);
       return page;
@@ -50,17 +59,40 @@ function explanation(item: Recommendation) {
   return undefined;
 }
 
-type Shelves = { all: TitleSummary[]; main: TitleSummary[]; gems: TitleSummary[] };
+function rotate(choices: TitleSummary[], { seed, recent }: Rotation) {
+  // Keep the ranking useful while mixing nearby candidates. Derive a stable offset per
+  // title so a delayed response or a React render doesn't draw another random order.
+  return choices.map((item, index) => {
+    let offset = Math.imul(item.id ^ seed, 0x45d9f3b);
+    offset = Math.imul(offset ^ offset >>> 16, 0x45d9f3b);
+    const noise = (offset >>> 0) / 0x100000000;
+    return { item, seen: Number(recent.has(titleKey(item))), rank: index + noise * 12 };
+  }).sort((a, b) => a.seen - b.seen || a.rank - b.rank).map(row => row.item);
+}
 
-export function shelvesFor(media: MediaType, page?: RecommendationPage, ranked?: RecommendationPage, keep?: Shelves): Shelves {
+export function shelvesFor(media: MediaType, page?: RecommendationPage, ranked?: RecommendationPage,
+  keep?: Shelves, rotation?: Rotation): Shelves {
   const choices = new Map<string, TitleSummary>();
+  const rows = page?.rows?.filter(row => row.media_type === media) ?? [];
+  const hasResults = page?.items?.some(item => item.media_type === media) || rows.some(row => row.items.length);
+  const reasons = new Map<string, string>();
   function add(title: TitleSummary) {
-    if (title.media_type === media && !choices.has(titleKey(title))) choices.set(titleKey(title), title);
+    const key = titleKey(title);
+    if (title.media_type === media && !choices.has(key)) {
+      choices.set(key, { ...title, why: reasons.get(key) || title.why });
+    }
   }
-  for (const item of [...(ranked?.items ?? []), ...(page?.items ?? [])]) {
+  for (const item of ranked?.items ?? []) {
+    const why = explanation(item);
+    if (why) reasons.set(titleKey(item), why);
+    // A visible match gets another turn when the fresh catalog also supplies it.
+    // Keep the match as a fallback when this media type has no fresh results.
+    if (hasResults && rotation?.recent.has(titleKey(item))) continue;
+    add(item);
+  }
+  for (const item of page?.items ?? []) {
     add({ ...item, why: explanation(item) });
   }
-  const rows = page?.rows?.filter(row => row.media_type === media) ?? [];
   // Interleave genres so the first eight posters don't all come from one row.
   for (let i = 0; i < Math.max(0, ...rows.map(row => row.items.length)); i++) {
     for (const row of rows) {
@@ -70,12 +102,13 @@ export function shelvesFor(media: MediaType, page?: RecommendationPage, ranked?:
         : `Popular in ${row.genre.toLowerCase()} right now.` });
     }
   }
-  const all = [...choices.values()];
+  const all = rotation ? rotate([...choices.values()], rotation) : [...choices.values()];
   const mainCount = Math.min(8, Math.ceil(all.length / 2));
   // Favor well-rated titles with a smaller audience in the second shelf.
   const merit = (item: TitleSummary) => (item.tmdb_vote_average ?? 5)
     - Math.log10(1 + (item.popularity ?? item.vote_count ?? 0)) * 0.65;
-  const gems = all.slice(mainCount).sort((a, b) => merit(b) - merit(a));
+  const recent = (item: TitleSummary) => Number(rotation?.recent.has(titleKey(item)) ?? false);
+  const gems = all.slice(mainCount).sort((a, b) => recent(a) - recent(b) || merit(b) - merit(a));
   const gemCount = Math.min(Math.ceil(gems.length / 2), 16);
   const gemKeys = new Set(gems.slice(0, gemCount).map(titleKey));
   const main = all.filter(item => !gemKeys.has(titleKey(item)));
