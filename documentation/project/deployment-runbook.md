@@ -108,9 +108,9 @@ options and JustWatch attribution without horizontal overflow. The mobile title-
 and kept the shared profile destination when a guest selected **View shared
 profile**. [Visitor acceptance card](https://trello.com/c/S4RTAes7)
 
-The manual development smoke run passed its public checks. It exited with code
-2 because the signed-in check requires all four disposable-account secrets.
-Hosted library persistence remains unverified. [GitHub Actions run](https://github.com/Jnuso/OdinStream/actions/runs/46960809669)
+The [earlier manual run](https://github.com/Jnuso/OdinStream/actions/runs/46960809669) lacked disposable-account configuration. The [subsequent development check](https://github.com/Jnuso/OdinStream/actions/runs/52940251845) passed both the public and signed-in checks, including adding, reading and removing a temporary watchlist title. Hosted email confirmation and recovery have a separate [verification guide](email-delivery.md).
+
+For frontend changes, open the [tour](https://odinstreamtest.onrender.com/tour.html) in a fresh browser context. Seek to Statistics and use **Try the demo**. Confirm that *Signal North* opens, **Demo → Reset sample data** restores the initial state and the standalone video loads without a backend request. The [walkthrough](demo-script.md) has the remaining steps.
 
 For the signed-in viewer smoke test, set `SMOKE_SUPABASE_URL`,
 `SMOKE_SUPABASE_PUBLISHABLE_KEY`, `SMOKE_TEST_EMAIL`, and `SMOKE_TEST_PASSWORD`

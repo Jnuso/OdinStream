@@ -2,7 +2,16 @@
 
 Internal design notes · Rounds 1–6
 
-This record describes the proposed experience. The [API contract](../api-contract.md) documents existing behavior. Review full-scale desktop and mobile Figma mockups before implementation. The implementation backlog comes later.
+This document preserves the design discussions and alternatives. See the [API contract](../api-contract.md) for implemented behavior and the [sample library](https://odinstreamtest.onrender.com/?demo=1#/home) to try the current build.
+
+## Current review
+
+[Page 12 of the design board](https://www.figma.com/design/gsQkdbuUQy34mEc3pmatkS/OdinStream-Design-review?node-id=55-7397) pairs desktop and phone examples. Compare them with the [recording](https://odinstreamtest.onrender.com/tour.html) before choosing the final treatment.
+
+- **A and B** compare five stars plus a precise number with a number-first control. The current build tries A. A half star is one point on the ten-point scale. The numeric field accepts tenths.
+- **C** shows the optional details panel after a watch. The viewer can close it immediately or save a rating, note and watch date.
+- **D** explores a season score. That decision remains open. The current show score uses a manual override or the mean of rated episodes. Keep the episode-only alternative below available for comparison.
+- **E and F** cover selecting episodes and undoing the log. The first version accepts up to 100 distinct episodes of one season per batch, all with the same watch date. Each play is editable. Approximate dates and full-series rewatch sessions remain future work.
 
 ## Direction
 

@@ -1,65 +1,78 @@
 # OdinStream
 
-OdinStream is a movie and TV tracker built with React, TypeScript, FastAPI, PostgreSQL, Supabase Auth, and TMDB. Visitors can browse titles and select a country for watch options. Signed-in viewers can maintain a library, track episodes, publish spoiler-marked reviews, follow public or private profiles, share titles with friends, and get personalized recommendations.
+A movie and TV tracker for remembering what you watched, where you left off and what to try next.
 
-## Main features
+**[Try the interactive demo](https://odinstreamtest.onrender.com/?demo=1#/home)** · **[Watch the 74-second tour](https://odinstreamtest.onrender.com/tour.html)** · [Explore the code on develop](https://github.com/Jnuso/OdinStream/tree/develop)
 
-- **Search**: one box for movies, shows, cast and crew, and other users (by name or @handle), with an optional filter for your streaming services.
-- **Title pages**: details, where to stream, rent or buy in any country, theatrical status, the TMDB rating, reviews, and sharing.
-- **Library**: Watching, Watchlist and Watched shelves; pause or stop a show; Letterboxd and Trakt import with a match preview; viewing stats.
-- **Episode tracking**: mark single episodes or whole seasons; the next episode appears in Up next on Home.
-- **Ratings and reviews**: half-star ratings, spoiler-marked reviews, and episode reviews.
-- **Picks**: personal recommendations from favorite genres, titles, cast and crew, ratings and history, with a reason on each and an "On my services" filter.
-- **Community**: Following and Everyone review feeds, upvotes and reports, and private messages between mutual followers that can carry a movie, show or episode.
-- **Profiles**: public or private visibility, follow requests, block and mute, favorites, and account deletion.
-- **Sign-in**: email and password, or Google.
+<a href="https://odinstreamtest.onrender.com/?demo=1#/home"><img src="frontend/public/tour.webp" width="75%" alt="Desktop Home with Continue watching above two rows of movie picks"></a>
+<a href="https://odinstreamtest.onrender.com/?demo=1#/library"><img src="documentation/project/screenshots/library.webp" width="21.7%" alt="Mobile Library with Watchlist, individual watches, ratings and a link to Statistics"></a>
 
-## Technologies
+**Try it in a minute.** Open *Signal North*, see why it was picked, then choose **Log watch**. Add an optional 8.3/10 and a private note. Mark the next episode of *The Annex* watched. Open **Library** to see both entries, then **Statistics** for your viewing totals. [Follow the complete walkthrough](documentation/project/demo-script.md).
 
-- **Frontend**: React 19, TypeScript, Vite, Vitest and Testing Library, Playwright.
-- **Backend**: Python 3.12, FastAPI, psycopg, unittest.
-- **Database and auth**: Supabase (PostgreSQL with row-level security, Supabase Auth), pgTAP tests.
-- **External data**: TMDB API; watch availability from JustWatch via TMDB.
-- **Hosting and CI**: Render (static site and web service), GitHub Actions.
+The demo uses fictional titles, people and streaming options. Changes stay in the current tab. Choose **Demo → Reset sample data** to start over. Both the demo and recording work without an account or a running API.
+
+## What you can do
+
+- **Log individual watches.** A rewatch gets its own date, score and note. Undo can remove that repeat while preserving the original. Log several episodes together and edit them individually later.
+- **Keep your place.** Continue watching puts the most recently watched show first. Skipping an episode leaves a gap in history. Hiding a show keeps its history intact. Watching another episode brings it back when there’s more to watch.
+- **Rate on your terms.** Use five stars or enter a score from 1 to 10 in tenths. A show can have its own score or display an average of rated episodes. Publishing a review is a separate action.
+- **Find the next watch.** Search for movies, shows, actors or directors. Open a preview for the synopsis, reason for the pick, cast and viewing options. Filter by your services or refresh the lineup.
+- **Explore your library.** Browse your watchlist, history, ratings and favorites. Statistics breaks down watch time, genres, ratings and rewatches.
+
+The [connected app](https://odinstreamtest.onrender.com/) also supports importing Letterboxd and Trakt data, profiles, reviews, follows and messages. The personal tracker is the focus of this iteration.
+
+## How it works
+
+```mermaid
+flowchart LR
+  UI["React 19 · TypeScript · Vite"]
+  UI <-->|Sign in and refresh| Auth["Supabase Auth"]
+  UI -->|Bearer token for personal data| API["FastAPI · Python"]
+  Auth -->|Signing keys| API
+  API <-->|Viewer-scoped queries| DB["PostgreSQL · Row-level security"]
+  API <-->|Titles, credits and availability| TMDB["TMDB · JustWatch data"]
+  UI -. Demo only .-> Sample["Fictional catalog · Tab storage"]
+```
+
+The [API](documentation/project/api-contract.md) verifies sign-in tokens and catalog IDs and scopes private reads and writes to the signed-in viewer. Episode batches run in one transaction. Stable request IDs make a retry safe. The [sample library](frontend/src/demo) uses the same screens with a local data source and a simplified ranking model.
+
+### How picks change
+
+The [ranker](backend/app/recommendation_signals.py) combines favorites, activity, cast and crew, and genre preferences. A recent 8/10 or higher can seed similar titles. A 6/10 gives the genre a small boost on Home. A score of 4/10 or below can count against similar picks even when the viewer finished the show. Explicit scores override inferences from watch history. A watchlist entry is a weaker sign of interest.
+
+[Home](backend/app/recommendations.py) uses U.S. subscription data for **On my services**. Refresh rotates relevant picks, temporarily lowering recently shown titles so they can return later. Title pages also support other countries. Recommendation quality has been checked with fixtures and sample sessions. Viewer satisfaction has yet to be measured.
+
+## Engineering contributions
+
+OdinStream is a team project. [Jnuso’s tracker work on develop](https://github.com/Jnuso/OdinStream/compare/98cd6bd...258fe2c) includes the [responsive redesign](https://github.com/Jnuso/OdinStream/commit/be127b2), [episode progress](https://github.com/Jnuso/OdinStream/commit/a6eb848), [batch logging and undo](https://github.com/Jnuso/OdinStream/commit/fff08e6), [recommendation rotation](https://github.com/Jnuso/OdinStream/commit/0ffe1d6) and [account-free demo](https://github.com/Jnuso/OdinStream/commit/02b3093).
+
+[Loading secondary screens on demand](https://github.com/Jnuso/OdinStream/commit/1a4ebcd) helped reduce the initial uncompressed JavaScript by **21.9%** between the two builds, from 721,517 bytes at `186bab6` to 563,516 at `258fe2c`. Both builds used identical dependencies and public configuration placeholders. [Measurement details](frontend/README.md#measuring-the-initial-download) explain what the comparison includes.
 
 ## Run locally
 
-1. Install a supported Node.js LTS release (22.12+ or 24) and Python 3.10+; the local demo seed requires Python 3.11+.
-2. Follow [database setup](supabase/README.md) to start the pinned Supabase CLI with Docker and apply migrations. Use a dedicated least-privilege backend login.
-3. Follow [backend setup](backend/README.md) to create a virtual environment, install dependencies, configure the API process environment, and start FastAPI on port 8000.
-4. Follow [frontend setup](frontend/README.md) to install dependencies and configure the public Supabase URL and publishable key, then run `npm run dev` from `frontend`.
+For the demo or tour, install Node.js 22.12+ or 24 and run the following commands.
 
-Use [.env.example](.env.example) as a configuration reference. The backend does not automatically load the root `.env`. Keep database credentials, Supabase secret keys, and the TMDB token on the server. Local authentication email is captured on port 54324.
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [the local demo](http://localhost:5173/?demo=1#/home) or [the local tour](http://localhost:5173/tour.html). Use the port printed by Vite if it differs.
+
+For live catalog data and accounts, use Python 3.12 and Docker. Follow the [Supabase setup](supabase/README.md), [FastAPI setup](backend/README.md) and [frontend configuration](frontend/README.md). The root [environment example](.env.example) lists the settings. Keep the database credentials, Supabase secret key and TMDB token on the server. [Local demo viewers](backend/scripts/seed_demo.py) are optional for testing account features.
 
 ## Verify changes
 
-From `frontend`, run `npm test`, `npm run lint`, and `npm run build`. From `backend`, install `requirements-test.txt` and run `python -m unittest discover -s tests -v` using the virtual environment. For database changes, follow the pinned Docker/Supabase commands in the database guide and run `supabase test db` before review.
+| Location | Checks |
+| --- | --- |
+| `frontend` | `npm test`, `npm run lint`, `npm run build` and [Playwright browser tests](frontend/README.md#browser-checks) |
+| `backend` | Install `requirements-test.txt` and run `python -m unittest discover -s tests -v` |
+| Local Supabase | [Database tests](supabase/README.md) and [isolated Auth, SQL and privacy tests](backend/README.md#local-auth-and-database-integration) |
+| Hosted development | [Deployment and smoke checks](documentation/project/deployment-runbook.md) and [email verification](documentation/project/email-delivery.md) |
 
-The backend unit tests use mocked integrations. The [opt-in local integration suite](backend/README.md#local-auth-and-database-integration) checks real local Auth, SQL, RLS, persistence, captured confirmation/recovery emails, and deletion cascades using isolated generated accounts. It also runs in CI without hosted secrets. The [deployment runbook](documentation/project/deployment-runbook.md) includes public and authenticated hosted smoke checks. The [email guide](documentation/project/email-delivery.md) lists hosted confirmation and recovery checks.
+The hosted API may take time to wake up after inactivity. Email delivery has rate limits and Google sign-in is limited to test users. Tracking is manual. Catalog metadata and images come from TMDB, with watch availability from JustWatch via TMDB. Listings can change or be incomplete.
 
-## Sample data
+[Design decisions](documentation/project/design/README.md) · [Project scope](documentation/project/README.md) · [Backlog](documentation/project/develop-backlog-and-recommendation-plan.md) · [Handoff](documentation/project/handoff.md) · [Contribution guide](AGENTS.md)
 
-The app needs no sample data: anyone can register and start searching. For local development, `backend/scripts/seed_demo.py` creates three demo viewers (`odin_demo_maya`, `odin_demo_eli`, `odin_demo_nora`) with preferences, saved titles and follows in the **local** Supabase stack. It generates random passwords and writes them to the git-ignored `.secrets/odinstream-demo.json`; no passwords are stored in this repository.
-
-## Known limitations
-
-- The "On my services" filter and recommendations use U.S. streaming availability; other countries are supported only on title pages.
-- Watch progress is entered by hand; there is no automatic tracking or new-episode notification.
-- The hosted API runs on Render's free tier, so the first request after a quiet period can take about 30 seconds.
-- Hosted sign-up confirmation uses Supabase's built-in email, which has a low hourly sending limit.
-- Google sign-in works only for accounts added as test users while the Google app is in testing mode.
-- Recommendation quality was checked with offline fixtures, not measured with real viewers.
-- Catalog and availability data come from TMDB and JustWatch and can change or be missing for some titles.
-
-## Project references
-
-- [Current work and verification](documentation/project/develop-backlog-and-recommendation-plan.md)
-- [API contract](documentation/project/api-contract.md)
-- [Handoff](documentation/project/handoff.md)
-- [Scope and user stories](documentation/project/README.md)
-- [Demo script](documentation/project/demo-script.md)
-- [Repository contribution guidance](AGENTS.md)
-
-The original proposal and draft backlog are planning history. Use the current work document and API contract to distinguish implemented behavior from outstanding acceptance work. Changes belong on feature branches; promotion to `main` requires a teammate's review. Deployment and secret configuration follow the runbook.
-
-Catalog metadata and images come from TMDB; regional watch availability is provided by JustWatch via TMDB. Discover’s service filter and recommendations use U.S. availability. Availability can change and is not guaranteed.
+Changes to `main` require a teammate’s review.

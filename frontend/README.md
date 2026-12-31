@@ -15,7 +15,7 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. During local development, Discover calls the FastAPI backend at `http://127.0.0.1:8000` by default; production builds default to the same origin. Set `VITE_API_BASE_URL` to the backend origin if different; use HTTPS outside local development. Configure the backend's TMDB token as described in `backend/README.md`. For account and library features, configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in an ignored `frontend/.env.local` file and restart Vite. Use only the public/publishable key, never a service-role or secret key. Configure the frontend origin in Supabase Auth's redirect allow-list; email confirmation and password reset require email delivery. Local Supabase development captures messages in Inbucket at `http://127.0.0.1:54324`. See [the email delivery verification guide](../documentation/project/email-delivery.md) for hosted checks.
+Open the local URL printed by Vite. When connected, Discover calls the FastAPI backend at `http://127.0.0.1:8000` by default; production builds default to the same origin. Set `VITE_API_BASE_URL` to the backend origin if different; use HTTPS outside local development. Configure the backend's TMDB token as described in `backend/README.md`. For account and library features, configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in an ignored `frontend/.env.local` file and restart Vite. Use only the public/publishable key, never a service-role or secret key. Configure the frontend origin in Supabase Auth's redirect allow-list; email confirmation and password reset require email delivery. Local Supabase development captures messages in Inbucket at `http://127.0.0.1:54324`. See [the email delivery verification guide](../documentation/project/email-delivery.md) for hosted checks.
 
 ## Checks and production preview
 
@@ -29,6 +29,34 @@ npm run preview
 The build runs TypeScript checking and writes production assets to `dist/`. Both `dist/` and `node_modules/` are ignored by Git.
 
 `npm test` includes axe checks for navigation, onboarding, and dialogs, plus keyboard checks for dialog focus and cancellation. Run axe in a browser for rendered color contrast. [axe-core browser support](https://github.com/dequelabs/axe-core#supported-browsers)
+
+## Demo and recording
+
+After `npm run dev`, append `/?demo=1#/home` or `/tour.html` to the Vite origin. Both work without credentials. The demo loads the same React screens with [sample data](src/demo). Its watch history stays in session storage for this tab. Use **Demo → Reset sample data** to replay the [walkthrough](../documentation/project/demo-script.md) or **Exit demo** for the connected app.
+
+The [tour](tour.html) is a separate Vite entry with native video controls, captions in the recording and a transcript with chapter links. Keep the video and poster outside the main app’s import graph. When updating the recording, check all six timestamps and the mobile layout. A fresh browser should reach the first chapter without an API request.
+
+## Browser checks
+
+Run `npx playwright install chromium` once, then `npm run test:e2e`. Set `ODIN_CHROMIUM_PATH` to use an existing Chromium-compatible browser. The suite starts its own development server on 127.0.0.1:5182. The phone project emulates an iPhone viewport in Chromium.
+
+## Measuring the initial download
+
+[The build check](scripts/verify-build.mjs) verifies the files referenced by each generated HTML entry and sums the uncompressed sizes of the distinct JavaScript files listed in script and preload tags. It runs at the end of `npm run build`. It excludes lazy chunks, images, fonts, CSS, video and later network activity. Page-load time is a separate measurement.
+
+| Revision | Main entry | Tour entry |
+| --- | ---: | ---: |
+| [Before route splitting](https://github.com/Jnuso/OdinStream/commit/186bab6) | 721,517 B | — |
+| [With the tracking demo and tour](https://github.com/Jnuso/OdinStream/commit/258fe2c) | 563,516 B | 1,238 B |
+
+Both production bundles used the same lockfile, Node 24.19.0, npm 11.17.0 and the Vite build with the following public placeholders. Use a clean checkout and leave error reporting unset. An unconfigured build can omit the Supabase client, which makes its result unsuitable for comparison.
+
+```sh
+VITE_SUPABASE_URL=https://example.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=example-publishable-key
+```
+
+To repeat the measurement, put these values in the isolated checkout’s `frontend/.env.local`, run `npm ci` and `npm run build` from `frontend`, then compare the printed totals. For the older revision, inspect the size of the single script in `dist/index.html`. The difference was 158,001 bytes, or 21.9%.
 
 ## Install on a phone
 

@@ -2,7 +2,7 @@
 
 ## Personal tracking redesign
 
-See [product decisions and Figma comparisons](personal-tracking-redesign.md) for the proposed redesign, open questions and alternatives to revisit.
+See [product decisions and Figma comparisons](personal-tracking-redesign.md) for the implementation status, open questions and alternatives to revisit.
 
 [Open the new review board in Figma](https://www.figma.com/design/gsQkdbuUQy34mEc3pmatkS/OdinStream-Design-review?node-id=5-2). Review one page at a time. Desktop is on the left and mobile on the right. The titles, artwork, provider listings, scores and cast are illustrative.
 
@@ -20,6 +20,7 @@ See [product decisions and Figma comparisons](personal-tracking-redesign.md) for
 | [09 Global search](https://www.figma.com/design/gsQkdbuUQy34mEc3pmatkS/OdinStream-Design-review?node-id=8-2911) | Approved C combines quick matches with full results. Search movies, TV shows, actors and directors. |
 | [10 Components](https://www.figma.com/design/gsQkdbuUQy34mEc3pmatkS/OdinStream-Design-review?node-id=4-2) | Editable local components and brand assets |
 | [11 Home, Discover & Library](https://www.figma.com/design/gsQkdbuUQy34mEc3pmatkS/OdinStream-Design-review?node-id=24-33) | Compact Home A, cinematic Discover B, a Library overview with full collections and a separate Statistics page |
+| [12 Logging and ratings](https://www.figma.com/design/gsQkdbuUQy34mEc3pmatkS/OdinStream-Design-review?node-id=55-7397) | Compare A’s five stars and editable score to B’s number-first control. C covers a quick log, D explores season ratings, E covers a multi-episode log and F shows undo. Separate season scores are still a design option. |
 
 ### Interactive comparisons
 
