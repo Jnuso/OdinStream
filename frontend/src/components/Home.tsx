@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cachedCatalog, catalogImageUrl } from "../data/catalogCache";
 import type { createLibraryCache, SavedEntry } from "../data/libraryCache";
-import { useServicesFilter } from "./ServicesFilter";
+import { useServicesFilter } from "./ServicesFilterContext";
 import type { createRecommendationCaches, TitleSummary } from "../data/social";
 import Picks from "./Picks";
 import RouteLink from "./RouteLink";

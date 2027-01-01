@@ -6,7 +6,7 @@ import { goBack, navigateRoute } from "../data/navigation";
 import type { SearchRoute } from "../data/routes";
 import { genres, roleFor, useMatchesFor } from "../data/search";
 import { SearchCategories } from "../components/SearchEntry";
-import { useServicesFilter } from "../components/ServicesFilter";
+import { useServicesFilter } from "../components/ServicesFilterContext";
 import { PosterShelf } from "../components/Browse";
 import Modal from "../components/Modal";
 import RouteLink from "../components/RouteLink";

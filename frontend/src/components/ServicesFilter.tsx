@@ -1,9 +1,7 @@
-import { createContext, useContext, useEffect, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import type { createPreferencesCache } from "../data/preferencesCache";
 import { isDemo } from "../data/demoMode";
-
-type ServicesFilter = { enabled: boolean; setEnabled: (enabled: boolean) => void; ready: boolean };
-const ServicesFilterContext = createContext<ServicesFilter | null>(null);
+import { ServicesFilterContext } from "./ServicesFilterContext";
 
 export function ServicesFilterProvider({ viewerId, preferences, children }: {
   viewerId: string; preferences?: ReturnType<typeof createPreferencesCache>; children: ReactNode;
@@ -33,10 +31,6 @@ export function ServicesFilterProvider({ viewerId, preferences, children }: {
   return <ServicesFilterContext value={{ enabled, setEnabled, ready: choice !== undefined || ready }}>
     {children}
   </ServicesFilterContext>;
-}
-
-export function useServicesFilter() {
-  return useContext(ServicesFilterContext);
 }
 
 export function ServicesFilterToggle({ enabled, onChange, disabled, compact, buttonRef }: {

@@ -1,6 +1,7 @@
 import { useAppContext } from "../AppContext";
 import { DEMO_URL } from "../data/demoMode";
-import { PosterShelf, usePicks } from "../components/Browse";
+import { PosterShelf } from "../components/Browse";
+import { usePicks } from "../components/usePicks";
 import ContinueWatching from "../components/ContinueWatching";
 import { Artwork, MoreButton, PreviewLink } from "../components/MediaCard";
 import { useTracking } from "../components/TrackingContext";
@@ -36,14 +37,17 @@ export default function HomePage() {
   return <div className="personal-page personal-home" onClickCapture={picks.preserve} onFocusCapture={picks.preserve}>
     <h1 className="sr-only">Home</h1>
     {signedIn ? <ContinueWatching /> : <div className="quiet-state welcome-login">
-      <span>Track movies and shows, rate every watch and find your next favorite.</span>
+      <span>Track movies and shows, add ratings and find your next favorite.</span>
       <div className="controls-line">
         <a className="primary" href={DEMO_URL}>Try the demo</a>
         <a className="link-action" href="/tour.html">Watch the tour</a>
-        <RouteLink className="link-action" to={{ name: "account" }}>Sign in</RouteLink>
       </div>
     </div>}
-    {(["movie", "tv"] as const).map(media => {
+    {picks.unavailable ? <>
+      {signedIn && <div className="controls-line">{picks.toggle}</div>}
+      {picks.message}
+      {signedIn && <><WatchlistShelf media="movie" /><WatchlistShelf media="tv" /></>}
+    </> : (["movie", "tv"] as const).map(media => {
       const movies = media === "movie";
       const section = movies ? "Movies" : "TV shows";
       const gems = movies ? "Movie hidden gems" : "TV hidden gems";

@@ -8,7 +8,8 @@ import { useTitleDetails } from "./useTitlePageData";
 import { useTracking } from "../components/TrackingContext";
 import { titleMeta } from "../data/titleMeta";
 import { Artwork, PreviewLink, QueueButton } from "../components/MediaCard";
-import { usePicks, MediaFilters, PosterShelf } from "../components/Browse";
+import { MediaFilters, PosterShelf } from "../components/Browse";
+import { usePicks } from "../components/usePicks";
 import RouteLink from "../components/RouteLink";
 import Skeleton from "../components/Skeleton";
 
@@ -46,6 +47,7 @@ export default function DiscoverPage({ route }: { route: DiscoverRoute }) {
   const trendLabel = picks.streaming ? "On your services" : "Trending now";
   const title = shelf === "gems" ? `${media === "tv" ? "TV" : media === "movie" ? "Movie" : ""} hidden gems`.trim()
     : shelf === "trending" ? trendLabel : groupTitle;
+  const showTrending = shelf === "trending" && !picks.streaming;
   const items = shelf === "trending" ? trends : shelf === "gems" ?
     media ? picks[media].gems : [...picks.movie.gems, ...picks.tv.gems] : pool;
   return <div className="personal-page discover-page" onClickCapture={picks.preserve} onFocusCapture={picks.preserve}>
@@ -61,11 +63,12 @@ export default function DiscoverPage({ route }: { route: DiscoverRoute }) {
       <MediaFilters value={media} change={value => navigateRoute({ ...route, media: value })} />
       {picks.toggle}
     </div>
-    {picks.message}
-    {trending.error && <p className="quiet-state" role="alert">Trending titles couldn’t load.
+    {!showTrending && picks.message}
+    {trending.error && (!shelf || showTrending) && <p className="quiet-state" role="alert">Trending titles couldn’t load.
       <button className="link-action" onClick={trending.retry}>Retry</button></p>}
-    {shelf ? <PosterShelf items={items} label={title} variant="label" grid waking
-      loading={shelf === "trending" && !picks.streaming ? trending.loading : picks.pending} /> : <>
+    {shelf ? (showTrending ? !trending.error || !!items.length : !picks.unavailable) &&
+      <PosterShelf items={items} label={title} variant="label" grid waking
+        loading={showTrending ? trending.loading : picks.pending} /> : <>
       {(trending.loading || trends.some(other)) && <section>
         <div className="shelf-heading"><h2>{trendLabel}</h2>
           <RouteLink className="link-action" to={{ ...route, shelf: "trending" }}>View all</RouteLink>
@@ -78,7 +81,7 @@ export default function DiscoverPage({ route }: { route: DiscoverRoute }) {
             </PreviewLink>)}
           </div>}
       </section>}
-      {(["movie", "tv"] as const).filter(type => !media || type === media).map(type => {
+      {!picks.unavailable && (["movie", "tv"] as const).filter(type => !media || type === media).map(type => {
         const label = type === "movie" ? "Films to explore" : "TV shows";
         return <section key={type}>
           <div className="shelf-heading"><h2>{label}</h2>

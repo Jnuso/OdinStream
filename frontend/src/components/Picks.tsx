@@ -1,6 +1,7 @@
 import RouteLink from "./RouteLink";
 import TitleTile from "./TitleTile";
-import { ServicesFilterToggle, useServicesFilter } from "./ServicesFilter";
+import { ServicesFilterToggle } from "./ServicesFilter";
+import { useServicesFilter } from "./ServicesFilterContext";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../data/api";
 import { createRecommendationCaches, publicHomePicks, type fetchRecommendations, type Recommendation, type RecommendationRow } from "../data/social";

@@ -82,6 +82,8 @@ it("keeps the public demo usable during a cold Home load and retries the failed 
   expect(screen.getByRole("status", { name: "Waking up the server…" })).toBeTruthy();
   await act(async () => fail(new Error("Try again.")));
   expect(screen.getByRole("link", { name: "Try the demo" })).toBe(demo);
+  expect(screen.getAllByRole("link", { name: "Sign in" })).toHaveLength(1);
+  expect(screen.queryByText("No matching titles yet.")).toBeNull();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry picks" })));
   expect(screen.getByRole("link", { name: "Preview Back online" })).toBeTruthy();
   expect(tries).toBe(2);

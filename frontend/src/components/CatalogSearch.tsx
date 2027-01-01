@@ -1,7 +1,8 @@
 import TitleTile from "./TitleTile";
 import type { SearchFilter } from "../data/routes";
 import { avatarColor, initials, searchProfiles, type Profile } from "../data/social";
-import { ServicesFilterToggle, useServicesFilter } from "./ServicesFilter";
+import { ServicesFilterToggle } from "./ServicesFilter";
+import { useServicesFilter } from "./ServicesFilterContext";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../data/api";
 import { prefetchTitle } from "../data/catalogCache";
