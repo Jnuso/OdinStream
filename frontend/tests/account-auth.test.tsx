@@ -5,7 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import Account from "../src/components/Account";
 
 const auth = vi.hoisted(() => ({
-  signInWithPassword: vi.fn(), signUp: vi.fn(), resetPasswordForEmail: vi.fn(), updateUser: vi.fn(), resend: vi.fn(),
+  signOut: vi.fn(), signInWithPassword: vi.fn(), signUp: vi.fn(), resetPasswordForEmail: vi.fn(), updateUser: vi.fn(), resend: vi.fn(),
 }));
 vi.mock("../src/data/auth", () => ({ supabase: { auth } }));
 const callbacks = { onClearCallbackError: vi.fn(), onRecoveryComplete: vi.fn(), onDeleted: vi.fn(), onSignedIn: vi.fn() };
@@ -37,7 +37,12 @@ it.each([
   expect(document.activeElement).toBe(submit);
   expect(submit.getAttribute("aria-disabled")).toBe("true");
   expect(field.matches(":disabled")).toBe(true);
-  if (mode !== "recovery") {
+  if (mode === "recovery") {
+    const cancel = screen.getByRole("button", { name: "Cancel and sign out" });
+    expect(cancel.matches(":disabled")).toBe(true);
+    fireEvent.click(cancel);
+    expect(auth.signOut).not.toHaveBeenCalled();
+  } else {
     expect((screen.getByRole("button", { name: mode === "reset" ? "Back to sign in" : "Forgot password?" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Resend confirmation" }));
     expect(auth.resend).not.toHaveBeenCalled();
@@ -117,4 +122,11 @@ it("keeps a failed reset request retryable with its email intact", async () => {
   fireEvent.click(submit);
   await screen.findByText("If the account exists, check your email for a password reset link.");
   expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
+});
+
+it("can abandon recovery without signing out other devices", async () => {
+  render(<Account {...callbacks} session={session("a")} recovery callbackError={null} />);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Cancel and sign out" })));
+  expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+  expect(callbacks.onRecoveryComplete).not.toHaveBeenCalled();
 });

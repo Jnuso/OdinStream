@@ -1,7 +1,7 @@
 import { AppContext } from "./AppContext";
 import { isDemo } from "./data/demoMode";
 import AppRoutes from "./AppRoutes";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { supabase } from "./data/auth";
 import { navigateRoute, useRoute } from "./data/navigation";
 import { useAppSession } from "./data/useAppSession";
@@ -25,11 +25,20 @@ const Setup = lazy(() => import("./components/Setup"));
 const LibraryImport = lazy(() => import("./components/LibraryImport"));
 const ReviewComposer = lazy(() => import("./components/ReviewComposer"));
 
-export default function App() {
+export default function App({ startup }: { startup?: Promise<void> | null }) {
+  if (startup) use(startup);
+  const auth = useAppSession();
   const { route } = useRoute();
+  // Discard drafts, dialogs and viewer caches together when accounts change.
+  return <ViewerApp key={auth.viewerId} auth={auth} route={route} />;
+}
+
+function ViewerApp({ auth, route }: {
+  auth: ReturnType<typeof useAppSession>;
+  route: ReturnType<typeof useRoute>["route"];
+}) {
   const returnProfile = route.name === "account" ? route.profile : undefined;
   const feed = route.name === "community" && route.tab === "everyone" ? "public" : "following";
-  const auth = useAppSession();
   const { session, token, viewerId, setupStatus, recovery } = auth;
   const caches = useAppCaches(token, viewerId, feed);
   const activeViewer = useRef(viewerId);
@@ -55,11 +64,6 @@ export default function App() {
       .catch(() => {});
     return () => { active = false; };
   }, [signedIn, viewerId, caches.profile.summary]);
-
-  useEffect(() => {
-    setComposer(null);
-    setImportOwner(null);
-  }, [viewerId]);
 
   useEffect(() => {
     if (!notice) return;
@@ -91,12 +95,15 @@ export default function App() {
   }
 
   const account = (embedded = false) => <Account key={`account-${viewerId || "guest"}`} session={session} recovery={recovery} callbackError={auth.authError}
-    embedded={embedded} onClearCallbackError={auth.dismissAuthError} onRecoveryComplete={auth.finishRecovery}
+    embedded={embedded} onClearCallbackError={auth.dismissAuthError}
+    onRecoveryComplete={() => { auth.finishRecovery(); setNotice("Password updated."); }}
     onSignedIn={() => { if (!returnProfile) navigateRoute({ name: "home" }); }} onDeleted={() => {
       void supabase?.auth.signOut({ scope: "local" });
       auth.clearSession();
       navigateRoute({ name: "home" });
     }} />;
+
+  if (recovery && token) return <Suspense fallback={<AccountStatus />}>{account()}</Suspense>;
 
   return <>
       <ServicesFilterProvider key={viewerId} viewerId={viewerId} preferences={caches.preferences}>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../data/auth";
 import { googleSignInEnabled, signInWithGoogle, usesOnlyExternalSignIn } from "../data/googleAuth";
@@ -110,11 +110,9 @@ export function AccountPreferences({ token, cache, onChange, onPersisted }: {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
-  const [reload, setReload] = useState(0);
-  const tokenRef = useRef(token);
-  tokenRef.current = token;
+  const [request, setRequest] = useState(() => preferences ? null : { token, cache });
   const cacheRef = useRef(cache);
-  cacheRef.current = cache;
+  useLayoutEffect(() => { cacheRef.current = cache; }, [cache]);
 
   useEffect(() => {
     mounted.current = true;
@@ -122,16 +120,13 @@ export function AccountPreferences({ token, cache, onChange, onPersisted }: {
   }, []);
 
   useEffect(() => {
+    if (!request) return;
     let active = true;
-    const currentCache = cacheRef.current;
-    const fresh = currentCache?.peekFresh();
-    if (fresh) { setPreferences(fresh); return; }
-    setPreferences(null); setError(""); setMessage("");
-    (currentCache?.load() ?? api<Preferences>("/api/me/preferences", tokenRef.current))
+    (request.cache?.load() ?? api<Preferences>("/api/me/preferences", request.token))
       .then(data => { if (active) setPreferences(data); })
       .catch(err => { if (active) setError(err instanceof Error ? err.message : "Could not load your taste."); });
     return () => { active = false; };
-  }, [reload]);
+  }, [request]);
 
   function updateChoices(key: keyof Preferences, update: (selected: string[]) => string[]) {
     setPreferences(previous => {
@@ -148,7 +143,7 @@ export function AccountPreferences({ token, cache, onChange, onPersisted }: {
     const savingCache = cacheRef.current;
     setSaving(true); setError(""); setMessage("");
     try {
-      const saved = await api<Preferences>("/api/me/preferences", tokenRef.current, { method: "PUT", body: JSON.stringify(preferences) });
+      const saved = await api<Preferences>("/api/me/preferences", token, { method: "PUT", body: JSON.stringify(preferences) });
       savingCache?.store(saved);
       // The keyed editor retains its account identity through token renewal.
       if (cacheRef.current !== savingCache) cacheRef.current?.store(saved);
@@ -180,7 +175,7 @@ export function AccountPreferences({ token, cache, onChange, onPersisted }: {
         {message && <p role="status">{message}</p>}
       </form>);
   else content = error
-    ? <button className="secondary" onClick={() => setReload(value => value + 1)}>Retry loading taste</button>
+    ? <button className="secondary" onClick={() => { setError(""); setRequest({ token, cache }); }}>Retry loading taste</button>
     : <Skeleton label="Loading taste…" variant="form" />;
   return <section className="account-preferences preferences"><h2>Genres and streaming services</h2>
     {error && <p className="form-error" role="alert">{error}</p>}
@@ -313,7 +308,8 @@ export default function Account({ session, recovery, callbackError, onClearCallb
   onSignedIn?: () => void;
   embedded?: boolean;
 }) {
-  const [mode, setMode] = useState<Mode>("signin");
+  const [formMode, setMode] = useState<Mode>("signin");
+  const mode = recovery ? "recovery" : formMode;
   const submitButton = useRef<HTMLButtonElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -328,7 +324,6 @@ export default function Account({ session, recovery, callbackError, onClearCallb
     return () => { mounted.current = false; };
   }, []);
 
-  useEffect(() => { if (recovery) setMode("recovery"); }, [recovery]);
   if (!supabase) return <p>Account access is not configured. Set the public Supabase URL and publishable key for the frontend.</p>;
   const client = supabase;
 
@@ -363,6 +358,22 @@ export default function Account({ session, recovery, callbackError, onClearCallb
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
 
+  async function cancelRecovery() {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await client.auth.signOut({ scope: "local" });
+      if (result.error) throw result.error;
+    } catch {
+      if (mounted.current) setError("Couldn’t sign out. Please try again.");
+    } finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
   async function resend() {
     if (pending.current || !email) return;
     pending.current = true;
@@ -391,7 +402,7 @@ export default function Account({ session, recovery, callbackError, onClearCallb
     }
   }
 
-  if (session && !recovery && mode !== "recovery") return <section className="account-page">
+  if (session && !recovery) return <section className="account-page">
     {!embedded && <div className="page-heading"><h1>Account settings</h1></div>}
     {callbackError && <p className="form-error" role="alert">{callbackError}</p>}
     <section className="account-preferences">
@@ -423,6 +434,8 @@ export default function Account({ session, recovery, callbackError, onClearCallb
           Continue with Google
         </button>
       </div>}
+      {mode === "recovery" && <button type="button" className="secondary" disabled={busy}
+        onClick={() => void cancelRecovery()}>Cancel and sign out</button>}
       {mode !== "recovery" && <div className="account-actions">
         <button className="secondary" disabled={busy} onClick={() => { setMode(mode === "signup" ? "signin" : "signup"); setError(""); setMessage(""); }}>{mode === "signup" ? "Sign in" : "Create account"}</button>
         <button className="secondary" disabled={busy} onClick={() => { setMode(mode === "reset" ? "signin" : "reset"); setError(""); setMessage(""); }}>{mode === "reset" ? "Back to sign in" : "Forgot password?"}</button>

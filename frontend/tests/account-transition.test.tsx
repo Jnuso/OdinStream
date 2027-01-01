@@ -133,6 +133,17 @@ it("keeps the new account's onboarding when the old account's save finishes", as
   expect((screen.getByLabelText("Username (required)") as HTMLInputElement).value).toBe("");
 });
 
+it("gives an unusable confirmation link a recovery path instead of opening Home", async () => {
+  window.history.replaceState(null, "", "/?code=expired");
+  mocks.api.mockResolvedValue({ items: [] });
+  render(<App />);
+  await act(async () => mocks.authChanged!("INITIAL_SESSION", null));
+  expect(await screen.findByText(/same browser where you requested it/)).toBeTruthy();
+  expect(window.location.search).toBe("");
+  expect(window.location.hash).toBe("#/account");
+  expect(screen.getByRole("button", { name: "Forgot password?" })).toBeTruthy();
+});
+
 it("clears the recovery password draft when a different account becomes active", async () => {
   mocks.api.mockImplementation(async path => path === "/api/me/setup" ? { setup_complete: true }
     : path === "/api/me/profile" ? { id: "test-user", display_name: "Viewer", handle: "viewer" }
@@ -140,6 +151,8 @@ it("clears the recovery password draft when a different account becomes active",
   render(<App />);
   await act(async () => mocks.authChanged!("PASSWORD_RECOVERY", session));
   fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "first-account-draft" } });
+  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(screen.getByRole("button", { name: "Cancel and sign out" })).toBeTruthy();
   await act(async () => mocks.authChanged!("PASSWORD_RECOVERY", {
     ...session, access_token: "second-token", user: { ...session.user, id: "second-user" },
   }));

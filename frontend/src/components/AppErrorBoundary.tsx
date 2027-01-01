@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from "react";
 import AccountLayout from "./AccountLayout";
+import { DEMO_URL, isDemo } from "../data/demoMode";
 
 export default class AppErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -17,6 +18,7 @@ export default class AppErrorBoundary extends Component<{ children: ReactNode },
       </div>
       <div className="setup-actions">
         <button type="button" className="primary" onClick={() => window.location.reload()}>Reload page</button>
+        {!isDemo && <a className="secondary" href={DEMO_URL}>Try the demo</a>}
       </div>
     </AccountLayout>;
   }

@@ -23,10 +23,19 @@ export function useAppSession() {
       window.history.replaceState(null, "", window.location.pathname + "#/account");
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     }
+    const hasCallback = new URLSearchParams(window.location.search).has("code");
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
       setAuthReady(true);
-      if (lastViewer.current !== nextSession?.user.id) setRecovery(false);
+      if (lastViewer.current !== nextSession?.user.id) {
+        setRecovery(false);
+        setSetup(null);
+      }
+      if (event === "INITIAL_SESSION" && hasCallback && !nextSession) {
+        setAuthError("This link couldn't be verified. Open a new link in the same browser where you requested it.");
+        window.history.replaceState(null, "", window.location.pathname + "#/account");
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      }
       lastViewer.current = nextSession?.user.id;
       if (event === "PASSWORD_RECOVERY") {
         setRecovery(true);
@@ -37,11 +46,8 @@ export function useAppSession() {
   }, []);
 
   useEffect(() => {
-    if (isDemo) return;
-    if (!token || !viewerId) { setSetup(null); return; }
+    if (isDemo || !token || !viewerId) return;
     let active = true;
-    setSetup(previous => previous?.id === viewerId && previous.status !== "error"
-      ? previous : { id: viewerId, status: "checking" });
     api<{ setup_complete: boolean }>("/api/me/setup", token)
       .then(data => {
         if (active) setSetup(previous => previous?.id === viewerId && previous.status === "ready"
@@ -57,7 +63,7 @@ export function useAppSession() {
   return {
     session, token, viewerId, authReady, recovery, authError,
     setupStatus: isDemo ? "ready" : setup?.id === viewerId ? setup.status : "checking",
-    retrySetup: () => setAttempt(value => value + 1),
+    retrySetup: () => { setSetup(null); setAttempt(value => value + 1); },
     finishSetup: () => setSetup({ id: viewerId, status: "ready" }),
     clearSession: () => setSession(null),
     dismissAuthError: () => setAuthError(null),
