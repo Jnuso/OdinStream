@@ -89,21 +89,26 @@ export function useWatchRegion(detail: Details | null) {
 }
 
 export function useReviews(path: string | null, token: string | null, reloadKey: number) {
-  const [reviews, setReviews] = useState<ReviewPage | null>(null);
-  const [reviewError, setReviewError] = useState("");
   const [reviewAttempt, setReviewAttempt] = useState(0);
+  const request = useMemo(() => ({ path, token, reloadKey, reviewAttempt }), [path, token, reloadKey, reviewAttempt]);
+  const [result, setResult] = useState<{ request: typeof request; data?: ReviewPage; error?: string }>();
 
   useEffect(() => {
-    if (!path || !token) return;
+    if (!request.path || !request.token) return;
     const controller = new AbortController();
-    setReviewError("");
-    api<ReviewPage>(path, token, { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setReviews(data); })
-      .catch(err => { if (!controller.signal.aborted) setReviewError(err instanceof Error ? err.message : "Could not load reviews."); });
+    api<ReviewPage>(request.path, request.token, { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setResult({ request, data }); })
+      .catch(err => {
+        if (!controller.signal.aborted) {
+          setResult({ request, error: err instanceof Error ? err.message : "Could not load reviews." });
+        }
+      });
     return () => controller.abort();
-  }, [path, token, reloadKey, reviewAttempt]);
+  }, [request]);
 
-  return { reviews, reviewError, retryReviews: () => setReviewAttempt(value => value + 1) };
+  // Never render another episode's result while this request is in flight.
+  const current = result?.request === request ? result : undefined;
+  return { reviews: current?.data ?? null, reviewError: current?.error ?? "", retryReviews: () => setReviewAttempt(value => value + 1) };
 }
 
 export function useLibraryEntry(detail: Details | null, token: string | null, onSaved?: () => void) {

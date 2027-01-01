@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useAppContext } from "../AppContext";
 import { isDemo } from "../data/demoMode";
 import { MediaFilters, PosterShelf } from "../components/Browse";
@@ -88,20 +88,27 @@ function CollectionView({ route }: { route: LibraryRoute }) {
   const { caches } = useAppContext();
   const tracking = useTracking();
   const [selected, setSelected] = useState<Set<string>>();
-  const [limit, setLimit] = useState(48);
-  const [query, setQuery] = useState(route.q ?? "");
+  const [expanded, setExpanded] = useState<{ key: string; limit: number }>();
+  const [draft, setDraft] = useState<{ original?: string; text: string }>();
+  const query = draft && draft.original === route.q ? draft.text : route.q ?? "";
   const { status, media, timeline, unrated } = route;
   const watched = status === "watched";
   const label = tabs.find(([key]) => key === status)?.[1] ?? "Library";
-  const items = collectionItems(tracking.items, route);
+  // Filter the local index immediately. Only history requests and the URL need debouncing.
+  const items = useMemo(() => timeline ? [] : collectionItems(tracking.items, { ...route, q: query }),
+    [tracking.items, route, timeline, query]);
   const sort = route.sort ?? (status === "ratings" && !unrated ? "rating" : "recent");
-  useEffect(() => { setQuery(route.q ?? ""); }, [route.q]);
+  const filterKey = JSON.stringify([media, query, sort, unrated]);
+  const limit = expanded?.key === filterKey ? expanded.limit : 48;
+  const commitQuery = useEffectEvent((text: string) => {
+    navigateRoute({ ...route, q: text || undefined }, true);
+    setDraft(undefined);
+  });
   useEffect(() => {
-    if (query === (route.q ?? "")) return;
-    const timer = window.setTimeout(() => navigateRoute({ ...route, q: query || undefined }, true), 200);
+    if (!draft || draft.original !== route.q) return;
+    const timer = window.setTimeout(() => commitQuery(draft.text), 200);
     return () => clearTimeout(timer);
-  }, [query, route]);
-  useEffect(() => { setLimit(48); }, [media, route.q, sort, unrated]);
+  }, [draft, route.q]);
   function toggle(key: string) {
     const next = new Set(selected);
     if (next.has(key)) next.delete(key);
@@ -133,7 +140,7 @@ function CollectionView({ route }: { route: LibraryRoute }) {
       <div className="controls-line collection-tools">
         <label className="search-field"><NavIcon name="search" />
           <input type="search" maxLength={200} value={query} aria-label={`Search ${label}`}
-            placeholder={`Search ${timeline ? "history" : label.toLowerCase()}`} onChange={event => setQuery(event.target.value)} />
+            placeholder={`Search ${timeline ? "history" : label.toLowerCase()}`} onChange={event => setDraft({ original: route.q, text: event.target.value })} />
         </label>
         <select className="field-control" aria-label="Sort collection" value={sort}
           onChange={event => navigateRoute({ ...route, sort: event.target.value as CollectionSort })}>
@@ -154,7 +161,7 @@ function CollectionView({ route }: { route: LibraryRoute }) {
                 variant={status === "watchlist" ? "watchlist" : "personal"} selected={selected?.has(titleKey(item))}
                 onSelect={selected ? () => toggle(titleKey(item)) : undefined} />)}
             </div>
-            {items.length > limit && <button className="secondary load-next" onClick={() => setLimit(n => n + 48)}>Show more</button>}
+            {items.length > limit && <button className="secondary load-next" onClick={() => setExpanded({ key: filterKey, limit: limit + 48 })}>Show more</button>}
           </>}
   </div>;
 }
