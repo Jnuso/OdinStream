@@ -21,7 +21,8 @@ function inspect(entry) {
   return files;
 }
 
-inspect("index.html");
+const app = inspect("index.html");
+if (!app.has("tour.html")) throw new Error("Keep a link to the standalone tour in the initial HTML.");
 const tour = inspect("tour.html");
 if (!tour.has("walkthrough.mp4") || !tour.has("tour.webp")) {
   throw new Error("The tour needs its recording and preview image.");

@@ -112,6 +112,8 @@ The [earlier manual run](https://github.com/Jnuso/OdinStream/actions/runs/469608
 
 For frontend changes, open the [tour](https://odinstreamtest.onrender.com/tour.html) in a fresh browser context. Seek to Statistics and use **Try the demo**. Confirm that *Signal North* opens, **Demo → Reset sample data** restores the initial state and the standalone video loads without a backend request. The [walkthrough](demo-script.md) has the remaining steps.
 
+Test the [demo link](https://odinstreamtest.onrender.com/?demo=1#/home) with JavaScript disabled. **Watch the 74-second tour** should open the video and transcript immediately. With scripting enabled and the main JavaScript file blocked, the link should appear after four seconds. Restore scripts and reload to check that the tracker replaces the fallback.
+
 For the signed-in viewer smoke test, set `SMOKE_SUPABASE_URL`,
 `SMOKE_SUPABASE_PUBLISHABLE_KEY`, `SMOKE_TEST_EMAIL`, and `SMOKE_TEST_PASSWORD`
 in the local environment or CI secret store. Use a verified disposable account

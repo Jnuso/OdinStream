@@ -145,3 +145,32 @@ p {
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
 }
+
+.startup-fallback {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem;
+  text-align: center;
+}
+.startup-fallback .brand-wordmark { font-size: clamp(2.25rem, 12vw, var(--type-display)); }
+.startup-fallback img { width: .94em; height: .94em; margin-inline-end: -.1em; }
+.startup-fallback p { max-width: 36ch; color: var(--muted); }
+.startup-fallback a {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: var(--radius-control);
+  padding: .75rem 1rem;
+  font-weight: 700;
+}
+.startup-fallback a:hover { background: var(--accent-hover); }
+.startup-retry { display: none; }
+/* Avoid flashing the fallback on ordinary visits. No animation or delay without scripting. */
+@media (scripting: enabled) {
+  .startup-fallback { animation: wait-for-app 0s 4s backwards; }
+  .startup-retry { display: block; }
+}
+@keyframes wait-for-app { from { visibility: hidden; } to { visibility: visible; } }

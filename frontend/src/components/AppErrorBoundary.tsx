@@ -18,7 +18,9 @@ export default class AppErrorBoundary extends Component<{ children: ReactNode },
       </div>
       <div className="setup-actions">
         <button type="button" className="primary" onClick={() => window.location.reload()}>Reload page</button>
-        {!isDemo && <a className="secondary" href={DEMO_URL}>Try the demo</a>}
+        {isDemo
+          ? <a className="secondary" href="/tour.html">Watch the tour</a>
+          : <a className="secondary" href={DEMO_URL}>Try the demo</a>}
       </div>
     </AccountLayout>;
   }

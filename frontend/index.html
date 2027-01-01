@@ -18,7 +18,18 @@
     <title>OdinStream</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- React replaces this on first render. Keep the tour reachable if the app bundle never arrives. -->
+      <main class="startup-fallback">
+        <h1 class="brand-wordmark brand-wordmark-large" aria-label="OdinStream">
+          <img src="/src/assets/wordmark-large-symbol.svg" width="52" height="52" alt="" />dinStream
+        </h1>
+        <p>Track movies and TV shows, rate each watch and find your next pick.</p>
+        <noscript><p>Enable JavaScript to use the interactive tracker.</p></noscript>
+        <p class="startup-retry">If the app doesn’t open, try reloading this page.</p>
+        <a href="/tour.html" referrerpolicy="no-referrer">Watch the 74-second tour</a>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
