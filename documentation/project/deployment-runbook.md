@@ -108,7 +108,7 @@ options and JustWatch attribution without horizontal overflow. The mobile title-
 and kept the shared profile destination when a guest selected **View shared
 profile**. [Visitor acceptance card](https://trello.com/c/S4RTAes7)
 
-The [earlier manual run](https://github.com/Jnuso/OdinStream/actions/runs/46960809669) lacked disposable-account configuration. The [subsequent development check](https://github.com/Jnuso/OdinStream/actions/runs/52940251845) passed both the public and signed-in checks, including adding, reading and removing a temporary watchlist title. Hosted email confirmation and recovery have a separate [verification guide](email-delivery.md).
+The [earlier manual run](https://github.com/Jnuso/OdinStream/actions/runs/46960809669) lacked disposable-account configuration. The [development check on 7078a10](https://github.com/Jnuso/OdinStream/actions/runs/53031040582) passed the public and signed-in checks. It verified the tour and video seeking, exercised the watchlist, logged and undid a rewatch, checked that the original score and note survived, and confirmed the movie count returned to its starting value. The job removed its temporary entries and signed out of the test session. Hosted email confirmation and recovery have a separate [verification guide](email-delivery.md).
 
 For frontend changes, open the [tour](https://odinstreamtest.onrender.com/tour.html) in a fresh browser context. Seek to Statistics and use **Try the demo**. Confirm that *Signal North* opens, **Demo → Reset sample data** restores the initial state and the standalone video loads without a backend request. The [walkthrough](demo-script.md) has the remaining steps.
 

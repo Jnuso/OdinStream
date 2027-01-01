@@ -44,9 +44,9 @@ The [ranker](backend/app/recommendation_signals.py) combines favorites, activity
 
 ## Engineering contributions
 
-OdinStream is a team project. [Jnuso’s tracker work on develop](https://github.com/Jnuso/OdinStream/compare/98cd6bd...258fe2c) includes the [responsive redesign](https://github.com/Jnuso/OdinStream/commit/be127b2), [episode progress](https://github.com/Jnuso/OdinStream/commit/a6eb848), [batch logging and undo](https://github.com/Jnuso/OdinStream/commit/fff08e6), [recommendation rotation](https://github.com/Jnuso/OdinStream/commit/0ffe1d6) and [account-free demo](https://github.com/Jnuso/OdinStream/commit/02b3093).
+OdinStream is a team project. [Jnuso’s tracker work on develop](https://github.com/Jnuso/OdinStream/compare/98cd6bd...ddbbae1) includes the [responsive redesign](https://github.com/Jnuso/OdinStream/commit/be127b2), [episode progress](https://github.com/Jnuso/OdinStream/commit/a6eb848), [batch logging and undo](https://github.com/Jnuso/OdinStream/commit/fff08e6), [recommendation rotation](https://github.com/Jnuso/OdinStream/commit/0ffe1d6) and [account-free demo](https://github.com/Jnuso/OdinStream/commit/02b3093).
 
-[Loading secondary screens on demand](https://github.com/Jnuso/OdinStream/commit/1a4ebcd) helped reduce the initial uncompressed JavaScript by **21.9%** between the two builds, from 721,517 bytes at `186bab6` to 563,516 at `258fe2c`. Both builds used identical dependencies and public configuration placeholders. [Measurement details](frontend/README.md#measuring-the-initial-download) explain what the comparison includes.
+[Splitting routes](https://github.com/Jnuso/OdinStream/commit/1a4ebcd) and [loading Supabase Auth on demand](https://github.com/Jnuso/OdinStream/commit/f243d72) helped cut **uncompressed JavaScript for connected Home by 37.7%**, from 721,517 to 449,776 bytes. The demo loaded 370,084 bytes. [Reproduce the measurement](frontend/README.md#measuring-the-initial-download).
 
 ## Run locally
 
@@ -70,6 +70,8 @@ For live catalog data and accounts, use Python 3.12 and Docker. Follow the [Supa
 | `backend` | Install `requirements-test.txt` and run `python -m unittest discover -s tests -v` |
 | Local Supabase | [Database tests](supabase/README.md) and [isolated Auth, SQL and privacy tests](backend/README.md#local-auth-and-database-integration) |
 | Hosted development | [Deployment and smoke checks](documentation/project/deployment-runbook.md) and [email verification](documentation/project/email-delivery.md) |
+
+A [hosted development check](https://github.com/Jnuso/OdinStream/actions/runs/53031040582) logged a movie with an 8.3/10 rating and a private note, logged a rewatch and verified that Undo preserved the original entry. It checked Statistics, restored the test viewer’s prior state and signed out.
 
 The hosted API may take time to wake up after inactivity. Email delivery has rate limits and Google sign-in is limited to test users. Tracking is manual. Catalog metadata and images come from TMDB, with watch availability from JustWatch via TMDB. Listings can change or be incomplete.
 

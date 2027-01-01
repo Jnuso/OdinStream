@@ -42,21 +42,33 @@ Run `npx playwright install chromium` once, then `npm run test:e2e`. Set `ODIN_C
 
 ## Measuring the initial download
 
-[The build check](scripts/verify-build.mjs) verifies the files referenced by each generated HTML entry and sums the uncompressed sizes of the distinct JavaScript files listed in script and preload tags. It runs at the end of `npm run build`. It excludes lazy chunks, images, fonts, CSS, video and later network activity. Page-load time is a separate measurement.
+For a first visit, count all the JavaScript Home requests before the viewer interacts with it. The [build check](scripts/verify-build.mjs) totals the distinct scripts and preloads referenced by each generated HTML file. Chrome also requests the Auth client when opening the connected app or the sample catalog when opening the demo. The table includes those extra requests in the Home columns.
 
-| Revision | Main entry | Tour entry |
-| --- | ---: | ---: |
-| [Before route splitting](https://github.com/Jnuso/OdinStream/commit/186bab6) | 721,517 B | — |
-| [With the tracking demo and tour](https://github.com/Jnuso/OdinStream/commit/258fe2c) | 563,516 B | 1,238 B |
+| Production build | Main HTML scripts | Connected Home, signed out | Demo Home | Tour |
+| --- | ---: | ---: | ---: | ---: |
+| [Before route splitting](https://github.com/Jnuso/OdinStream/commit/186bab6) | 721,517 B | 721,517 B | — | — |
+| [With the demo and tour](https://github.com/Jnuso/OdinStream/commit/258fe2c) | 563,516 B | 563,516 B | — | 1,238 B |
+| [With on-demand Auth](https://github.com/Jnuso/OdinStream/commit/ddbbae1) | 349,820 B | 449,776 B | 370,084 B | 1,238 B |
 
-Both production bundles used the same lockfile, Node 24.19.0, npm 11.17.0 and the Vite build with the following public placeholders. Use a clean checkout and leave error reporting unset. An unconfigured build can omit the Supabase client, which makes its result unsuitable for comparison.
+The connected app saved 271,741 bytes (37.7%) from `186bab6` to `ddbbae1`. The latter adds 99,956 bytes for Auth on connected visits or 20,264 bytes for the demo catalog. These are uncompressed JavaScript file sizes. They exclude images, fonts, CSS, video, API responses and routes opened later. Network transfer size and page-load time vary separately. A dash means the page was absent or its browser requests were not measured.
+
+To reproduce, use a clean checkout of each revision with the same lockfile, Node 24.19.0 and npm 11.17.0. Put the following public placeholders in `frontend/.env.local` and leave error reporting unset. Leaving Auth unconfigured can remove the client from the build.
 
 ```sh
 VITE_SUPABASE_URL=https://example.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=example-publishable-key
 ```
 
-To repeat the measurement, put these values in the isolated checkout’s `frontend/.env.local`, run `npm ci` and `npm run build` from `frontend`, then compare the printed totals. For the older revision, inspect the size of the single script in `dist/index.html`. The difference was 158,001 bytes, or 21.9%.
+From `frontend`, run `npm ci`, `npm run build` and `npm run preview`. Open the printed URL in a clean Chrome profile. Load `/#/home` or `/?demo=1#/home` and wait for Home to settle without navigating. Run this in the browser console to list the requested scripts.
+
+```js
+[...new Set(performance.getEntriesByType("resource")
+  .map(entry => new URL(entry.name))
+  .filter(url => url.origin === location.origin && url.pathname.endsWith(".js"))
+  .map(url => url.pathname))]
+```
+
+Sum the file sizes of those paths under `frontend/dist` once per page. The older build has one script in `dist/index.html`. On the latest measured revision, the build summary alone only counts the main HTML scripts.
 
 ## Install on a phone
 
